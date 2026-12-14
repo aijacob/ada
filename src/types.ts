@@ -1,0 +1,110 @@
+/* Shared shapes for characters, scenes, memory and cortex events. */
+
+export type Mood = "calm" | "joy" | "curious" | "focused" | "concerned" | "playful";
+export const MOODS: Mood[] = ["calm", "joy", "curious", "focused", "concerned", "playful"];
+
+export type HairStyle = "long" | "flow" | "bob" | "short" | "bun" | "none";
+export type Build = "feminine" | "masculine" | "neutral";
+
+/** Everything the renderer needs to draw a character's light figure. */
+export interface Appearance {
+  build: Build;
+  hair: HairStyle;
+  hairLength: number; // 0..1
+  hairVolume: number; // 0..1
+  shoulderWidth: number; // 0..1
+  headSize: number; // 0..1
+  innerLines: number; // 0..1, density of energy lines inside the body
+  halo: boolean;
+  visor: boolean;
+  palette: {
+    core: string; // the hottest line colour, usually near white
+    primary: string;
+    accent: string;
+    background: string;
+  };
+  glow: number; // 0..1
+  dust: number; // 0..1
+  /** Optional custom silhouette: SVG path data, drawn instead of the generated figure. */
+  svgPaths?: string[];
+}
+
+export interface Voice {
+  engine: "browser" | "openai" | "elevenlabs";
+  /** Browser voice name fragment, OpenAI voice id, or ElevenLabs voice id. */
+  voice: string;
+  rate: number;
+  pitch: number;
+}
+
+export interface Persona {
+  role: string;
+  description: string;
+  traits: string[];
+  speakingStyle: string;
+  expertise: string[];
+  boundaries: string;
+  greeting: string;
+}
+
+export interface Character {
+  id: string;
+  name: string;
+  tagline: string;
+  persona: Persona;
+  voice: Voice;
+  model?: { provider?: string; model?: string; temperature?: number };
+  appearance: Appearance;
+  memory: { enabled: boolean; shareWithScene: boolean };
+  tools: string[];
+}
+
+export type ConductorMode = "direct" | "auto" | "roundtable";
+
+export interface Scene {
+  id: string;
+  name: string;
+  characters: string[]; // character ids, left to right
+  mode: ConductorMode;
+  maxSpeakers: number; // for roundtable
+}
+
+export type MemoryKind = "fact" | "episode" | "insight" | "pinned";
+
+export interface MemoryItem {
+  id: string;
+  text: string;
+  kind: MemoryKind;
+  /** "shared" or "character:<id>" */
+  scope: string;
+  importance: number; // 1..10
+  createdAt: number;
+  lastAccessed: number;
+  accessCount: number;
+  embedding: number[];
+  embedder: string;
+  source?: string;
+}
+
+export interface Turn {
+  id: string;
+  speaker: string; // "user" or a character id
+  text: string;
+  ts: number;
+}
+
+/** Events the cortex streams to the client. */
+export type CortexEvent =
+  | { type: "route"; turnId: string; speakers: string[]; reason: string }
+  | { type: "trace"; turnId: string; characterId?: string; stage: string; detail: string }
+  | { type: "speaking"; turnId: string; characterId: string }
+  | { type: "token"; turnId: string; characterId: string; text: string }
+  | { type: "expression"; turnId: string; characterId: string; kind: string; value: string }
+  | { type: "tool"; turnId: string; characterId: string; name: string; args: unknown; result: string }
+  | { type: "reply"; turnId: string; characterId: string; text: string }
+  | { type: "memory"; added: Pick<MemoryItem, "id" | "text" | "kind" | "scope" | "importance">[] }
+  | { type: "brain"; turnId: string; characterId: string; label: string; fallbackFrom?: string; reason?: string }
+  | { type: "approval"; id: string; characterId: string; title: string; detail: string }
+  | { type: "approval-closed"; id: string; ok: boolean }
+  | { type: "done"; turnId: string }
+  | { type: "error"; turnId?: string; message: string };

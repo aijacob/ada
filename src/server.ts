@@ -1,0 +1,437 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { extname, join, normalize, resolve } from "node:path";
+import { WebSocketServer, type WebSocket } from "ws";
+import { CharacterStore } from "./characters.js";
+import { ConfigStore } from "./config.js";
+import { Cortex } from "./cortex/index.js";
+import { matchCommand } from "./cortex/user-commands.js";
+import { getEvents } from "./hands/calendar.js";
+import { installedApps } from "./hands/apps.js";
+import { listMail } from "./hands/mail.js";
+import { launchApp } from "./hands/os.js";
+import { MemoryStore } from "./memory/store.js";
+import { BrowserBridge } from "./providers/browser.js";
+import type { CortexEvent } from "./types.js";
+import { isSlug, log } from "./util/misc.js";
+import { synthesize, transcribe } from "./voice/index.js";
+
+export interface ServerOptions {
+  host: string;
+  port: number;
+  dataDir: string;
+  rootDir: string; // package root (characters/, scenes/, dist/web)
+  token?: string;
+}
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".json": "application/json",
+  ".woff2": "font/woff2",
+  ".webmanifest": "application/manifest+json",
+};
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  // in-window models and Whisper download their weights from Hugging Face; WebLLM's runtime from GitHub
+  "connect-src 'self' ws: wss: https://cdn.jsdelivr.net https://storage.googleapis.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com",
+  "worker-src 'self' blob:",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
+
+const isLoopback = (h: string) => ["127.0.0.1", "localhost", "::1"].includes(h);
+
+export function startServer(o: ServerOptions) {
+  if (!isLoopback(o.host) && !o.token) {
+    o.token = randomBytes(18).toString("base64url");
+    log.warn("Listening beyond this machine, so an access token was generated. Open the printed link to sign in.");
+  }
+  const config = new ConfigStore(o.dataDir);
+  const characters = new CharacterStore(join(o.rootDir, "characters"), o.dataDir, join(o.rootDir, "scenes"));
+  const memory = new MemoryStore(o.dataDir);
+  const bridge = new BrowserBridge();
+  const cortex = new Cortex(config, characters, memory, bridge, o.dataDir);
+  const webDir = join(o.rootDir, "dist", "web");
+  const sockets = new Map<WebSocket, { sceneId: string }>();
+
+  const tokenOk = (req: IncomingMessage): boolean => {
+    if (!o.token) return true;
+    const want = Buffer.from(o.token);
+    const url = new URL(req.url ?? "/", "http://x");
+    const cookie = /(?:^|;\s*)ada_token=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
+    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    for (const got of [bearer, cookie, url.searchParams.get("token")]) {
+      if (!got) continue;
+      const g = Buffer.from(decodeURIComponent(got));
+      if (g.length === want.length && timingSafeEqual(g, want)) return true;
+    }
+    return false;
+  };
+
+  /** Reject cross-site requests: browsers always send Origin on these. */
+  const originOk = (req: IncomingMessage): boolean => {
+    const origin = req.headers.origin;
+    if (!origin) return true;
+    try {
+      return new URL(origin).host === req.headers.host;
+    } catch {
+      return false;
+    }
+  };
+
+  const broadcast = (sceneId: string) => (e: CortexEvent) => {
+    const msg = JSON.stringify(e);
+    for (const [ws, meta] of sockets) if (meta.sceneId === sceneId && ws.readyState === 1) ws.send(msg);
+  };
+
+  const broadcastAll = (e: unknown) => {
+    const msg = JSON.stringify(e);
+    for (const ws of sockets.keys()) if (ws.readyState === 1) ws.send(msg);
+  };
+
+  const send = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(JSON.stringify(body));
+  };
+
+  const readBody = (req: IncomingMessage, limit: number): Promise<Buffer> =>
+    new Promise((ok, fail) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      req.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > limit) {
+          fail(new Error("payload too large"));
+          req.destroy();
+        } else chunks.push(c);
+      });
+      req.on("end", () => ok(Buffer.concat(chunks)));
+      req.on("error", fail);
+    });
+
+  const json = async (req: IncomingMessage): Promise<any> => {
+    if (!/application\/json/.test(req.headers["content-type"] ?? "")) throw Object.assign(new Error("expected JSON"), { status: 415 });
+    const buf = await readBody(req, 2_000_000);
+    try {
+      return JSON.parse(buf.toString("utf8") || "{}");
+    } catch {
+      throw Object.assign(new Error("invalid JSON"), { status: 400 });
+    }
+  };
+
+  const state = async () => (await cortex.brain().preflight(), {
+    characters: characters.all().map((c) => ({ ...c, bundled: characters.isBundled(c.id) })),
+    scenes: characters.scenes,
+    config: config.redacted(),
+    brain: cortex.brain().label,
+    browserModel: bridge.status(),
+    platform: process.platform,
+    memoryCount: memory.items.length,
+  });
+
+  async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const method = req.method ?? "GET";
+    const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
+    const [area, id] = parts;
+
+    if (area === "health") return send(res, 200, { ok: true, version: "1.0.0" });
+    if (area === "state" && method === "GET") return send(res, 200, await state());
+
+    if (area === "characters") {
+      if (method === "GET") return send(res, 200, characters.all());
+      if (method === "POST" || method === "PUT") {
+        const body = await json(req);
+        if (id && body.id && body.id !== id) return send(res, 400, { error: "id mismatch" });
+        const saved = characters.save({ ...body, id: id ?? body.id });
+        cortex.refresh();
+        return send(res, 200, saved);
+      }
+      if (method === "DELETE" && id) {
+        const r = characters.remove(id);
+        for (const sc of characters.scenes.filter((s) => s.characters.includes(id) && !characters.get(id))) characters.removeScene(sc.id);
+        return send(res, r === "missing" ? 404 : 200, { result: r, state: await state() });
+      }
+    }
+
+    if (area === "scenes") {
+      if (method === "POST") {
+        const s = characters.saveScene(await json(req));
+        return s ? send(res, 200, s) : send(res, 400, { error: "a scene needs at least one known character" });
+      }
+      if (method === "DELETE" && id) return send(res, 200, { removed: characters.removeScene(id) });
+    }
+
+    if (area === "session" && id && isSlug(id)) {
+      if (method === "GET") return send(res, 200, cortex.session(id));
+      if (method === "DELETE") {
+        cortex.clearSession(id);
+        return send(res, 200, { ok: true });
+      }
+    }
+
+    if (area === "memory") {
+      if (id === "export" && method === "GET") {
+        res.writeHead(200, { "content-type": "application/json", "content-disposition": 'attachment; filename="ada-memory.json"' });
+        return res.end(JSON.stringify(memory.export(), null, 2));
+      }
+      if (id === "import" && method === "POST") return send(res, 200, { imported: await memory.import(await json(req)) });
+      if (id === "search" && method === "POST") {
+        const b = await json(req);
+        const scopes = Array.isArray(b.scopes) ? b.scopes.filter((s: unknown) => typeof s === "string") : ["shared"];
+        const found = await memory.recall(String(b.query ?? ""), { scopes, k: 10, touch: false });
+        return send(res, 200, found.map(({ embedding, ...m }) => m));
+      }
+      if (!id && method === "GET") {
+        const items = memory
+          .list({ scope: url.searchParams.get("scope") || undefined, q: url.searchParams.get("q") || undefined, kind: url.searchParams.get("kind") || undefined })
+          .map(({ embedding, ...m }) => m);
+        return send(res, 200, items);
+      }
+      if (!id && method === "POST") {
+        const b = await json(req);
+        if (typeof b.text !== "string" || !b.text.trim()) return send(res, 400, { error: "text required" });
+        const scope = typeof b.scope === "string" && /^(shared|character:[a-z0-9-]+)$/.test(b.scope) ? b.scope : "shared";
+        const { item } = await memory.add({ text: b.text, scope, kind: b.kind === "pinned" ? "pinned" : "fact", importance: Number(b.importance) || 6, source: "user" });
+        const { embedding, ...m } = item;
+        return send(res, 200, m);
+      }
+      if (!id && method === "DELETE") return send(res, 200, { removed: memory.clear(url.searchParams.get("scope") || undefined) });
+      if (id && method === "PATCH") {
+        const m = await memory.update(id, await json(req));
+        if (!m) return send(res, 404, { error: "not found" });
+        const { embedding, ...rest } = m;
+        return send(res, 200, rest);
+      }
+      if (id && method === "DELETE") return send(res, memory.remove(id) ? 200 : 404, { ok: true });
+    }
+
+    if (area === "config") {
+      if (method === "GET") return send(res, 200, config.redacted());
+      if (method === "PUT") {
+        config.update(await json(req));
+        cortex.refresh();
+        return send(res, 200, { config: config.redacted(), brain: cortex.brain().label });
+      }
+    }
+
+    if (area === "brains" && id === "test" && method === "POST") {
+      const b = await json(req);
+      const spec = config.get().brains.find((x) => x.id === b.id);
+      if (!spec) return send(res, 404, { error: "unknown brain" });
+      if (spec.kind === "offline") return send(res, 200, { ok: true, detail: "always available" });
+      if (spec.kind === "browser") return send(res, 200, { ok: bridge.status().loaded, detail: bridge.status().loaded ? `loaded: ${bridge.status().model}` : "not loaded in any window" });
+      const started = Date.now();
+      try {
+        const url = spec.kind === "anthropic" ? "https://api.anthropic.com/v1/models" : spec.baseUrl.replace(/\/+$/, "") + "/models";
+        const headers: Record<string, string> = spec.kind === "anthropic" ? { "x-api-key": spec.apiKey, "anthropic-version": "2023-06-01" } : spec.apiKey ? { authorization: `Bearer ${spec.apiKey}` } : {};
+        const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+        const j: any = await r.json().catch(() => ({}));
+        const models = (j.data ?? j.models ?? []).map((m: any) => m.id ?? m.name).filter(Boolean).slice(0, 50);
+        return send(res, 200, { ok: r.ok, detail: r.ok ? `answered in ${Date.now() - started} ms` : `HTTP ${r.status}`, models });
+      } catch (e) {
+        return send(res, 200, { ok: false, detail: (e as Error).message });
+      }
+    }
+
+    if (area === "hands" && id === "apps" && method === "GET") {
+      return send(res, 200, { platform: process.platform, apps: await installedApps(url.searchParams.get("refresh") === "1") });
+    }
+
+    if (area === "hands" && id === "launch" && method === "POST") {
+      const b = await json(req);
+      const apps = config.get().hands.apps;
+      const cmd = typeof b.command === "string" ? b.command : apps[String(b.name ?? "").toLowerCase()];
+      if (!cmd) return send(res, 404, { error: "unknown app" });
+      // Only launch things that are in the allowlist or the discovered app list.
+      const known = Object.values(apps).includes(cmd) || (await installedApps()).some((a) => a.command === cmd);
+      if (!known) return send(res, 403, { error: "not an installed or allowed app" });
+      try {
+        await launchApp(cmd);
+        return send(res, 200, { ok: true });
+      } catch (e) {
+        return send(res, 200, { ok: false, detail: (e as Error).message });
+      }
+    }
+
+    if (area === "commands" && id === "test" && method === "POST") {
+      const b = await json(req);
+      const m = matchCommand(String(b.text ?? ""), config.get().commands);
+      return send(res, 200, m ? { matched: true, id: m.command.id, phrase: m.phrase, slots: m.slots } : { matched: false });
+    }
+
+    if (area === "hands" && id === "test" && method === "POST") {
+      const b = await json(req);
+      const cfg = config.get();
+      try {
+        if (b.kind === "calendar") {
+          const r = await getEvents(cfg.hands.calendars, "week");
+          return send(res, 200, { ok: !r.errors.length, detail: r.errors.length ? r.errors.join("; ") : `${r.events.length} events in the next 7 days` });
+        }
+        if (b.kind === "mail") {
+          const acc = cfg.hands.mail.find((m) => m.id === b.id) ?? cfg.hands.mail[0];
+          if (!acc) return send(res, 200, { ok: false, detail: "no account" });
+          const r = await listMail(acc, { unreadOnly: true, limit: 3 });
+          return send(res, 200, { ok: true, detail: `connected · ${r.length ? `${r.length}+ unread` : "no unread mail"}` });
+        }
+      } catch (e) {
+        return send(res, 200, { ok: false, detail: (e as Error).message });
+      }
+      return send(res, 400, { error: "unknown test" });
+    }
+
+    if (area === "tts" && method === "POST") {
+      const b = await json(req);
+      const c = characters.get(String(b.characterId));
+      if (!c) return send(res, 404, { error: "unknown character" });
+      const { audio, type } = await synthesize(config.get(), c, String(b.text ?? ""));
+      res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+      return res.end(Buffer.from(audio));
+    }
+
+    if (area === "stt" && method === "POST") {
+      const mime = String(req.headers["content-type"] ?? "audio/webm");
+      if (!mime.startsWith("audio/")) return send(res, 415, { error: "expected audio" });
+      const text = await transcribe(config.get(), await readBody(req, 15_000_000), mime);
+      return send(res, 200, { text });
+    }
+
+    return send(res, 404, { error: "not found" });
+  }
+
+  function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL) {
+    let p = decodeURIComponent(url.pathname);
+    if (p === "/") p = "/index.html";
+    const file = normalize(join(webDir, p));
+    const safe = file.startsWith(resolve(webDir));
+    const target = safe && existsSync(file) && statSync(file).isFile() ? file : join(webDir, "index.html");
+    if (!existsSync(target)) {
+      res.writeHead(503, { "content-type": "text/plain" });
+      return res.end("The web app is not built yet. Run: npm run build");
+    }
+    const ext = extname(target);
+    res.writeHead(200, {
+      "content-type": MIME[ext] ?? "application/octet-stream",
+      "cache-control": target.includes(`${join("web", "assets")}`) ? "public, max-age=31536000, immutable" : "no-cache",
+    });
+    res.end(readFileSync(target));
+  }
+
+  const server = createServer(async (req, res) => {
+    res.setHeader("content-security-policy", CSP);
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("referrer-policy", "no-referrer");
+    res.setHeader("permissions-policy", "camera=(self), microphone=(self), geolocation=()");
+    res.setHeader("cross-origin-opener-policy", "same-origin");
+    const url = new URL(req.url ?? "/", "http://localhost");
+    try {
+      if (o.token && url.searchParams.get("token") && tokenOk(req)) {
+        res.writeHead(302, {
+          "set-cookie": `ada_token=${encodeURIComponent(o.token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`,
+          location: "/",
+        });
+        return res.end();
+      }
+      if (url.pathname.startsWith("/api/")) {
+        if (!tokenOk(req)) return send(res, 401, { error: "access token required" });
+        if (req.method !== "GET" && !originOk(req)) return send(res, 403, { error: "cross-site request blocked" });
+        return await api(req, res, url);
+      }
+      if (!tokenOk(req)) {
+        res.writeHead(401, { "content-type": "text/plain; charset=utf-8" });
+        return res.end("ADA is locked. Open the link with ?token=… printed in the terminal.");
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: "method not allowed" });
+      return serveStatic(req, res, url);
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      log.warn(`${req.method} ${url.pathname}: ${e.message}`);
+      if (!res.headersSent) send(res, e.status ?? 500, { error: e.message });
+    }
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+  server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname !== "/ws" || !tokenOk(req) || !originOk(req)) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      return socket.destroy();
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+  });
+
+  wss.on("connection", (ws: WebSocket) => {
+    const meta = { sceneId: characters.scenes[0]?.id ?? "solo" };
+    sockets.set(ws, meta);
+    ws.on("message", (raw) => {
+      let m: any;
+      try {
+        m = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (typeof m?.sceneId === "string" && isSlug(m.sceneId)) meta.sceneId = m.sceneId;
+      const emit = broadcast(meta.sceneId);
+      switch (m?.type) {
+        case "join":
+          break;
+        case "say":
+          if (typeof m.text === "string") void cortex.handle(meta.sceneId, m.text, emit, typeof m.target === "string" ? m.target : undefined);
+          break;
+        case "greet":
+          if (typeof m.characterId === "string") void cortex.greet(meta.sceneId, m.characterId, emit);
+          break;
+        case "interrupt":
+          cortex.interrupt(meta.sceneId);
+          break;
+        case "approve":
+          if (typeof m.id === "string") cortex.resolveApproval(m.id, m.ok === true);
+          break;
+        case "webllm":
+          bridge.register(ws, typeof m.model === "string" ? m.model.slice(0, 120) : null);
+          broadcastAll({ type: "browser-model", ...bridge.status() });
+          break;
+        case "gen-delta":
+        case "gen-done":
+        case "gen-error":
+          bridge.handle(m);
+          break;
+      }
+    });
+    ws.on("close", () => {
+      sockets.delete(ws);
+      bridge.drop(ws);
+    });
+  });
+
+  server.listen(o.port, o.host, () => {
+    const shown = isLoopback(o.host) ? "localhost" : o.host;
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : o.port;
+    const link = `http://${shown}:${port}/${o.token ? `?token=${o.token}` : ""}`;
+    log.info(`ADA is awake at ${link}`);
+    log.info(`brain chain starts with: ${cortex.brain().label} · memories: ${memory.items.length} · characters: ${characters.all().length}`);
+  });
+
+  const shutdown = () => {
+    memory.flush();
+    server.close();
+  };
+  return { server, cortex, memory, characters, config, bridge, shutdown, get url() {
+    const addr = server.address();
+    return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
+  } };
+}

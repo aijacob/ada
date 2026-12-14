@@ -1,0 +1,392 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { readJson, writeJsonAtomic } from "./util/json-store.js";
+
+/**
+ * One entry in the brain chain. ADA tries the chain top to bottom and falls
+ * through to the next entry when one is unreachable, rate limited or slow.
+ *   openai     any OpenAI-compatible API: Ollama, LM Studio, vLLM, llama.cpp,
+ *              Groq, OpenRouter, Together, DeepSeek, Mistral, OpenAI itself
+ *   anthropic  Claude
+ *   browser    an open model running inside the ADA window with WebGPU
+ *   offline    the built-in rule brain; always the last resort
+ */
+export interface BrainSpec {
+  id: string;
+  kind: "openai" | "anthropic" | "browser" | "offline";
+  label: string;
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** Does this model handle tool calls well? Small local models often don't. */
+  tools: boolean;
+  /** Seconds to wait for the first token before falling through. */
+  timeout: number;
+}
+
+export interface MailAccount {
+  id: string;
+  label: string;
+  address: string;
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  user: string;
+  password: string;
+}
+
+export interface Contact {
+  id: string;
+  name: string;
+  aliases: string[];
+  phone: string; // international format, digits only, e.g. 971529614900
+  email: string;
+}
+
+/** A custom voice command: say any of the phrases, ADA runs the steps in order. */
+export interface UserCommand {
+  id: string;
+  enabled: boolean;
+  /** e.g. "open whatsapp", "message {name} on whatsapp saying {text}" */
+  phrases: string[];
+  steps: { action: string; args: Record<string, string> }[];
+  /** Spoken when the steps finish. May use {slots}. Empty = ADA describes the results. */
+  reply: string;
+}
+
+export interface AdaConfig {
+  brains: BrainSpec[];
+  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string };
+  elevenlabs: { apiKey: string };
+  memory: {
+    enabled: boolean;
+    embedder: "auto" | "local" | "provider";
+    workingTurns: number;
+    recallK: number;
+    reflectEvery: number;
+  };
+  hands: {
+    enabled: boolean;
+    /** Folders ADA may search, read and open. Nothing outside them is reachable. */
+    folders: string[];
+    /** Apps ADA may launch, by spoken name. */
+    apps: Record<string, string>;
+    calendars: { label: string; url: string }[];
+    mail: MailAccount[];
+    contacts: Contact[];
+    whatsapp: { autoSend: boolean };
+    /** Ask before acting. "always" cannot be turned off for sending email. */
+    ask: { open: boolean; readFiles: boolean; web: boolean; readMail: boolean };
+  };
+  commands: UserCommand[];
+}
+
+const home = homedir();
+
+function defaultApps(): Record<string, string> {
+  if (process.platform === "win32")
+    return {
+      notepad: "notepad.exe",
+      calculator: "calc.exe",
+      "file explorer": "explorer.exe",
+      paint: "mspaint.exe",
+      "task manager": "taskmgr.exe",
+      whatsapp: "whatsapp:",
+      chrome: "chrome",
+      edge: "msedge",
+      "vs code": "code",
+      spotify: "spotify",
+      outlook: "outlook",
+      word: "winword",
+      excel: "excel",
+      powerpoint: "powerpnt",
+    };
+  if (process.platform === "darwin")
+    return {
+      whatsapp: "WhatsApp",
+      finder: "Finder",
+      calendar: "Calendar",
+      mail: "Mail",
+      notes: "Notes",
+      safari: "Safari",
+      chrome: "Google Chrome",
+      "vs code": "Visual Studio Code",
+      spotify: "Spotify",
+      terminal: "Terminal",
+    };
+  return { files: "nautilus", firefox: "firefox", chrome: "google-chrome", "vs code": "code", terminal: "x-terminal-emulator" };
+}
+
+export const DEFAULT_BRAINS: BrainSpec[] = [
+  { id: "ollama", kind: "openai", label: "Ollama (on this PC)", enabled: true, baseUrl: "http://127.0.0.1:11434/v1", apiKey: "", model: "qwen2.5:7b", tools: true, timeout: 30 },
+  { id: "lmstudio", kind: "openai", label: "LM Studio (on this PC)", enabled: false, baseUrl: "http://127.0.0.1:1234/v1", apiKey: "", model: "local-model", tools: false, timeout: 30 },
+  { id: "groq", kind: "openai", label: "Groq · Llama 3.3 70B", enabled: true, baseUrl: "https://api.groq.com/openai/v1", apiKey: "", model: "llama-3.3-70b-versatile", tools: true, timeout: 15 },
+  { id: "openrouter", kind: "openai", label: "OpenRouter · DeepSeek", enabled: true, baseUrl: "https://openrouter.ai/api/v1", apiKey: "", model: "deepseek/deepseek-chat", tools: true, timeout: 25 },
+  { id: "together", kind: "openai", label: "Together · Qwen", enabled: false, baseUrl: "https://api.together.xyz/v1", apiKey: "", model: "Qwen/Qwen2.5-72B-Instruct-Turbo", tools: true, timeout: 20 },
+  { id: "mistral", kind: "openai", label: "Mistral", enabled: false, baseUrl: "https://api.mistral.ai/v1", apiKey: "", model: "mistral-small-latest", tools: true, timeout: 20 },
+  { id: "openai", kind: "openai", label: "OpenAI", enabled: true, baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini", tools: true, timeout: 20 },
+  { id: "anthropic", kind: "anthropic", label: "Anthropic · Claude", enabled: true, baseUrl: "https://api.anthropic.com/v1", apiKey: "", model: "claude-sonnet-5-5", tools: true, timeout: 25 },
+  { id: "browser", kind: "browser", label: "In-window model (WebGPU)", enabled: true, baseUrl: "", apiKey: "", model: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC", tools: false, timeout: 45 },
+  { id: "offline", kind: "offline", label: "Offline brain", enabled: true, baseUrl: "", apiKey: "", model: "rules", tools: true, timeout: 5 },
+];
+
+export const DEFAULT_CONFIG: AdaConfig = {
+  brains: DEFAULT_BRAINS,
+  brain: { temperature: 0.8, reflectBrain: "", embeddingBrain: "", embeddingModel: "" },
+  elevenlabs: { apiKey: "" },
+  memory: { enabled: true, embedder: "auto", workingTurns: 16, recallK: 6, reflectEvery: 12 },
+  hands: {
+    enabled: true,
+    folders: ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"].map((f) => join(home, f)),
+    apps: defaultApps(),
+    calendars: [],
+    mail: [],
+    contacts: [],
+    whatsapp: { autoSend: false },
+    ask: { open: true, readFiles: false, web: false, readMail: false },
+  },
+  commands: [
+    {
+      id: "good-morning",
+      enabled: true,
+      phrases: ["good morning", "morning briefing", "brief me"],
+      steps: [
+        { action: "calendar", args: { range: "today" } },
+        { action: "check_email", args: { unread: "true" } },
+      ],
+      reply: "",
+    },
+    { id: "open-whatsapp", enabled: true, phrases: ["open whatsapp", "launch whatsapp"], steps: [{ action: "open_app", args: { name: "whatsapp" } }], reply: "Opening WhatsApp." },
+    {
+      id: "whatsapp-message",
+      enabled: true,
+      phrases: ["message {name} on whatsapp saying {text}", "whatsapp {name} saying {text}", "send {name} a whatsapp saying {text}", "tell {name} on whatsapp {text}"],
+      steps: [{ action: "send_whatsapp", args: { to: "{name}", text: "{text}" } }],
+      reply: "",
+    },
+    {
+      id: "email-someone",
+      enabled: true,
+      phrases: ["email {name} saying {text}", "send an email to {name} saying {text}"],
+      steps: [{ action: "send_email", args: { to: "{name}", subject: "A quick note", body: "{text}" } }],
+      reply: "",
+    },
+    {
+      id: "email-about",
+      enabled: true,
+      phrases: ["email {name} about {subject} saying {text}", "send an email to {name} about {subject} saying {text}"],
+      steps: [{ action: "send_email", args: { to: "{name}", subject: "{subject}", body: "{text}" } }],
+      reply: "",
+    },
+    { id: "focus-mode", enabled: false, phrases: ["focus mode", "time to focus"], steps: [{ action: "open_app", args: { name: "vs code" } }, { action: "open_url", args: { url: "https://music.youtube.com" } }], reply: "Focus mode. I'll keep quiet." },
+  ],
+};
+
+/** Environment variables that fill a brain's key when the stored one is blank. */
+const ENV_KEYS: Record<string, string> = {
+  openai: "OPENAI_API_KEY",
+  anthropic: "ANTHROPIC_API_KEY",
+  groq: "GROQ_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  together: "TOGETHER_API_KEY",
+  mistral: "MISTRAL_API_KEY",
+};
+
+const SECRET = new Set(["apiKey", "password"]);
+const mask = (v: string) => (v ? "••••" + v.slice(-4) : "");
+
+function mergeObject<T>(base: T, over: unknown): T {
+  if (!over || typeof over !== "object" || Array.isArray(over)) return base;
+  const out: any = { ...(base as any) };
+  for (const [k, v] of Object.entries(over as Record<string, unknown>)) {
+    if (!(k in out)) continue;
+    const cur = out[k];
+    if (Array.isArray(cur)) {
+      if (Array.isArray(v)) out[k] = v;
+    } else if (cur && typeof cur === "object") out[k] = k === "apps" && v && typeof v === "object" ? sanitizeApps(v) : mergeObject(cur, v);
+    else if (typeof v === typeof cur) out[k] = v;
+  }
+  return out;
+}
+
+function sanitizeApps(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, cmd] of Object.entries(v as Record<string, unknown>).slice(0, 60)) {
+    if (typeof cmd === "string" && cmd.length < 260 && !/[&|<>^"%`$;\n]/.test(cmd)) out[k.toLowerCase().slice(0, 40)] = cmd;
+  }
+  return out;
+}
+
+function normBrain(b: any, fallback?: BrainSpec): BrainSpec | null {
+  const kind = ["openai", "anthropic", "browser", "offline"].includes(b?.kind) ? b.kind : fallback?.kind;
+  const id = typeof b?.id === "string" && /^[a-z0-9-]{1,30}$/.test(b.id) ? b.id : fallback?.id;
+  if (!kind || !id) return null;
+  const d = fallback ?? DEFAULT_BRAINS.find((x) => x.kind === kind)!;
+  return {
+    id,
+    kind,
+    label: typeof b.label === "string" ? b.label.slice(0, 60) : d.label,
+    enabled: typeof b.enabled === "boolean" ? b.enabled : d.enabled,
+    baseUrl: typeof b.baseUrl === "string" && (b.baseUrl === "" || /^https?:\/\//.test(b.baseUrl)) ? b.baseUrl.slice(0, 300) : d.baseUrl,
+    apiKey: typeof b.apiKey === "string" ? b.apiKey.slice(0, 400) : d.apiKey,
+    model: typeof b.model === "string" ? b.model.slice(0, 120) : d.model,
+    tools: typeof b.tools === "boolean" ? b.tools : d.tools,
+    timeout: typeof b.timeout === "number" ? Math.max(3, Math.min(300, b.timeout)) : d.timeout,
+  };
+}
+
+function normMail(m: any): MailAccount | null {
+  if (!m || typeof m !== "object" || typeof m.imapHost !== "string") return null;
+  const s = (v: unknown, n = 200) => (typeof v === "string" ? v.slice(0, n) : "");
+  return {
+    id: /^[a-z0-9-]{1,30}$/.test(m.id) ? m.id : s(m.label || m.address, 30).toLowerCase().replace(/[^a-z0-9]+/g, "-") || "mail",
+    label: s(m.label, 60) || s(m.address, 60),
+    address: s(m.address),
+    imapHost: s(m.imapHost),
+    imapPort: Number(m.imapPort) || 993,
+    smtpHost: s(m.smtpHost),
+    smtpPort: Number(m.smtpPort) || 465,
+    user: s(m.user) || s(m.address),
+    password: s(m.password, 400),
+  };
+}
+
+const ACTIONS = new Set([
+  "say", "wait", "mood", "look", "find_files", "list_folder", "read_file", "open_file", "open_app", "open_url", "web_search",
+  "read_webpage", "calendar", "check_email", "read_email", "send_email", "send_whatsapp", "system_info", "get_time",
+]);
+
+function normContact(x: any): Contact | null {
+  if (!x || typeof x.name !== "string" || !x.name.trim()) return null;
+  const s = (v: unknown, n = 120) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+  return {
+    id: /^[a-z0-9-]{1,40}$/.test(x.id) ? x.id : s(x.name, 40).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "contact",
+    name: s(x.name, 80),
+    aliases: Array.isArray(x.aliases) ? x.aliases.filter((a: unknown) => typeof a === "string" && a.trim()).map((a: string) => a.trim().slice(0, 40)).slice(0, 10) : [],
+    phone: s(x.phone, 30).replace(/[^\d]/g, ""),
+    email: s(x.email, 200),
+  };
+}
+
+function normCommand(x: any): UserCommand | null {
+  if (!x || !Array.isArray(x.phrases)) return null;
+  const phrases = x.phrases.filter((p: unknown) => typeof p === "string" && p.trim()).map((p: string) => p.trim().toLowerCase().slice(0, 160)).slice(0, 12);
+  const steps = (Array.isArray(x.steps) ? x.steps : [])
+    .filter((st: any) => st && ACTIONS.has(st.action))
+    .map((st: any) => ({
+      action: st.action,
+      args: Object.fromEntries(Object.entries(st.args ?? {}).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).map(([k, v]) => [k.slice(0, 30), String(v).slice(0, 2000)])),
+    }))
+    .slice(0, 12);
+  if (!phrases.length || !steps.length) return null;
+  return {
+    id: /^[a-z0-9-]{1,40}$/.test(x.id) ? x.id : phrases[0].replace(/[^a-z0-9]+/g, "-").slice(0, 40),
+    enabled: x.enabled !== false,
+    phrases,
+    steps,
+    reply: typeof x.reply === "string" ? x.reply.slice(0, 400) : "",
+  };
+}
+
+export class ConfigStore {
+  private path: string;
+  private stored: AdaConfig;
+
+  constructor(dataDir: string) {
+    this.path = join(dataDir, "config.json");
+    this.stored = this.normalize(readJson(this.path, {}));
+  }
+
+  private normalize(raw: any): AdaConfig {
+    const c = mergeObject(DEFAULT_CONFIG, raw);
+    // Brains: keep the stored order, add any new defaults at the end (before offline).
+    const stored = Array.isArray(raw?.brains) ? raw.brains : [];
+    const seen = new Set<string>();
+    const brains: BrainSpec[] = [];
+    for (const b of stored) {
+      const n = normBrain(b, DEFAULT_BRAINS.find((d) => d.id === b?.id));
+      if (n && !seen.has(n.id)) (brains.push(n), seen.add(n.id));
+    }
+    for (const d of DEFAULT_BRAINS) if (!seen.has(d.id)) brains.splice(d.id === "offline" ? brains.length : Math.max(0, brains.findIndex((b) => b.kind === "offline")), 0, { ...d }), seen.add(d.id);
+    // The offline brain is always present, always last, always on.
+    const off = brains.findIndex((b) => b.kind === "offline");
+    const [offline] = brains.splice(off, 1);
+    brains.push({ ...offline, enabled: true });
+    c.brains = brains;
+    c.hands.folders = c.hands.folders.filter((f) => typeof f === "string" && f.length < 400).slice(0, 30);
+    c.hands.calendars = (c.hands.calendars as any[])
+      .filter((x) => x && typeof x.url === "string" && /^(https?|webcal):\/\//.test(x.url))
+      .map((x) => ({ label: String(x.label || "Calendar").slice(0, 60), url: x.url.replace(/^webcal:/, "https:").slice(0, 600) }))
+      .slice(0, 10);
+    c.hands.mail = (c.hands.mail as any[]).map(normMail).filter((m): m is MailAccount => !!m).slice(0, 5);
+    c.hands.contacts = (c.hands.contacts as any[]).map(normContact).filter((x): x is Contact => !!x).slice(0, 500);
+    c.commands = (Array.isArray(raw?.commands) ? raw.commands : DEFAULT_CONFIG.commands).map(normCommand).filter((x: UserCommand | null): x is UserCommand => !!x).slice(0, 200);
+    return c;
+  }
+
+  /** Effective config: stored values, with environment variables filling blank keys. */
+  get(): AdaConfig {
+    const c: AdaConfig = JSON.parse(JSON.stringify(this.stored));
+    for (const b of c.brains) {
+      const env = ENV_KEYS[b.id];
+      if (!b.apiKey && env && process.env[env]) b.apiKey = process.env[env]!;
+    }
+    const ollama = c.brains.find((b) => b.id === "ollama");
+    if (ollama && process.env.OLLAMA_HOST) ollama.baseUrl = `${process.env.OLLAMA_HOST.replace(/\/+$/, "")}/v1`;
+    if (process.env.OPENAI_BASE_URL) {
+      const o = c.brains.find((b) => b.id === "openai");
+      if (o) o.baseUrl = process.env.OPENAI_BASE_URL;
+    }
+    if (!c.elevenlabs.apiKey && process.env.ELEVENLABS_API_KEY) c.elevenlabs.apiKey = process.env.ELEVENLABS_API_KEY;
+    if (process.env.ADA_BRAIN) {
+      const first = c.brains.findIndex((b) => b.id === process.env.ADA_BRAIN);
+      if (first > 0) c.brains.unshift(...c.brains.splice(first, 1));
+    }
+    return c;
+  }
+
+  /** A brain is usable when it is enabled and, if it is a hosted API, has a key. */
+  static usable(b: BrainSpec): boolean {
+    if (!b.enabled) return false;
+    if (b.kind === "offline" || b.kind === "browser") return true;
+    if (b.kind === "anthropic") return !!b.apiKey;
+    const local = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\]|192\.168\.|10\.)/.test(b.baseUrl);
+    return local || !!b.apiKey;
+  }
+
+  /** Config safe to send to the browser: secrets replaced with a set/unset marker. */
+  redacted(): unknown {
+    const walk = (o: any): any => {
+      if (Array.isArray(o)) return o.map(walk);
+      if (!o || typeof o !== "object") return o;
+      const out: any = {};
+      for (const [k, v] of Object.entries(o)) out[k] = SECRET.has(k) ? mask(String(v ?? "")) : walk(v);
+      return out;
+    };
+    return walk(this.get());
+  }
+
+  /** Apply an update from Settings. Masked secrets mean "unchanged". */
+  update(patch: any): void {
+    const keepSecrets = (incoming: any, current: any): any => {
+      if (Array.isArray(incoming)) {
+        return incoming.map((item) => {
+          const match = Array.isArray(current) ? current.find((c: any) => c?.id && c.id === item?.id) : undefined;
+          return keepSecrets(item, match);
+        });
+      }
+      if (!incoming || typeof incoming !== "object") return incoming;
+      const out: any = {};
+      for (const [k, v] of Object.entries(incoming)) {
+        if (SECRET.has(k) && typeof v === "string" && v.startsWith("••••")) out[k] = current?.[k] ?? "";
+        else out[k] = keepSecrets(v, current?.[k]);
+      }
+      return out;
+    };
+    const merged = keepSecrets(patch, this.stored);
+    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) } });
+    writeJsonAtomic(this.path, this.stored);
+  }
+}

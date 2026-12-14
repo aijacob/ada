@@ -1,0 +1,97 @@
+type Kid = Node | string | number | null | undefined | false | Kid[];
+
+/** Tiny hyperscript: h("button", { class: "b", onclick }, "Save"). */
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Record<string, any> | null, ...kids: Kid[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v as EventListener);
+    else if (k === "class") el.className = String(v);
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "html") el.innerHTML = String(v);
+    else if (k in el && !["list", "form", "type"].includes(k)) (el as any)[k] = v;
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  append(el, kids);
+  return el;
+}
+
+function append(el: Element, kids: Kid[]) {
+  for (const k of kids) {
+    if (k === null || k === undefined || k === false) continue;
+    if (Array.isArray(k)) append(el, k);
+    else el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+}
+
+export const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T | null;
+
+const P = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+
+export const ICONS: Record<string, string> = {
+  mic: P('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  micOff: P('<path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.7 5.2M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>'),
+  send: P('<path d="M5 12h13M13 6l6 6-6 6"/>'),
+  studio: P('<circle cx="12" cy="7" r="3.2"/><path d="M5.5 20c.8-3.6 3.4-5.6 6.5-5.6s5.7 2 6.5 5.6"/><path d="M19 3.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>'),
+  memory: P('<path d="M12 4c-3 0-5 1.6-5 3.6 0 .5.1.9.3 1.3A3.3 3.3 0 0 0 5 12c0 1.2.6 2.2 1.6 2.8-.1.3-.1.6-.1.9C6.5 18 8.7 20 12 20s5.5-2 5.5-4.3c0-.3 0-.6-.1-.9A3.2 3.2 0 0 0 19 12a3.3 3.3 0 0 0-2.3-3.1c.2-.4.3-.8.3-1.3C17 5.6 15 4 12 4z"/><path d="M12 4v16"/>'),
+  commands: P('<path d="M4 17l5-5-5-5M11 19h9"/>'),
+  settings: P('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
+  expand: P('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  pulse: P('<path d="M3 12h4l2.5-6 5 12 2.5-6H21"/>'),
+  close: P('<path d="M6 6l12 12M18 6L6 18"/>'),
+  plus: P('<path d="M12 5v14M5 12h14"/>'),
+  trash: P('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
+  up: P('<path d="M6 15l6-6 6 6"/>'),
+  down: P('<path d="M6 9l6 6 6-6"/>'),
+  play: P('<path d="M7 5l12 7-12 7z"/>'),
+  pin: P('<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>'),
+  stop: P('<rect x="6" y="6" width="12" height="12" rx="2"/>'),
+  volume: P('<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'),
+  mute: P('<path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6"/>'),
+};
+
+export function icon(name: string): HTMLSpanElement {
+  const s = h("span", { "aria-hidden": "true", style: { display: "contents" } });
+  s.innerHTML = ICONS[name] ?? "";
+  return s;
+}
+
+let toastTimer = 0;
+export function toast(text: string, kind = "") {
+  let el = $(".toast");
+  if (!el) {
+    el = h("div", { class: "toast", role: "status" });
+    document.body.append(el);
+  }
+  el.className = `toast ${kind}`;
+  el.textContent = text;
+  requestAnimationFrame(() => el!.classList.add("show"));
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el!.classList.remove("show"), 3600);
+}
+
+export const store = {
+  get<T>(k: string, d: T): T {
+    try {
+      const v = localStorage.getItem(`ada:${k}`);
+      return v === null ? d : (JSON.parse(v) as T);
+    } catch {
+      return d;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem(`ada:${k}`, JSON.stringify(v));
+    } catch {
+      /* private mode */
+    }
+  },
+};
+
+export function debounce<T extends (...a: any[]) => void>(fn: T, ms: number): T {
+  let t = 0;
+  return ((...a: any[]) => {
+    clearTimeout(t);
+    t = window.setTimeout(() => fn(...a), ms);
+  }) as T;
+}

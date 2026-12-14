@@ -1,0 +1,274 @@
+import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import type { Appearance } from "../../../src/types";
+import { LightFigure, strokeGeometry, type StrokeItem } from "./figure";
+import { cubic, resample, rng } from "./genome";
+import { skyFrag, skyVert, strokeFrag, strokeVert } from "./shaders";
+
+const WORLD_H = 2.5; // visible world units, top to bottom
+
+/**
+ * The stage: a nebula sky, drifting silk ribbons, bloom, and one to four
+ * light figures laid out side by side. Inactive characters dim and turn
+ * toward whoever is speaking.
+ */
+export class Stage {
+  readonly renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.OrthographicCamera;
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private sky: THREE.Mesh;
+  private skyU: Record<string, THREE.IUniform>;
+  private ribbons?: THREE.Mesh;
+  private ribbonU: Record<string, THREE.IUniform>;
+  figures = new Map<string, LightFigure>();
+  private order: string[] = [];
+  private active: string | null = null;
+  private clock = new THREE.Clock();
+  private pointer = { x: 0, y: 0, at: 0 };
+  private externalGaze: { x: number; y: number; at: number } | null = null;
+  private raf = 0;
+  private bgTarget = new THREE.Color("#0a0414");
+  private primaryTarget = new THREE.Color("#9b5cff");
+  private accentTarget = new THREE.Color("#ffb347");
+  quality: "high" | "low" = "high";
+  private insetPx = 0;
+  private shift = 0;
+
+  /** Keep figures centred in the visible area when a side panel covers part of the screen. */
+  setInset(rightPx: number) {
+    this.insetPx = rightPx;
+  }
+
+  constructor(private host: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setClearColor(0x000000, 1);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    host.appendChild(this.renderer.domElement);
+    this.camera = new THREE.OrthographicCamera(-1, 1, WORLD_H / 2, -WORLD_H / 2, -10, 10);
+    this.camera.position.z = 5;
+
+    this.skyU = {
+      uTime: { value: 0 },
+      uBg: { value: new THREE.Color("#0a0414") },
+      uPrimary: { value: new THREE.Color("#9b5cff") },
+      uAccent: { value: new THREE.Color("#ffb347") },
+      uAspect: { value: 1 },
+      uEnergy: { value: 1 },
+    };
+    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: this.skyU, vertexShader: skyVert, fragmentShader: skyFrag, depthWrite: false, depthTest: false }));
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -10;
+    this.scene.add(this.sky);
+
+    this.ribbonU = {
+      uTime: this.skyU.uTime,
+      uBorn: { value: 99 },
+      uYaw: { value: 0 },
+      uPitch: { value: 0 },
+      uRoll: { value: 0 },
+      uBreath: { value: 0 },
+      uSwayAmt: { value: 9 },
+      uHeadC: { value: new THREE.Vector2(0, 99) },
+      uHeadR: { value: 0.01 },
+      uThick: { value: 1 },
+      uCore: { value: new THREE.Color("#ffffff") },
+      uPrimary: this.skyU.uPrimary,
+      uAccent: this.skyU.uAccent,
+      uDim: { value: 0.32 },
+      uTalk: { value: 0 },
+      uListen: { value: 0 },
+      uThink: { value: 0 },
+      uPulse: { value: 0 },
+      uMoodBright: { value: 1 },
+      uGlow: { value: 0.3 },
+      uBlink: { value: 0 },
+      uMouth: { value: 0 },
+    };
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.5, 0.22);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+
+    window.addEventListener("resize", () => this.resize());
+    window.addEventListener("pointermove", (e) => {
+      this.pointer = { x: (e.clientX / window.innerWidth) * 2 - 1, y: (e.clientY / window.innerHeight) * 2 - 1, at: performance.now() };
+    });
+    this.resize();
+  }
+
+  private buildRibbons(aspect: number) {
+    if (this.ribbons) (this.scene.remove(this.ribbons), this.ribbons.geometry.dispose());
+    const r = rng("ribbons");
+    const w = (WORLD_H * aspect) / 2 + 0.4;
+    const items: StrokeItem[] = [];
+    for (let k = 0; k < 6; k++) {
+      const y0 = -1.1 + r() * 2.2,
+        y1 = -1.1 + r() * 2.2;
+      const pts = resample(cubic([-w, y0], [-w * 0.3, y0 + (r() - 0.5) * 1.6], [w * 0.3, y1 + (r() - 0.5) * 1.6], [w, y1], 60), 0.03);
+      items.push({ pts, width: 0.4, tint: k % 3 === 0 ? 2 : 1, sway: 1, head: pts.map(() => 0), delay: k * 0.37, brightness: 0.35 + (k % 2) * 0.25, group: 5 });
+    }
+    const g = strokeGeometry(items, () => 9);
+    this.ribbons = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.ribbonU, vertexShader: strokeVert, fragmentShader: strokeFrag, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    this.ribbons.frustumCulled = false;
+    this.ribbons.renderOrder = -5;
+    this.scene.add(this.ribbons);
+  }
+
+  resize() {
+    const w = this.host.clientWidth || window.innerWidth,
+      h = this.host.clientHeight || window.innerHeight;
+    const aspect = w / h;
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.composer.setSize(w, h);
+    const scale = this.quality === "high" ? 0.5 : 0.33;
+    this.bloom.resolution.set(w * scale, h * scale);
+    this.camera.left = (-WORLD_H * aspect) / 2;
+    this.camera.right = (WORLD_H * aspect) / 2;
+    this.camera.updateProjectionMatrix();
+    this.skyU.uAspect.value = aspect;
+    this.buildRibbons(aspect);
+    this.layout();
+  }
+
+  /** Put figures in order, left to right, scaled to fit. */
+  layout() {
+    const n = this.order.length;
+    if (!n) return;
+    const aspect = this.camera.right / (WORLD_H / 2);
+    const worldW = WORLD_H * aspect;
+    const scale = n === 1 ? (aspect < 0.8 ? 0.8 : 1.0) : Math.min(0.92, (worldW / n) * 0.85 / 1.5);
+    const spacing = Math.min(worldW / n, 1.6 * scale + 0.15);
+    this.order.forEach((id, i) => {
+      const f = this.figures.get(id);
+      if (!f) return;
+      f.scale.setScalar(scale);
+      f.position.set((i - (n - 1) / 2) * spacing + this.shift, n === 1 ? -0.05 : -0.18, 0);
+      f.setPixelScale(((this.renderer.domElement.height / WORLD_H) * scale) / (window.devicePixelRatio > 1 ? 1 : 1));
+    });
+  }
+
+  setCast(characters: { id: string; appearance: Appearance }[]) {
+    const ids = characters.map((c) => c.id);
+    for (const [id, f] of this.figures)
+      if (!ids.includes(id)) {
+        this.scene.remove(f);
+        f.dispose();
+        this.figures.delete(id);
+      }
+    for (const c of characters) {
+      let f = this.figures.get(c.id);
+      if (!f) {
+        f = new LightFigure(c.id, c.appearance);
+        this.figures.set(c.id, f);
+        this.scene.add(f);
+      }
+    }
+    this.order = ids;
+    if (!this.active || !ids.includes(this.active)) this.active = ids[0] ?? null;
+    this.layout();
+    this.applyFocus();
+  }
+
+  rebuild(id: string, appearance: Appearance) {
+    this.figures.get(id)?.build(appearance);
+    if (id === this.active) this.setPaletteFrom(appearance);
+  }
+
+  get(id: string) {
+    return this.figures.get(id);
+  }
+
+  setActive(id: string | null) {
+    this.active = id;
+    this.applyFocus();
+  }
+
+  private applyFocus() {
+    const n = this.order.length;
+    const activeIdx = this.order.indexOf(this.active ?? "");
+    this.order.forEach((id, i) => {
+      const f = this.figures.get(id)!;
+      f.setFocus(n === 1 || id === this.active ? 1 : 0.5);
+      // others turn to look at the speaker
+      if (n > 1 && id !== this.active && activeIdx >= 0) f.look(i < activeIdx ? "right" : "left", 6);
+    });
+    const af = this.active ? this.figures.get(this.active) : undefined;
+    if (af) this.setPaletteFrom(af.appearance);
+  }
+
+  setPaletteFrom(a: Appearance) {
+    this.bgTarget.set(a.palette.background);
+    this.primaryTarget.set(a.palette.primary);
+    this.accentTarget.set(a.palette.accent);
+  }
+
+  /** Face tracking or any other source of "where the user is" (-1..1 screen coords). */
+  setGaze(x: number, y: number) {
+    this.externalGaze = { x, y, at: performance.now() };
+  }
+
+  summonAll(skip = false) {
+    let i = 0;
+    for (const id of this.order) {
+      const f = this.figures.get(id)!;
+      if (f.isSummoned) continue;
+      if (skip) f.summon(true);
+      else setTimeout(() => f.isSummoned || f.summon(), i++ * 650);
+    }
+  }
+
+  start() {
+    const loop = () => {
+      this.raf = requestAnimationFrame(loop);
+      this.frame();
+    };
+    loop();
+  }
+
+  stop() {
+    cancelAnimationFrame(this.raf);
+  }
+
+  frame(dtOverride?: number) {
+    const dt = Math.min(0.05, dtOverride ?? this.clock.getDelta());
+    const time = (this.skyU.uTime.value as number) + dt;
+    this.skyU.uTime.value = time;
+    const k = 1 - Math.exp(-dt * 1.5);
+    this.skyU.uBg.value.lerp(this.bgTarget, k);
+    this.skyU.uPrimary.value.lerp(this.primaryTarget, k);
+    this.skyU.uAccent.value.lerp(this.accentTarget, k);
+
+    // glide toward the visible centre when a panel opens or closes
+    const w = this.renderer.domElement.clientWidth || 1;
+    const targetShift = -(this.insetPx / w) * (this.camera.right - this.camera.left) * 0.5;
+    if (Math.abs(targetShift - this.shift) > 1e-4) {
+      const prev = this.shift;
+      this.shift += (targetShift - this.shift) * (1 - Math.exp(-dt * 6));
+      for (const f of this.figures.values()) f.position.x += this.shift - prev;
+    }
+    const g = this.externalGaze && performance.now() - this.externalGaze.at < 1500 ? this.externalGaze : performance.now() - this.pointer.at < 4000 ? this.pointer : { x: 0, y: 0 };
+    let i = 0;
+    for (const id of this.order) {
+      const f = this.figures.get(id)!;
+      const fx = f.position.x / (this.camera.right || 1);
+      f.gazeAt(Math.max(-0.5, Math.min(0.5, (g.x - fx) * 0.45)), Math.max(-0.3, Math.min(0.3, g.y * 0.3)));
+      f.update(dt, time + i++ * 0.7);
+    }
+    this.composer.render();
+  }
+
+  snapshot(): string {
+    return this.renderer.domElement.toDataURL("image/png");
+  }
+}

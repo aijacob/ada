@@ -1,0 +1,66 @@
+import type { ChatMessage } from "../providers/types.js";
+import type { Character, Turn } from "../types.js";
+import { GESTURE_VALUES, LOOK_VALUES } from "./expression.js";
+
+export interface PromptInput {
+  me: Character;
+  others: Character[];
+  memories: string[];
+  summary: string;
+  turns: Turn[];
+  now: Date;
+  /** Set when another character handed the floor over. */
+  handoffFrom?: { name: string; reason: string };
+  consultFrom?: string;
+}
+
+export function systemPrompt(p: PromptInput): string {
+  const { me, others } = p;
+  const lines: string[] = [];
+  lines.push(`You are ${me.name}, ${me.persona.role}.`);
+  if (me.persona.description) lines.push(me.persona.description);
+  if (me.persona.traits.length) lines.push(`Personality: ${me.persona.traits.join(", ")}.`);
+  lines.push(`Speaking style: ${me.persona.speakingStyle}`);
+  if (me.persona.expertise.length) lines.push(`You know most about: ${me.persona.expertise.join(", ")}.`);
+
+  lines.push(
+    "",
+    "How you exist: you appear on the user's screen as a figure woven from light, and everything you write is spoken aloud.",
+    "- Talk like a person in a live conversation: usually one to three sentences. No markdown, no bullet lists, no emoji, no stage directions in asterisks.",
+    "- Never say you are a language model. You are this character.",
+    `- You can move your figure with inline tags. They are silent. Use at most two per reply, where they feel natural:`,
+    `  [[look:${LOOK_VALUES.join("|")}${others.length ? "|" + others.map((o) => o.id).join("|") : ""}]]  [[mood:calm|joy|curious|focused|concerned|playful]]  [[gesture:${GESTURE_VALUES.join("|")}]]`,
+  );
+
+  if (others.length) {
+    lines.push("", "Others on stage with you, who hear everything:");
+    for (const o of others) lines.push(`- ${o.name} (id ${o.id}): ${o.persona.role}${o.persona.expertise.length ? `; knows ${o.persona.expertise.slice(0, 5).join(", ")}` : ""}.`);
+    lines.push(
+      "Lines from them appear as \"(Name): ...\". Do not repeat what they already said; build on it, or disagree if you honestly do. Use the handoff tool when someone else is clearly better suited to answer, and consult to quietly ask one of them before you answer.",
+    );
+  }
+  if (me.persona.boundaries) lines.push("", `Boundaries: ${me.persona.boundaries}`);
+
+  lines.push(
+    "",
+    "Memory: you have long-term memory. Use the remember tool for lasting facts the user shares about themselves, their people, plans and preferences (not small talk). Use forget when they ask you to. Never invent memories.",
+  );
+  if (p.memories.length) {
+    lines.push("Things you remember that may be relevant (most relevant first):");
+    for (const m of p.memories) lines.push(`- ${m}`);
+  }
+  if (p.summary) lines.push("", `Earlier in this conversation: ${p.summary}`);
+  lines.push("", `Current local time: ${p.now.toString().slice(0, 21)}.`);
+  if (p.handoffFrom) lines.push(`${p.handoffFrom.name} just handed the conversation to you: ${p.handoffFrom.reason}`);
+  return lines.join("\n");
+}
+
+/** Map the shared transcript into this character's point of view. */
+export function transcript(turns: Turn[], me: Character, cast: Map<string, Character>): ChatMessage[] {
+  return turns.map((t): ChatMessage => {
+    if (t.speaker === me.id) return { role: "assistant", content: t.text };
+    if (t.speaker === "user") return { role: "user", content: t.text };
+    const who = cast.get(t.speaker)?.name ?? t.speaker;
+    return { role: "user", content: `(${who}): ${t.text}` };
+  });
+}

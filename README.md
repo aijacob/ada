@@ -21,7 +21,7 @@ Many characters, one cortex, long-term memory, open models with automatic backup
 
 ---
 
-You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you: a sculpted bust traced in glowing contour lines, with hair made of hundreds of fine strands. A breeze moves through her hair in gusts, light pulses from her heart as she speaks, and when you ask her to turn, lean, bow or toss her hair, her whole body moves and her hair swings after it.
+You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you: a symmetrical 3D bust sculpted in light, rim-lit at every edge and traced with flowing lines from the neck to the heart, with hair made of hundreds of fine strands gathered into locks that frame her face. A breeze moves through her hair in gusts, light pulses from her heart as she speaks, and when you ask her to turn, lean, bow or toss her hair, her whole body moves and her hair swings after it.
 
 Behind the light is a real assistant. ADA hears you, decides which character should answer, recalls what she knows about you, thinks with whichever model is available, acts on your computer when you ask (with your permission), and remembers what mattered afterwards.
 

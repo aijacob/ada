@@ -1,4 +1,5 @@
 import type { Appearance } from "../../../src/types";
+import { sculptParams, surfaceZ } from "./sculpt";
 
 /**
  * The figure genome: turns a handful of appearance sliders into the lines of
@@ -30,6 +31,10 @@ export interface Line {
   /** Seconds after summoning when this line starts to appear. */
   delay: number;
   brightness: number;
+  /** Depth per point, so hair wraps round the 3D head when it turns. */
+  z?: number[];
+  /** Visibility per point (0..1): hair that passes behind the body is hidden there. */
+  vis?: number[];
 }
 
 export interface FigureGeometry {
@@ -162,8 +167,8 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
   const fem = a.build === "feminine",
     masc = a.build === "masculine";
 
-  const headScale = 0.9 + a.headSize * 0.2;
-  const shoulderScale = 0.88 + a.shoulderWidth * 0.26 + (masc ? 0.08 : 0);
+  const headScale = 1.0 + a.headSize * 0.2; // keep in step with sculptParams()
+  const shoulderScale = 0.8 + a.shoulderWidth * 0.22 + (masc ? 0.08 : 0);
   const neckScale = masc ? 1.3 : fem ? 1 : 1.12;
   const HEAD_C: Vec2 = [CX, 290];
 
@@ -189,11 +194,11 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
   const chinPx = 437,
     neckBasePx = 525;
   const headW = (yPx: number) => smooth(neckBasePx, chinPx - 10, yPx);
-  const heart = toFig([CX, 690]);
+  const heart = toFig([CX, 620]);
   const dist = (p: Vec2) => Math.hypot(p[0] - heart[0], (p[1] - heart[1]) * 0.9);
 
   type Opts = Partial<Line> & { group: Group; tint: Tint; width: number };
-  const push = (figPts: Vec2[], headWeights: number[], o: Opts) => {
+  const push = (figPts: Vec2[], headWeights: number[], o: Opts, depth?: (p: Vec2) => number, visible?: (p: Vec2) => number) => {
     const rs = resample(figPts, 0.009);
     if (rs.length < 2) return;
     // head weights follow resampled positions by nearest source point
@@ -207,7 +212,18 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
       return headWeights[best] ?? 0;
     });
     const d0 = Math.min(...rs.map(dist));
-    lines.push({ pts: rs, sway: 0, brightness: 1, delay: 0.45 + d0 * 1.5 + r() * 0.2, head: hw, ...o });
+    let vis: number[] | undefined;
+    if (visible) {
+      const raw = rs.map(visible);
+      // soften the cut so strands slip behind the body instead of snapping off
+      vis = raw.map((_, i) => {
+        let acc = 0,
+          n = 0;
+        for (let j = Math.max(0, i - 4); j <= Math.min(raw.length - 1, i + 4); j++) (acc += raw[j]), n++;
+        return acc / n;
+      });
+    }
+    lines.push({ pts: rs, sway: 0, brightness: 1, delay: 0.45 + d0 * 1.5 + r() * 0.2, head: hw, z: depth ? rs.map(depth) : undefined, vis, ...o });
   };
 
   /**
@@ -269,116 +285,246 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
     });
   };
 
-  /* ---- head: a smooth faceless mannequin head ---- */
-  const headLeft: Vec2[] = [
-    [CX, 148], [693, 151], [664, 162], [638, 184], [620, 215], [612, 252], [614, 292], [622, 330], [636, 365], [655, 395], [679, 420], [703, 434], [CX, 438],
-  ];
-  both(headLeft.slice(0, 5), "head", { group: "outline", tint: Tint.Primary, width: 0.5, brightness: 0.35 });
-  both(headLeft.slice(3), "head", { group: "outline", tint: Tint.Core, width: 0.8 }, 2);
-  family(headLeft.slice(6), "head", [12], { group: "face", tint: Tint.Primary, width: 0.4, brightness: 0.45 }, [0.1, 0.95]);
-  // ears tucked behind the hair
-  both([[613, 248], [602, 256], [597, 274], [599, 296], [607, 316], [617, 326]], "head", { group: "face", tint: Tint.Primary, width: 0.45, brightness: 0.55 });
-  // face planes: brow to cheek to jaw, the light catching a smooth face (no features)
-  both([[700, 182], [676, 204], [660, 240], [654, 282], [660, 326]], "head", { group: "face", tint: Tint.Primary, width: 0.35, brightness: 0.3 });
-
-  /* ---- neck ---- */
-  both([[676, 414], [675, 452], [673, 486], [668, 510], [656, 528], [640, 538]], "neck", { group: "outline", tint: Tint.Core, width: 0.85 }, 1);
-  // the long neck muscles that meet in a V at the collarbone notch
-  both([[664, 402], [672, 440], [684, 486], [698, 530], [710, 568], [CX - 2, 592]], "neck", { group: "inner", tint: Tint.Primary, width: 0.5, brightness: 0.8 }, 1);
-  family([[676, 414], [675, 452], [673, 486], [668, 510], [656, 528], [640, 538]], "neck", [9, 18], { group: "inner", tint: Tint.Primary, width: 0.4, brightness: 0.55 });
-
-  /* ---- shoulders and arms ---- */
-  const shoulder: Vec2[] = [
-    [640, 538], [612, 548], [586, 556], [545, 566], [508, 584], [478, 610], [457, 642], [444, 680], [437, 724], [432, 780], [425, 850], [414, 930], [402, 1020], [392, 1090],
-  ];
-  both(shoulder, "body", { group: "outline", tint: Tint.Core, width: 1.05 }, 2);
-  family(shoulder.slice(2), "body", [13, 28, 46, 68], { group: "inner", tint: Tint.Primary, width: 0.5, brightness: 0.75 }, [0.04, 0.8]);
-  // front of the shoulder (deltoid) curling into the arm
-  both([[566, 574], [530, 596], [503, 628], [490, 670], [488, 716], [494, 760]], "body", { group: "inner", tint: Tint.Accent, width: 0.5, brightness: 0.75 }, 1);
-  // inner arm, from the armpit down
-  both([[512, 660], [518, 720], [522, 790], [523, 870], [521, 960], [516, 1060]], "body", { group: "inner", tint: Tint.Primary, width: 0.6, brightness: 0.8 }, 1);
-  // arm muscle flow
-  both([[466, 700], [462, 770], [464, 850], [466, 940]], "body", { group: "inner", tint: Tint.Accent, width: 0.38, brightness: 0.55 });
-  // side of the torso
-  const side: Vec2[] = [[540, 690], [546, 760], [552, 840], [560, 930], [574, 1020], [590, 1100]];
-  both(side, "body", { group: "outline", tint: Tint.Core, width: 0.6, brightness: 0.8 }, 1);
-  family(side, "body", [14, 32], { group: "inner", tint: Tint.Primary, width: 0.4, brightness: 0.5 });
-
-  /* ---- collarbones and chest ---- */
-  const collar: Vec2[] = [[CX - 4, 596], [694, 585], [656, 574], [612, 568], [574, 570], [544, 580]];
-  both(collar, "body", { group: "inner", tint: Tint.Core, width: 0.55, brightness: 0.85 }, 1);
-  family(collar.map(([x, y]) => [x, y + 2] as Vec2), "body", [12, 26], { group: "inner", tint: Tint.Primary, width: 0.4, brightness: 0.5 }, [0.1, 0.95]);
-  // the heart lines: from the collarbones down to a point at the sternum
-  both([[612, 600], [646, 620], [680, 648], [705, 676], [CX - 1, 704]], "body", { group: "inner", tint: Tint.Primary, width: 0.55, brightness: 0.85 });
-  both([[574, 628], [618, 648], [662, 680], [696, 716], [CX - 2, 746]], "body", { group: "inner", tint: Tint.Accent, width: 0.45, brightness: 0.7 });
-  if (fem || !masc) {
-    const k = fem ? 1 : 0.55; // neutral builds get a softer chest
-    const lift = (1 - k) * 24;
-    const bust: Vec2[] = [[566, 676], [556, 718 - lift * 0.3], [566, 758 - lift * 0.6], [592, 788 - lift], [628, 801 - lift], [668, 795 - lift], [700, 772 - lift * 0.8], [CX - 6, 744 - lift * 0.5]];
-    both(bust, "body", { group: "inner", tint: Tint.Core, width: 0.5, brightness: 0.75 }, 1);
-    family(bust, "body", [12, 26], { group: "inner", tint: Tint.Primary, width: 0.4, brightness: 0.5 }, [0.18, 0.78]);
+  // The body itself is sculpted in 3D (see sculpt.ts). On top of it go the flow lines an
+  // illustrator would draw: neck muscles meeting at the collarbone notch, the collarbones
+  // running out over the shoulders, the curves of the chest. They are authored in figure
+  // space and laid onto the real surface, so they turn with the body.
+  const sp = sculptParams(a);
+  const sx = (x: number) => x * lerp(1, sp.shoulders, smooth(0.06, 0.3, Math.abs(x)));
+  const hwFig = (y: number) => smooth(0.06, 0.3, y);
+  const flow = (pts: Vec2[], o: { tint: Tint; width: number; brightness: number; echo?: number; head?: boolean }) => {
+    for (const side of [-1, 1]) {
+      const src = pts.map(([x, y]) => (o.head ? ([side * x * sp.head, (y - 0.525) * sp.head + 0.525] as Vec2) : ([side * sx(x), y] as Vec2)));
+      const curve = spline(src, 16);
+      // keep only the parts that actually sit on the body
+      let run: Vec2[] = [];
+      const flush = () => {
+        if (run.length > 3) {
+          const z = (p: Vec2) => (surfaceZ(p[0], p[1], sp) ?? 0) + 0.006;
+          const line = run.slice();
+          push(line, line.map((p) => (o.head ? 1 : hwFig(p[1]))), { group: "inner", tint: o.tint, width: o.width * 1.2, brightness: o.brightness * 1.4 }, z);
+          for (let e = 0; e < (o.echo ?? 0); e++) {
+            const off = (e % 2 ? -1 : 1) * (0.006 + 0.004 * e);
+            const shifted = line.map((p, i) => {
+              const q = line[Math.min(line.length - 1, i + 1)],
+                pr = line[Math.max(0, i - 1)];
+              const tx = q[0] - pr[0],
+                ty = q[1] - pr[1];
+              const l = Math.hypot(tx, ty) || 1;
+              return [p[0] - (ty / l) * off, p[1] + (tx / l) * off] as Vec2;
+            });
+            push(shifted, shifted.map((p) => (o.head ? 1 : hwFig(p[1]))), { group: "inner", tint: e % 2 ? Tint.Primary : o.tint, width: o.width * 0.55, brightness: o.brightness * 0.6 }, z);
+          }
+        }
+        run = [];
+      };
+      for (const p of curve) {
+        if (surfaceZ(p[0], p[1], sp) === null) flush();
+        else run.push(p);
+      }
+      flush();
+    }
+  };
+  const curvy = sp.bust > 0.3;
+  // neck muscles: from under the ear, converging into a V at the collarbone notch
+  flow([[0.125, 0.29], [0.1, 0.16], [0.065, 0.02], [0.03, -0.1], [0.008, -0.14]], { tint: Tint.Core, width: 0.42, brightness: 0.62, echo: 2 });
+  // collarbones, running out and up, then over the top of the shoulder and down the arm
+  flow([[0.02, -0.15], [0.12, -0.13], [0.26, -0.105], [0.37, -0.075], [0.47, -0.06], [0.56, -0.1], [0.62, -0.2], [0.63, -0.34]], { tint: Tint.Accent, width: 0.45, brightness: 0.7, echo: 2 });
+  // a second, fainter arc across the shoulder cap
+  flow([[0.36, -0.13], [0.46, -0.14], [0.54, -0.22], [0.58, -0.36], [0.585, -0.52]], { tint: Tint.Primary, width: 0.47, brightness: 0.75, echo: 1 });
+  // the front of the upper arm
+  flow([[0.44, -0.3], [0.47, -0.45], [0.49, -0.62], [0.5, -0.82]], { tint: Tint.Core, width: 0.40, brightness: 0.56 });
+  if (curvy) {
+    // the heart: from each collarbone a line sweeps down and in to a point on the sternum
+    flow([[0.35, -0.11], [0.31, -0.19], [0.22, -0.26], [0.12, -0.31], [0.04, -0.36], [0.004, -0.42]], { tint: Tint.Primary, width: 0.6, brightness: 1.1, echo: 2 });
+    flow([[0.27, -0.14], [0.19, -0.2], [0.1, -0.245], [0.03, -0.29]], { tint: Tint.Accent, width: 0.34, brightness: 0.7 });
+    // under each breast, a curve from the centre out to the side
+    flow([[0.015, -0.44], [0.05, -0.53], [0.12, -0.6], [0.2, -0.62], [0.28, -0.59], [0.33, -0.52], [0.355, -0.44]], { tint: Tint.Core, width: 0.55, brightness: 0.95, echo: 2 });
+    // from the armpit, over the top of the bust
+    flow([[0.4, -0.31], [0.34, -0.35], [0.26, -0.37], [0.17, -0.37], [0.09, -0.41]], { tint: Tint.Primary, width: 0.46, brightness: 0.85, echo: 1 });
+    // a highlight across the upper bust
+    flow([[0.1, -0.46], [0.17, -0.42], [0.25, -0.43], [0.31, -0.48]], { tint: Tint.Accent, width: 0.36, brightness: 0.7 });
+    // under the bust, the ribcage lines fall away towards the waist
+    flow([[0.05, -0.64], [0.12, -0.72], [0.18, -0.84], [0.21, -0.98]], { tint: Tint.Primary, width: 0.43, brightness: 0.62, echo: 1 });
   } else {
-    both([[CX - 4, 650], [690, 682], [646, 700], [600, 694], [566, 670]], "body", { group: "inner", tint: Tint.Core, width: 0.6, brightness: 0.8 }, 1);
-    both([[CX - 6, 700], [690, 728], [650, 740]], "body", { group: "inner", tint: Tint.Primary, width: 0.4, brightness: 0.5 });
+    // pectorals: a long curve under each pec
+    flow([[0.015, -0.2], [0.06, -0.38], [0.16, -0.45], [0.28, -0.43], [0.38, -0.36], [0.42, -0.3]], { tint: Tint.Core, width: 0.58, brightness: 1.00, echo: 2 });
+    flow([[0.015, -0.2], [0.12, -0.21], [0.25, -0.23], [0.37, -0.27]], { tint: Tint.Primary, width: 0.43, brightness: 0.69 });
+    flow([[0.06, -0.52], [0.1, -0.66], [0.13, -0.82], [0.14, -0.98]], { tint: Tint.Primary, width: 0.40, brightness: 0.56, echo: 1 });
   }
-  // ribs and waist flowing down
-  both([[600, 840], [632, 872], [664, 910], [690, 960], [704, 1040]], "body", { group: "inner", tint: Tint.Primary, width: 0.45, brightness: 0.6 });
-  both([[572, 880], [596, 940], [618, 1010], [636, 1090]], "body", { group: "inner", tint: Tint.Accent, width: 0.35, brightness: 0.45 });
-  both([[CX, 600], [CX, 650], [CX, 704]], "body", { group: "inner", tint: Tint.Primary, width: 0.45, brightness: 0.6 }, 0, [-1]);
-  both([[CX, 760], [CX, 860], [CX, 960], [CX, 1060]], "body", { group: "inner", tint: Tint.Primary, width: 0.35, brightness: 0.4 }, 0, [-1]);
+  // the side of the torso, from the armpit down
+  flow([[0.39, -0.4], [0.37, -0.55], [0.34, -0.72], [0.31, -0.92]], { tint: Tint.Accent, width: 0.47, brightness: 0.75, echo: 1 });
+  // cheekbones: a single line from the temple down the face to the chin
+  // the sternum seam
+  flow([[0.0, -0.16], [0.003, -0.28], [0.004, -0.42]], { tint: Tint.Core, width: 0.5, brightness: 1.0 });
+
+  // the genome also draws the hair and halo.
 
   /* ---- hair: hundreds of fine strands that catch the wind ---- */
   const vol = a.hairVolume;
   const len = a.hairLength;
-  const hairStrand = (pts: Vec2[], o: { tint: Tint; width: number; brightness: number; root?: number }) => {
+  // hair lies on a shell just outside the skull, and in front of the shoulders below it
+  const hs = headScale;
+  const hairDepth = ([x, y]: Vec2) => {
+    const cy = 0.525 + 0.075 * hs,
+      rx = 0.3 * hs,
+      ry = 0.35 * hs,
+      rz = 0.3 * hs;
+    const k = 1 - (x / rx) ** 2 - ((y - cy) / ry) ** 2;
+    const onHead = k > 0 ? rz * Math.sqrt(k) * 0.9 + 0.02 : 0.02;
+    return y > 0.22 ? onHead : lerp(0.09, onHead, smooth(0.0, 0.22, y));
+  };
+  // hair behind the body only shows where it clears the silhouette (above the shoulders, beside the arms)
+  const behindBody = (p: Vec2) => (p[1] < 0.12 && surfaceZ(p[0], p[1], sp) !== null ? 0 : 1);
+  const hairStrand = (pts: Vec2[], o: { tint: Tint; width: number; brightness: number; root?: number; behind?: boolean }) => {
     const curve = spline(pts, 10);
     const fig = curve.map((p) => shape(p, p[1] < 470 ? "head" : "body"));
     // the root follows the head fully; the further down the strand, the more it hangs free
     const hw = curve.map((p, i) => Math.max(headW(p[1]), 0.85 * (1 - i / curve.length) + 0.15));
-    push(fig, hw, { group: "hair", sway: 1, ...o });
+    const { behind, ...rest } = o;
+    push(fig, hw, { group: "hair", sway: 1, ...rest }, behind ? (p) => Math.min(hairDepth(p), p[1] < 0.2 ? -0.12 : hairDepth(p)) : hairDepth, behind ? behindBody : undefined);
   };
 
-  const strands = Math.round(50 + vol * 70);
-  if (a.hair === "long" || a.hair === "flow" || a.hair === "bob") {
-    const endY = a.hair === "bob" ? 455 + len * 70 : 470 + len * 560;
-    for (let i = 0; i < strands; i++) {
-      const s = i % 2 ? 1 : -1;
-      const k = Math.pow(r(), 0.8); // 0 = close to the face, 1 = outer layer
-      const u = r(); // how far round the crown this strand starts
-      const sweep = a.hair === "flow" ? (s > 0 ? 26 : -10) : 0;
-      const w = (v: number) => CX + s * v;
-      const jitter = () => (r() - 0.5) * 10;
-      const pts: Vec2[] = [
-        [w(2 + r() * 8), 108 + r() * 10],
-        [w(26 + 46 * u), 112 + 22 * u * u + jitter() * 0.4],
-        [w(78 + 26 * u + 10 * k + vol * 10), 140 + 34 * u],
-        [w(106 + 34 * k + vol * 16 + jitter()), 210 + 20 * u],
-        [w(116 + 44 * k + vol * 22 + jitter()), 300],
-        [w(122 + 54 * k + vol * 26 + sweep * 0.4), 395 + jitter()],
-      ];
-      if (endY > 470) pts.push([w(128 + 66 * k + vol * 30 + sweep * 0.7 + jitter()), 500]);
-      if (endY > 580) pts.push([w(138 + 76 * k + vol * 32 + sweep + jitter()), 600]);
-      if (endY > 700) pts.push([w(140 + 82 * k + vol * 30 + sweep * 1.2 + jitter()), 720]);
-      if (endY > 820) pts.push([w(136 + 86 * k + vol * 28 + sweep * 1.3 + jitter()), 840]);
-      const tipY = endY - k * 40 + (r() - 0.5) * 110;
-      const last = pts[pts.length - 1];
-      if (a.hair === "bob") pts.push([w(112 + 20 * k), tipY], [w(96 + 14 * k), tipY - 14]);
-      else if (tipY > last[1] + 20) pts.push([w(144 + 66 * k + vol * 26 + sweep * 1.3 + (r() - 0.5) * 34), tipY]);
-      const tint = r() < 0.16 ? Tint.Accent : k < 0.3 ? Tint.Core : Tint.Primary;
-      hairStrand(pts, { tint, width: 0.12 + r() * 0.2, brightness: 0.16 + (1 - k) * 0.26 + r() * 0.12 });
+  const strands = Math.round(110 + vol * 110);
+  // half-width of the sculpted head at a canvas height (cranium and jaw), so hair can hug it
+  const headHalf = (y: number) => {
+    const c = 103 * Math.sqrt(Math.max(0, 1 - ((y - 260) / 120) ** 2));
+    // the face cone: 66px wide at the cheekbones, tapering to the chin
+    const j = y < 324 ? Math.sqrt(Math.max(0, 68 * 68 - (324 - y) ** 2)) : y < 436 ? 68 + ((18 - 68) * (y - 324)) / 94 : 0;
+    return Math.max(c, j) + 3;
+  };
+  /**
+   * Hair is drawn in locks, not single strands: each lock is a shared path that a
+   * handful of strands follow with small, growing offsets. One strand in every lock
+   * catches the light. That clumping is what makes it read as hair rather than rain.
+   */
+  const lock = (base: Vec2[], s: number, o: { k: number; n: number; spread: number; bright: number; accent?: boolean; tipJitter?: number; behind?: boolean }) => {
+    const ph = r() * Math.PI * 2;
+    const amp = 5 + r() * 9;
+    const waved = base.map((p, i) => {
+      const t = smooth(300, 640, p[1]);
+      return [p[0] + s * Math.sin(ph + p[1] * 0.011) * amp * t, p[1]] as Vec2;
+    });
+    for (let m = 0; m < o.n; m++) {
+      const o0 = (r() - 0.5) * 3,
+        o1 = (r() - 0.5) * o.spread;
+      const pts = waved.map((p, i) => [p[0] + s * (o0 + (o1 * i) / waved.length), p[1]] as Vec2);
+      // tips end at slightly different lengths
+      const lastI = pts.length - 1;
+      pts[lastI] = [pts[lastI][0], pts[lastI][1] + (r() - 0.5) * (o.tipJitter ?? 60)];
+      const hi = m === 0 && r() < 0.6;
+      const tint = hi ? Tint.Core : o.accent && m === 1 ? Tint.Accent : Tint.Primary;
+      hairStrand(pts, {
+        tint,
+        width: hi ? 0.28 + r() * 0.1 : 0.12 + r() * 0.1,
+        brightness: o.bright * (hi ? 1.7 : 0.6 + r() * 0.45),
+        behind: o.behind,
+      });
     }
-    // the parting and the hairline catch the most light
-    hairStrand([[CX, 108], [CX - 2, 124], [CX - 4, 146]], { tint: Tint.Core, width: 0.5, brightness: 0.9 });
-    // a few loose strands fall in front of the shoulders
-    if (a.hair !== "bob")
-      for (let i = 0; i < 6; i++) {
-        const s = i % 2 ? 1 : -1;
-        const w = (v: number) => CX + s * v;
+  };
+
+  if (a.hair === "long" || a.hair === "flow" || a.hair === "bob") {
+    const bob = a.hair === "bob";
+    const endY = bob ? 455 + len * 70 : 470 + len * 560;
+    const partX = a.hair === "flow" ? CX - 26 : CX;
+    const locksPerSide = Math.round(16 + vol * 16);
+    const strandsPerLock = Math.max(6, Math.round((strands * 2.2) / (locksPerSide * 2 + 8)));
+    // the main mass: from the parting over the skull, past the temples, over the shoulders
+    for (let side = 0; side < 2; side++) {
+      const s = side ? 1 : -1;
+      const sideSweep = a.hair === "flow" ? (s > 0 ? 18 : -6) : 0;
+      for (let l = 0; l < locksPerSide; l++) {
+        const k = l / Math.max(1, locksPerSide - 1); // 0 = front layer by the face, 1 = outer layer
+        const u = r();
+        const gap = 3 + 20 * k + vol * 10;
+        const yT = 205 + 40 * u;
+        const xT = headHalf(yT) + gap;
+        const rootX = partX + s * (1 + r() * 6) - CX;
+        // front locks trace the hairline (a soft widow's peak, the forehead corners covered);
+        // outer locks run over the curve of the skull
+        const f = Math.pow(k, 0.6);
+        const skull = (deg: number): Vec2 => {
+          const t = (deg * Math.PI) / 180;
+          return [CX + s * Math.sin(t) * (103 + gap), 260 - Math.cos(t) * (120 + gap)];
+        };
+        const s1 = skull(22),
+          s2 = skull(50);
+        const pts: Vec2[] = [
+          [CX + rootX, 141 + r() * 5],
+          [lerp(CX + s * (7 + u * 6), s1[0], f) + rootX * 0.3, lerp(184 + u * 6, s1[1], f)],
+          [lerp(CX + s * (46 + u * 10), s2[0], f), lerp(214 + u * 10, s2[1], f)],
+          [CX + s * xT, Math.max(yT, lerp(250, yT, f))],
+        ];
+        const fallTo = (y: number, extra: number) => {
+          if (y < endY) pts.push([CX + s * extra, y]);
+        };
+        const drop = (y: number) => xT + ((y - yT) / (420 - yT)) * (5 + k * 12);
+        fallTo(300, drop(300));
+        fallTo(370, drop(370));
+        fallTo(430, drop(430) + 4);
+        const back = k > 0.28 && !bob;
+        if (back) {
+          // behind the body: the hair spreads over the back and shows beside the arms
+          fallTo(500, xT + 26 + 60 * k + vol * 10 + sideSweep * 0.3);
+          fallTo(580, 150 + 110 * k + vol * 14 + sideSweep * 0.6);
+          fallTo(680, 170 + 128 * k + vol * 16 + sideSweep);
+          fallTo(790, 178 + 134 * k + vol * 16 + sideSweep * 1.2);
+        } else {
+          // the front layer drapes over the shoulders
+          fallTo(500, xT + 16 + 28 * k + vol * 10 + sideSweep * 0.3);
+          fallTo(580, xT + 30 + 42 * k + vol * 14 + sideSweep * 0.6);
+          fallTo(680, xT + 38 + 52 * k + vol * 16 + sideSweep);
+          fallTo(790, xT + 40 + 58 * k + vol * 16 + sideSweep * 1.2);
+        }
+        const last = pts[pts.length - 1];
+        const tipY = endY - k * 30;
+        if (bob) {
+          // a bob turns under at the ends
+          pts.push([last[0] + s * 4, tipY], [last[0] - s * (10 + 8 * k), tipY + 10]);
+        } else if (tipY > last[1] + 15) {
+          pts.push([last[0] + s * (6 + r() * 10), tipY]);
+        }
+        lock(pts, s, { k, n: strandsPerLock, spread: 14 + 22 * k, bright: 0.23 + (1 - k) * 0.1, accent: r() < 0.5, behind: back });
+      }
+      // face-framing locks: from the parting, across the forehead and down over the cheek
+      const framing = Math.round(3 + vol * 3);
+      for (let l = 0; l < framing; l++) {
+        const t = l / Math.max(1, framing - 1);
+        const inset = 7 - t * 6; // how far onto the face the lock lies: just over its edge
+        const pts: Vec2[] = [
+          [partX + s * (2 + r() * 4), 143 + r() * 4],
+          [CX + s * (26 + t * 12) + (partX - CX) * 0.4, 163 + t * 8],
+          [CX + s * (56 + t * 14), 204 + t * 12],
+          [CX + s * (headHalf(272) - inset), 272],
+          [CX + s * (headHalf(320) - inset * 0.6 + 2), 320],
+          // below the cheekbones the hair falls straight, leaving the jaw and neck clear
+          [CX + s * (headHalf(320) + 4 + t * 6), 380],
+        ];
+        if (!bob || endY > 445) pts.push([CX + s * (headHalf(320) + 10 + t * 10), 445]);
+        if (!bob) {
+          if (endY > 520) pts.push([CX + s * (104 + t * 12 + sideSweep * 0.3), 520]);
+          if (endY > 610) pts.push([CX + s * (110 + t * 12 + sideSweep * 0.6), 610]);
+          if (endY > 720) pts.push([CX + s * (118 + t * 12 + sideSweep), Math.min(endY - 20, 740)]);
+        } else pts.push([CX + s * (70 + t * 6), endY - 6]);
+        lock(pts, s, { k: 0, n: strandsPerLock, spread: 9, bright: 0.34, accent: true, tipJitter: 40 });
+      }
+      // a couple of loose wisps that drift across the face itself
+      for (let l = 0; l < 1; l++) {
+        const d = 26;
         hairStrand(
-          [[w(110 + r() * 10), 240], [w(124 + r() * 10), 360], [w(146 + r() * 14), 470], [w(168 + r() * 16), 560], [w(182 + r() * 18), 620 + r() * 60]],
-          { tint: r() < 0.5 ? Tint.Accent : Tint.Core, width: 0.25, brightness: 0.55 },
+          [
+            [partX + s * (2 + l * 3), 145],
+            [CX + s * (20 + d), 176],
+            [CX + s * (38 + d), 232],
+            [CX + s * (48 + d * 0.8), 292],
+            [CX + s * (46 + d * 0.6), 340 + r() * 30],
+          ],
+          { tint: Tint.Accent, width: 0.1, brightness: 0.32 },
         );
       }
+    }
+    // the parting catches the most light
+    hairStrand([[partX, 140], [partX - 1, 158], [partX - 2, 176]], { tint: Tint.Core, width: 0.4, brightness: 0.65 });
   } else if (a.hair === "short" || a.hair === "bun") {
     for (let i = 0; i < strands; i++) {
       const s = i % 2 ? 1 : -1;
@@ -390,7 +536,35 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
         { tint: r() < 0.2 ? Tint.Accent : k < 0.5 ? Tint.Core : Tint.Primary, width: 0.16 + r() * 0.2, brightness: 0.2 + r() * 0.25 },
       );
     }
+    if (a.hair === "short") {
+      // a light fringe swept to one side across the forehead
+      for (let l = 0; l < 4; l++) {
+        const t = l / 3;
+        lock(
+          [[CX - 10 + l * 6, 140], [CX + 8 + t * 18, 160], [CX + 34 + t * 24, 186 + t * 6], [CX + 58 + t * 26, 206 + t * 10]],
+          1,
+          { k: 0, n: 3, spread: 6, bright: 0.26, tipJitter: 10 },
+        );
+      }
+    }
     if (a.hair === "bun") {
+      // loose tendrils escape the bun and fall past the cheeks
+      for (const s of [-1, 1]) {
+        for (let l = 0; l < 2; l++) {
+          const inset = 12 - l * 8;
+          lock(
+            [
+              [CX + s * (40 + l * 14), 160],
+              [CX + s * (headHalf(220) - inset - 4), 220],
+              [CX + s * (headHalf(285) - inset), 285],
+              [CX + s * (headHalf(345) - inset * 0.6), 345],
+              [CX + s * (headHalf(395) + 4), 400 + l * 20],
+            ],
+            s,
+            { k: 0, n: 3, spread: 5, bright: 0.3, accent: true, tipJitter: 20 },
+          );
+        }
+      }
       const c: Vec2 = [CX, 98 - vol * 10];
       const R = 26 + vol * 18;
       for (let j = 0; j < 4; j++) {
@@ -414,33 +588,14 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
       ring.push([HEAD_C[0] + Math.cos(ang) * 200, HEAD_C[1] - 20 + Math.sin(ang) * 200]);
     }
     const fig = ring.map((p) => shape(p, "head"));
-    push(fig, fig.map(() => 0.85), { group: "halo", tint: Tint.Accent, width: 0.45, brightness: 0.6, delay: 3.2 });
+    push(fig, fig.map(() => 0.85), { group: "halo", tint: Tint.Accent, width: 0.45, brightness: 0.6, delay: 3.2 }, () => -0.3);
   }
-
-  /* ---- silhouette for the dark fill ---- */
-  const headCurve = spline(headLeft).map((p) => shape(p, "head"));
-  const headRight = spline(mirror(headLeft, -1)).map((p) => shape(p, "head"));
-  const jawCut = shape([676, 414], "head")[1];
-  const neckL = spline([[676, 414], [675, 452], [673, 486], [668, 510], [656, 528], [640, 538]]).map((p) => shape(p, "neck"));
-  const neckR = spline(mirror([[676, 414], [675, 452], [673, 486], [668, 510], [656, 528], [640, 538]], -1)).map((p) => shape(p, "neck"));
-  const shL = spline(shoulder).map((p) => shape(p, "body"));
-  const shR = spline(mirror(shoulder, -1)).map((p) => shape(p, "body"));
-  const silhouette: Vec2[] = [
-    ...shL.slice().reverse(),
-    ...neckL.slice().reverse(),
-    ...headCurve.filter((p) => p[1] >= jawCut).reverse(),
-    ...headRight.filter((p) => p[1] >= jawCut),
-    ...neckR,
-    ...shR,
-    [shR[shR.length - 1][0], -1.6],
-    [shL[shL.length - 1][0], -1.6],
-  ];
 
   const crown = shape([CX, 148], "head");
   const chin = shape([CX, chinPx], "head");
   return {
     lines,
-    silhouette,
+    silhouette: [],
     heart,
     headCenter: shape(HEAD_C, "head"),
     headRadius: ((chinPx - 148) / 2 / 400) * headScale,

@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { Appearance, Mood } from "../../../src/types";
-import { generateFigure, pointInPolygon, rng, type FigureGeometry, type Vec2 } from "./genome";
-import { dustFrag, dustVert, fillFrag, fillVert, strokeFrag, strokeVert } from "./shaders";
+import { generateFigure, rng, type FigureGeometry, type Vec2 } from "./genome";
+import { sculptParams, surfaceZ } from "./sculpt";
+import { bodyFrag, bodyVert, dustFrag, dustVert, strokeFrag, strokeVert } from "./shaders";
 import { linesFromSvg } from "./svg";
 
 export interface StrokeItem {
@@ -13,6 +14,9 @@ export interface StrokeItem {
   delay: number;
   brightness: number;
   group: number;
+  vis?: number[];
+  /** Depth of each point (hair wraps round the head in 3D). */
+  z?: number[];
 }
 
 /** Build ribbon geometry for lines of light (packed into a few vec4 attributes). */
@@ -41,7 +45,7 @@ export function strokeGeometry(items: StrokeItem[], dist: (p: Vec2) => number, b
         geom.push(ln.pts[i][0], ln.pts[i][1], tx / len, ty / len);
         line.push(s, t, baseWidth * ln.width * taper, ln.tint);
         motion.push(ln.sway, ln.head[i] ?? 0, ln.delay, ln.brightness);
-        meta.push(d, ln.group, 0, 0);
+        meta.push(d, ln.group, ln.vis?.[i] ?? 1, ln.z?.[i] ?? 0);
       }
       if (i < n - 1) {
         const k = base + i * 2;
@@ -128,6 +132,8 @@ export class LightFigure extends THREE.Group {
       uLean: { value: 0 },
       uBow: { value: 0 },
       uWind: { value: new THREE.Vector2(0.35, 0) },
+      uShape: { value: new THREE.Vector4(1, 1, 1, 1) },
+      uMasc: { value: 0 },
       uSwing: { value: new THREE.Vector2(0, 0) },
       uHeadC: { value: new THREE.Vector2(0, 0.6) },
       uHeadR: { value: 0.25 },
@@ -168,8 +174,12 @@ export class LightFigure extends THREE.Group {
     this.uniforms.uHeart.value.set(...this.geo.heart);
     this.uniforms.uNeckY.value = this.geo.neckY;
     this.uniforms.uChinY.value = this.geo.chinY;
+    const sp = sculptParams(appearance);
+    this.uniforms.uShape.value.set(sp.shoulders, sp.head, sp.bust, sp.neck);
+    this.uniforms.uMasc.value = sp.masc;
 
-    this.fill = this.buildFill(this.geo.silhouette);
+    this.fill = this.buildBody();
+    this.fill.visible = !appearance.svgPaths?.length; // a custom silhouette replaces the sculpted body
     this.strokes = this.buildStrokes();
     this.dust = this.buildDust(appearance);
     this.fill.renderOrder = 1;
@@ -191,9 +201,24 @@ export class LightFigure extends THREE.Group {
     });
   }
 
-  private buildFill(poly: Vec2[]) {
-    const shape = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, y)));
-    return new THREE.Mesh(new THREE.ShapeGeometry(shape, 1), this.material(fillVert, fillFrag, false));
+  /** A quad over the figure's bounds; its shader raymarches the sculpted bust. */
+  private buildBody() {
+    const geo = new THREE.PlaneGeometry(2.3, 3.0, 1, 1);
+    geo.translate(0, -0.35, 0);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: bodyVert,
+      fragmentShader: bodyFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false;
+    return m;
   }
 
   private buildStrokes() {
@@ -209,6 +234,7 @@ export class LightFigure extends THREE.Group {
     const lines = this.geo.lines;
     const total = Math.round(2600 + a.dust * 6500);
     const target: number[] = [],
+      zs: number[] = [],
       seed: number[] = [],
       size: number[] = [],
       tint: number[] = [],
@@ -217,9 +243,9 @@ export class LightFigure extends THREE.Group {
       dist: number[] = [],
       pos: number[] = [];
     const heart = this.geo.heart;
-    const poly = this.geo.silhouette;
-    const push = (x: number, y: number, t: number, h: number, s: number, sz: number) => {
+    const push = (x: number, y: number, t: number, h: number, s: number, sz: number, z = 0) => {
       target.push(x, y);
+      zs.push(z);
       pos.push(heart[0], heart[1], 0);
       seed.push(r());
       size.push(sz);
@@ -228,13 +254,14 @@ export class LightFigure extends THREE.Group {
       sway.push(s);
       dist.push(Math.hypot(x - heart[0], y - heart[1]));
     };
-    const neck = this.geo.neckY,
-      chin = this.geo.chinY;
-    const hw = (y: number) => Math.max(0, Math.min(1, (y - (neck + 0.02)) / (chin - neck)));
-    // 62% beads of light along the lines (weighted by length), 30% inside the body, 8% loose aura
-    const lens = lines.map((l) => l.pts.length * (l.group === "face" ? 0.6 : 1));
+    const hw = (y: number) => {
+      const t = Math.max(0, Math.min(1, (y - 0.06) / 0.24));
+      return t * t * (3 - 2 * t);
+    };
+    // 45% beads along the hair, 50% on the sculpted surface, 5% loose aura
+    const lens = lines.map((l) => l.pts.length);
     const sum = lens.reduce((a, b) => a + b, 0);
-    for (let i = 0; i < total * 0.62; i++) {
+    for (let i = 0; i < (lines.length ? total * 0.45 : 0); i++) {
       let pick = r() * sum,
         li = 0;
       while (pick > lens[li] && li < lens.length - 1) pick -= lens[li++];
@@ -242,17 +269,22 @@ export class LightFigure extends THREE.Group {
       const k = Math.floor(r() * ln.pts.length);
       const [x, y] = ln.pts[k];
       const spread = r() < 0.7 ? 0.006 : 0.028;
-      push(x + (r() - 0.5) * spread, y + (r() - 0.5) * spread, ln.tint, ln.head[k] ?? 0, ln.sway, 0.6 + r() * 1.5);
+      push(x + (r() - 0.5) * spread, y + (r() - 0.5) * spread, ln.tint, ln.head[k] ?? 0, ln.sway, 0.5 + r() * 1.3, ln.z?.[k] ?? 0);
     }
+    // grains resting on the real surface of the body, denser towards the edges
+    const sp = sculptParams(a);
     let guard = 0;
-    for (let i = 0; i < total * 0.3 && guard < total * 20; guard++) {
-      const x = (r() - 0.5) * 1.8,
-        y = -1.3 + r() * 2.3;
-      if (!pointInPolygon([x, y], poly)) continue;
-      push(x, y, r() < 0.3 ? 2 : r() < 0.6 ? 1 : 0, hw(y), 0, 0.35 + r() * 0.8);
+    for (let i = 0; i < total * 0.5 && guard < total * 12; guard++) {
+      const x = (r() - 0.5) * 2.0,
+        y = -1.5 + r() * 2.5;
+      const z = surfaceZ(x, y, sp);
+      if (z === null) continue;
+      const edgeBias = Math.min(1, Math.abs(x) / (0.75 * sp.shoulders)) ** 2;
+      if (r() > 0.35 + 0.65 * edgeBias && y < 0.1) continue;
+      push(x, y, r() < 0.3 ? 2 : r() < 0.65 ? 1 : 0, hw(y), 0, 0.35 + r() * 0.9, z);
       i++;
     }
-    for (let i = 0; i < total * 0.08; i++) {
+    for (let i = 0; i < total * 0.05; i++) {
       const ang = r() * Math.PI * 2,
         rad = 0.4 + r() * 0.8;
       push(Math.cos(ang) * rad * 1.1, 0.1 + Math.sin(ang) * rad, 1, 0, 1, 0.4 + r() * 0.7);
@@ -260,6 +292,7 @@ export class LightFigure extends THREE.Group {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute("aTarget", new THREE.Float32BufferAttribute(target, 2));
+    g.setAttribute("aZ", new THREE.Float32BufferAttribute(zs, 1));
     const f1 = (name: string, arr: number[]) => g.setAttribute(name, new THREE.Float32BufferAttribute(arr, 1));
     f1("aSeed", seed);
     f1("aSize", size);

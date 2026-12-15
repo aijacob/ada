@@ -52,6 +52,7 @@ export function openPanel(name: string, tab?: string) {
   if (name === "studio") studio(tab);
   else if (name === "memory") memory();
   else if (name === "commands") commands();
+  else if (name === "console") consolePanel(tab);
   else settings(tab);
 }
 
@@ -468,9 +469,9 @@ function commands() {
 function settings(tab = "brains") {
   shell(
     "Settings",
-    [["brains", "Brains"], ["voice", "Voice"], ["hands", "Hands"], ["apps", "Apps"], ["contacts", "Contacts"], ["about", "About"]],
+    [["brains", "Brains"], ["voice", "Voice"], ["hands", "Hands"], ["apps", "Apps"], ["contacts", "Contacts"], ["platform", "Platform"], ["about", "About"]],
     tab,
-    (t, body) => ({ brains: brainsTab, voice: voiceTab, hands: handsTab, apps: appsTab, contacts: contactsTab, about: aboutTab } as any)[t](body),
+    (t, body) => ({ brains: brainsTab, voice: voiceTab, hands: handsTab, apps: appsTab, contacts: contactsTab, platform: platformTab, about: aboutTab } as any)[t](body),
   );
 }
 
@@ -750,3 +751,347 @@ function aboutTab(body: HTMLElement) {
 }
 
 void $;
+
+/* ---------------- Console ---------------- */
+
+const when = (ts: number) => (ts ? new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never");
+const who = (id?: string) => (id ? app.char(id)?.name ?? id : "");
+const castOptions = (): [string, string][] => app.characters.map((c) => [c.id, c.name] as [string, string]);
+
+function consolePanel(tab = "overview") {
+  shell(
+    "Console",
+    [["overview", "Overview"], ["inbox", "Inbox"], ["automations", "Automations"], ["knowledge", "Knowledge"], ["sessions", "Sessions"], ["activity", "Activity"], ["skills", "Skills"], ["terminal", "Terminal"]],
+    tab,
+    (t, body) => ({ overview: overviewTab, inbox: inboxTab, automations: automationsTab, knowledge: knowledgeTab, sessions: sessionsTab, activity: activityTab, skills: skillsTab, terminal: terminalTab } as any)[t](body),
+  );
+}
+
+async function overviewTab(body: HTMLElement) {
+  const c: any = await api.get("console");
+  const up = c.uptime > 3600 ? `${Math.floor(c.uptime / 3600)}h ${Math.floor((c.uptime % 3600) / 60)}m` : `${Math.floor(c.uptime / 60)}m`;
+  body.append(
+    sec(
+      "Health",
+      null,
+      h(
+        "div",
+        { class: "kv" },
+        h("div", null, h("b", null, c.brain.split(" ")[0]), h("small", null, "brain answering")),
+        h("div", null, h("b", null, String(c.brains.filter((b: any) => b.usable).length)), h("small", null, `of ${c.brains.length} brains ready`)),
+        h("div", null, h("b", null, String(c.memory)), h("small", null, "memories")),
+        h("div", null, h("b", null, String(c.knowledge)), h("small", null, "documents")),
+        h("div", null, h("b", null, String(c.inbox.unread)), h("small", null, `unread in inbox`)),
+        h("div", null, h("b", null, String(c.automation.tasks)), h("small", null, "scheduled tasks")),
+        h("div", null, h("b", null, String(c.automation.loops)), h("small", null, "loops running")),
+        h("div", null, h("b", null, up), h("small", null, `up · v${c.version}`)),
+      ),
+      h("p", { class: "muted" }, c.automation.enabled ? (c.automation.busy ? "Automation is working on something right now." : "Automation is on and waiting for the next job.") : "Automation is switched off (Settings, Platform)."),
+    ),
+    sec(
+      "Tool servers (MCP)",
+      c.mcp.length ? null : "None connected. Add Model Context Protocol servers in Settings, Platform: their tools join every character's toolbox.",
+      h("div", { class: "feed" }, ...c.mcp.map((m: any) => h("div", { class: `it ${m.status === "error" ? "bad" : ""}` }, h("div", { class: "grow" }, h("h5", null, `${m.label} · ${m.status}`), h("p", null, m.detail), h("div", { class: "meta" }, m.tools.join(", ")))))),
+    ),
+    sec("Backup", "A snapshot copies your whole data folder: memory, knowledge, sessions, settings. Take one before upgrading.", h("button", { class: "b small", onclick: async () => toast(`Snapshot saved: ${(await api.post("snapshot", {})).path}`) }, "Take a snapshot")),
+  );
+}
+
+async function inboxTab(body: HTMLElement) {
+  const listEl = h("div", { class: "feed" });
+  const load = async () => {
+    const r: any = await api.get("inbox");
+    listEl.replaceChildren(
+      ...(r.items.length
+        ? r.items.map((i: any) =>
+            h(
+              "div",
+              { class: `it ${i.status === "new" ? "new" : ""}` },
+              h("div", { class: "grow" }, h("h5", null, i.title), i.body ? h("p", null, i.body) : null, h("div", { class: "meta" }, `${i.source}${i.characterId ? ` · ${who(i.characterId)}` : ""} · ${when(i.ts)}`)),
+              h(
+                "div",
+                { style: { display: "flex", flexDirection: "column", gap: "4px" } },
+                h("button", { class: "b small", onclick: async () => (await api.patch(`inbox/${i.id}`, { status: i.status === "new" ? "done" : "new" }), load()) }, i.status === "new" ? "Done" : "Reopen"),
+                h("button", { class: "ib", title: "Delete", onclick: async () => (await api.del(`inbox/${i.id}`), load()) }, icon("trash")),
+              ),
+            ),
+          )
+        : [h("p", { class: "muted" }, "Nothing needs you. Finished tasks, loop results, delegated jobs and approvals you missed land here.")]),
+    );
+  };
+  body.append(
+    sec(
+      "Inbox",
+      null,
+      h(
+        "div",
+        { class: "rowx" },
+        h("button", { class: "b small", onclick: async () => { const r = await api.post("inbox/refresh", {}); toast(r.added ? `${r.added} new from mail and calendar` : "Nothing new in mail or calendar"); void load(); } }, "Check mail and calendar"),
+        h("button", { class: "b small", onclick: async () => (await api.del("inbox/done"), load()) }, "Clear done"),
+      ),
+      listEl,
+    ),
+  );
+  await load();
+}
+
+async function automationsTab(body: HTMLElement) {
+  const tasksEl = h("div", { class: "feed" });
+  const loopsEl = h("div", { class: "feed" });
+  const load = async () => {
+    const r: any = await api.get("automation");
+    tasksEl.replaceChildren(
+      ...(r.tasks.length
+        ? r.tasks.map((t: any) =>
+            h(
+              "div",
+              { class: "it" },
+              h("div", { class: "grow" }, h("h5", null, `${t.name}${t.enabled ? "" : " (off)"}`), h("p", null, t.action.kind === "prompt" ? t.action.text : t.action.steps.map((x: any) => x.action).join(" → ")), h("div", { class: "meta" }, `${who(t.characterId)} · ${t.when} · next ${when(t.nextRun)} · ran ${t.runs}×`), t.lastResult ? h("p", { class: "muted" }, `Last: ${t.lastResult}`) : null),
+              h(
+                "div",
+                { style: { display: "flex", flexDirection: "column", gap: "4px" } },
+                h("button", { class: "b small", onclick: async (e: Event) => { (e.target as HTMLButtonElement).disabled = true; toast("Running…"); await api.post(`automation/tasks/${t.id}/run`, {}); void load(); } }, "Run now"),
+                h("button", { class: "ib", title: "Delete", onclick: async () => (await api.del(`automation/tasks/${t.id}`), load()) }, icon("trash")),
+              ),
+            ),
+          )
+        : [h("p", { class: "muted" }, "No tasks yet. Add one below, or just ask: “every weekday at 8:30, brief me on my day”.")]),
+    );
+    loopsEl.replaceChildren(
+      ...(r.loops.length
+        ? r.loops.map((l: any) =>
+            h(
+              "div",
+              { class: `it ${l.status === "running" ? "new" : ""}` },
+              h("div", { class: "grow" }, h("h5", null, l.goal), h("div", { class: "meta" }, `${who(l.characterId)} · ${l.status} · run ${l.runs}/${l.maxRuns} · every ${l.everyMinutes} min`), l.notes ? h("p", null, l.notes) : null),
+              h(
+                "div",
+                { style: { display: "flex", flexDirection: "column", gap: "4px" } },
+                l.status === "running" || l.status === "paused" ? h("button", { class: "b small", onclick: async () => (await api.patch(`automation/loops/${l.id}`, { status: l.status === "running" ? "paused" : "running" }), load()) }, l.status === "running" ? "Pause" : "Resume") : null,
+                h("button", { class: "ib", title: "Delete", onclick: async () => (await api.del(`automation/loops/${l.id}`), load()) }, icon("trash")),
+              ),
+            ),
+          )
+        : [h("p", { class: "muted" }, "No loops. A loop keeps working on a goal across many runs, in the background, until it is done.")]),
+    );
+  };
+
+  const t: any = { name: "", characterId: app.characters[0]?.id ?? "ada", prompt: "", kind: "daily", time: "08:30", minutes: 60, deliver: "inbox" };
+  const loop: any = { goal: "", characterId: app.characters[0]?.id ?? "ada", everyMinutes: 30, maxRuns: 10 };
+  body.append(
+    sec("Tasks", "Things ADA does on her own on a schedule. A character runs the instruction with their tools; the result goes to your inbox.", tasksEl),
+    sec(
+      "New task",
+      null,
+      field("Name", text("", (v) => (t.name = v), { class: "in", placeholder: "Morning briefing" })),
+      field("Instruction", area("", (v) => (t.prompt = v), 3)),
+      h("div", { class: "two" }, field("Who", select(t.characterId, castOptions(), (v) => (t.characterId = v))), field("When", select(t.kind, [["daily", "Every day at"], ["every", "Every N minutes"], ["once", "Once, today at"], ["startup", "When ADA starts"]], (v) => (t.kind = v)))),
+      h("div", { class: "two" }, field("Time (HH:MM)", text(t.time, (v) => (t.time = v), { class: "in" })), field("Minutes apart", h("input", { class: "in", type: "number", value: 60, min: 5, oninput: (e: Event) => (t.minutes = Number((e.target as HTMLInputElement).value)) }))),
+      field("Deliver to", select(t.deliver, [["inbox", "Inbox"], ["speak", "Say it out loud"], ["both", "Both"]], (v) => (t.deliver = v))),
+      h(
+        "button",
+        {
+          class: "b primary",
+          onclick: async () => {
+            const [hh, mm] = t.time.split(":").map(Number);
+            const today = new Date();
+            const at = new Date(today.getFullYear(), today.getMonth(), today.getDate(), hh || 0, mm || 0).getTime();
+            const schedule = t.kind === "daily" ? { kind: "daily", time: t.time, days: [] } : t.kind === "every" ? { kind: "every", minutes: t.minutes } : t.kind === "once" ? { kind: "once", at: at > Date.now() ? at : at + 86400000 } : { kind: "startup" };
+            try {
+              await api.post("automation/tasks", { name: t.name || t.prompt.slice(0, 40), characterId: t.characterId, schedule, action: { kind: "prompt", text: t.prompt }, deliver: t.deliver });
+              toast("Task scheduled.");
+              void load();
+            } catch (e) {
+              toast((e as Error).message);
+            }
+          },
+        },
+        "Schedule it",
+      ),
+    ),
+    sec("Loops", null, loopsEl),
+    sec(
+      "New loop",
+      "Give a character a goal. They work on it every few minutes, leave themselves notes, and report when done.",
+      field("Goal", area("", (v) => (loop.goal = v), 2)),
+      h("div", { class: "two" }, field("Who", select(loop.characterId, castOptions(), (v) => (loop.characterId = v))), field("Every (minutes)", h("input", { class: "in", type: "number", value: 30, min: 5, oninput: (e: Event) => (loop.everyMinutes = Number((e.target as HTMLInputElement).value)) }))),
+      h("button", { class: "b primary", onclick: async () => { try { await api.post("automation/loops", loop); toast("Loop started."); void load(); } catch (e) { toast((e as Error).message); } } }, "Start the loop"),
+    ),
+  );
+  await load();
+}
+
+async function knowledgeTab(body: HTMLElement) {
+  const listEl = h("div", { class: "feed" });
+  const results = h("div", { class: "feed" });
+  const load = async () => {
+    const docs: any[] = await api.get("knowledge");
+    listEl.replaceChildren(
+      ...(docs.length
+        ? docs.map((d) => h("div", { class: "it" }, h("div", { class: "grow" }, h("h5", null, d.title), h("div", { class: "meta" }, `${d.chunks} passages · ${(d.chars / 1000).toFixed(1)}k characters · ${d.source} · ${when(d.addedAt)}`)), h("button", { class: "ib", title: "Remove", onclick: async () => (await api.del(`knowledge/${d.id}`), load()) }, icon("trash"))))
+        : [h("p", { class: "muted" }, "No documents yet. Add notes, policies, product sheets, anything you want answers grounded in. Characters cite them as [Title].")]),
+    );
+  };
+  const doc = { title: "", text: "" };
+  const fileIn = h("input", { type: "file", accept: ".txt,.md,.markdown,.csv,.json,.html,.htm,.log,.xml,.yaml,.yml", multiple: true }) as HTMLInputElement;
+  fileIn.onchange = async () => {
+    for (const f of Array.from(fileIn.files ?? [])) {
+      if (f.size > 2_000_000) {
+        toast(`${f.name} is over 2 MB`);
+        continue;
+      }
+      try {
+        await api.post("knowledge", { title: f.name.replace(/\.[^.]+$/, ""), text: await f.text(), source: f.name, kind: f.name.split(".").pop() });
+        toast(`Added ${f.name}`);
+      } catch (e) {
+        toast((e as Error).message);
+      }
+    }
+    fileIn.value = "";
+    void load();
+  };
+  const q = h("input", { class: "in", placeholder: "Search your documents" }) as HTMLInputElement;
+  q.addEventListener(
+    "input",
+    debounce(async () => {
+      if (!q.value.trim()) return results.replaceChildren();
+      const hits: any[] = await api.post("knowledge/search", { query: q.value });
+      results.replaceChildren(...hits.map((x) => h("div", { class: "it" }, h("div", { class: "grow" }, h("h5", null, `${x.title} §${x.n + 1}`), h("p", null, x.text), h("div", { class: "meta" }, `match ${(x.score * 100).toFixed(0)}%`)))));
+    }, 300),
+  );
+  body.append(
+    sec("Search", null, q, results),
+    sec("Documents", null, listEl),
+    sec(
+      "Add",
+      "Upload text files, or paste anything. A file inside one of your allowed folders can also be added by its path.",
+      h("label", { class: "b small", style: { display: "inline-flex", gap: "6px", cursor: "pointer" } }, icon("plus"), "Upload files", h("span", { style: { display: "none" } }, fileIn)),
+      field("Title", text("", (v) => (doc.title = v), { class: "in" })),
+      field("Text", area("", (v) => (doc.text = v), 5)),
+      h("button", { class: "b primary", onclick: async () => { try { await api.post("knowledge", doc); toast("Added to the knowledge base."); void load(); } catch (e) { toast((e as Error).message); } } }, "Add text"),
+    ),
+  );
+  await load();
+}
+
+async function sessionsTab(body: HTMLElement) {
+  const listEl = h("div", { class: "feed" });
+  const view = h("div", { class: "feed" });
+  const q = h("input", { class: "in", placeholder: "Search every conversation" }) as HTMLInputElement;
+  const line = (t: any) => h("div", { class: "it" }, h("div", { class: "grow" }, h("h5", null, t.speaker === "user" ? "You" : who(t.speaker)), h("p", null, t.text), h("div", { class: "meta" }, `${t.scene} · ${when(t.ts)}`)));
+  q.addEventListener(
+    "input",
+    debounce(async () => {
+      if (!q.value.trim()) return view.replaceChildren();
+      const hits: any[] = await api.get(`transcripts/search?${new URLSearchParams({ q: q.value })}`);
+      view.replaceChildren(...(hits.length ? hits.map(line) : [h("p", { class: "muted" }, "No matches.")]));
+    }, 300),
+  );
+  const sessions: any[] = await api.get("transcripts");
+  listEl.replaceChildren(
+    ...(sessions.length
+      ? sessions.map((s) => h("div", { class: "it", style: { cursor: "pointer" }, onclick: async () => view.replaceChildren(...((await api.get(`transcripts/${s.scene}?limit=200`)) as any[]).reverse().map(line)) }, h("div", { class: "grow" }, h("h5", null, app.scenes.find((x) => x.id === s.scene)?.name ?? s.scene), h("p", null, s.preview), h("div", { class: "meta" }, `${s.turns} turns · last ${when(s.last)}`))))
+      : [h("p", { class: "muted" }, "No conversations yet.")]),
+  );
+  body.append(sec("Search", "Every conversation is kept in full, even after ADA folds old turns into a summary.", q), sec("Sessions", null, listEl), view);
+}
+
+async function activityTab(body: HTMLElement) {
+  const listEl = h("div", { class: "feed" });
+  let kind = "";
+  const load = async () => {
+    const items: any[] = await api.get(`audit?${new URLSearchParams({ limit: "200", ...(kind ? { kind } : {}) })}`);
+    listEl.replaceChildren(
+      ...(items.length
+        ? items.map((e) => h("div", { class: `it ${e.ok ? "" : "bad"}` }, h("div", { class: "grow" }, h("h5", null, `${e.name}`), e.result ? h("p", null, e.result) : null, h("div", { class: "meta" }, `${e.kind} · ${e.actor === "user" || e.actor === "scheduler" ? e.actor : who(e.actor)} · ${when(e.ts)}${e.args && Object.keys(e.args).length ? ` · ${JSON.stringify(e.args).slice(0, 140)}` : ""}`))))
+        : [h("p", { class: "muted" }, "Nothing yet. Every tool, approval, automation and terminal command is recorded here.")]),
+    );
+  };
+  body.append(
+    sec(
+      "Audit trail",
+      "Everything ADA did on your behalf. Secrets in arguments are masked. Kept in audit.jsonl in your data folder.",
+      select("", [["", "Everything"], ["tool", "Tools"], ["approval", "Approvals"], ["automation", "Automation"], ["mcp", "MCP"], ["terminal", "Terminal"], ["command", "Commands"]], (v) => ((kind = v), void load())),
+      listEl,
+    ),
+  );
+  await load();
+}
+
+async function skillsTab(body: HTMLElement) {
+  const skills: any[] = await api.get("skills");
+  body.append(
+    sec(
+      "Skills",
+      "Step-by-step instructions a character loads when a task calls for it. Add your own as <data folder>/skills/<name>/SKILL.md with a name and description at the top.",
+      h("button", { class: "b small", onclick: async () => { const r = await api.post("skills/reload", {}); toast(`${r.length} skills loaded`); body.replaceChildren(); void skillsTab(body); } }, "Reload"),
+      h("div", { class: "feed" }, ...skills.map((k) => h("details", { class: "it" }, h("summary", null, h("strong", null, k.name), h("span", { class: "muted" }, ` · ${k.origin} · ${k.description}`)), h("p", null, k.body)))),
+    ),
+  );
+}
+
+function terminalTab(body: HTMLElement) {
+  const out = h("div", { class: "term" });
+  const enabled = app.config.platform?.shell?.enabled;
+  const inp = h("input", { class: "in", placeholder: enabled ? "Type a command and press Enter" : "The terminal is off: turn it on in Settings, Platform", disabled: !enabled, style: { fontFamily: "Share Tech Mono, monospace" } }) as HTMLInputElement;
+  inp.addEventListener("keydown", async (e) => {
+    if (e.key !== "Enter" || !inp.value.trim()) return;
+    const cmd = inp.value;
+    inp.value = "";
+    out.append(h("div", { class: "cmd" }, `› ${cmd}`));
+    try {
+      const r = await api.post("terminal", { command: cmd });
+      out.append(h("div", { class: r.ok ? "" : "no" }, r.out || `(exit ${r.code})`));
+    } catch (err) {
+      out.append(h("div", { class: "no" }, (err as Error).message));
+    }
+    out.scrollTop = out.scrollHeight;
+  });
+  body.append(
+    sec(
+      "Terminal",
+      `Runs in ${app.config.platform?.shell?.folder ?? "your folder"} on this computer. Dangerous commands (wiping disks, shutting down, piping scripts from the internet, touching credentials, admin rights) are refused. Everything is in the audit trail.`,
+      out,
+      inp,
+    ),
+  );
+}
+
+function platformTab(body: HTMLElement) {
+  const p = clone(app.config.platform ?? { automation: true, knowledgeContext: true, shell: { enabled: false, folder: "", timeoutSeconds: 30 }, mcp: [], permissions: {} });
+  const mcpList = h("div");
+  const renderMcp = () =>
+    mcpList.replaceChildren(
+      ...p.mcp.map((m: any, i: number) =>
+        h(
+          "div",
+          { class: "card" },
+          h("div", { class: "two" }, field("Name", text(m.label, (v) => (m.label = v))), field("Id", text(m.id, (v) => (m.id = v.toLowerCase().replace(/[^a-z0-9-]/g, ""))))),
+          field("Command", text(m.command, (v) => (m.command = v)), "e.g. npx"),
+          field("Arguments", text((m.args ?? []).join(" "), (v) => (m.args = v.split(" ").filter(Boolean))), "e.g. -y @modelcontextprotocol/server-filesystem C:\\Users\\you\\Documents"),
+          field("Environment", text(Object.entries(m.env ?? {}).map(([k, v]) => `${k}=${v}`).join(" "), (v) => (m.env = Object.fromEntries(v.split(" ").filter((x) => x.includes("=")).map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)])))), "KEY=value pairs, space separated. Stored like your other keys."),
+          h("div", { class: "rowx" }, toggle("On", m.enabled !== false, (v) => (m.enabled = v)), field("Permission", select(p.permissions[`mcp:${m.id}`] ?? "ask", [["ask", "Ask every time"], ["allow", "Allow"], ["deny", "Block"]], (v) => (p.permissions[`mcp:${m.id}`] = v))), h("button", { class: "b small danger", onclick: () => (p.mcp.splice(i, 1), renderMcp()) }, "Remove")),
+        ),
+      ),
+      h("button", { class: "b small", onclick: () => (p.mcp.push({ id: `server-${p.mcp.length + 1}`, label: "New server", enabled: true, command: "npx", args: [], env: {} }), renderMcp()) }, icon("plus"), " Add MCP server"),
+    );
+  renderMcp();
+  const PERMS: [string, string][] = [["schedule_task", "Schedule tasks"], ["start_loop", "Start loops"], ["delegate", "Delegate jobs"], ["open_app", "Open apps"], ["open_url", "Open websites"], ["web_search", "Search the web"], ["read_file", "Read files"], ["send_email", "Send email"], ["send_whatsapp", "Send WhatsApp"]];
+  body.append(
+    sec("Working on her own", null, toggle("Run scheduled tasks and loops", p.automation, (v) => (p.automation = v)), toggle("Use the knowledge base in every answer", p.knowledgeContext, (v) => (p.knowledgeContext = v))),
+    sec(
+      "Permissions",
+      "Per tool: ask first, allow, or block. Sending email and messages always shows you the message first, whatever you choose here.",
+      ...PERMS.map(([k, label]) => h("div", { class: "rowx" }, h("span", { style: { flex: "1" } }, label), select(p.permissions[k] ?? (["schedule_task", "start_loop"].includes(k) ? "ask" : "allow"), [["ask", "Ask"], ["allow", "Allow"], ["deny", "Block"]], (v) => (p.permissions[k] = v)))),
+    ),
+    sec(
+      "Terminal",
+      "Lets characters (and you, from the Console) run commands in one folder. Off by default. Every command a character wants to run asks you first; dangerous ones are refused outright.",
+      toggle("Allow the terminal", p.shell.enabled, (v) => (p.shell.enabled = v)),
+      field("Folder", text(p.shell.folder, (v) => (p.shell.folder = v), { class: "in" })),
+      field("Time limit (seconds)", h("input", { class: "in", type: "number", value: p.shell.timeoutSeconds, min: 5, max: 300, oninput: (e: Event) => (p.shell.timeoutSeconds = Number((e.target as HTMLInputElement).value)) })),
+    ),
+    sec("Tool servers (MCP)", "Connect Model Context Protocol servers. They start with ADA; their tools join every character's toolbox and ask before each use unless you allow them.", mcpList),
+    h("button", { class: "b primary", onclick: () => saveConfig({ platform: p }) }, "Save"),
+  );
+}

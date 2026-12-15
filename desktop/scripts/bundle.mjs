@@ -15,7 +15,7 @@ if (!existsSync(join(root, "dist", "web", "index.html"))) {
 }
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const d of ["dist", "characters", "scenes"]) cpSync(join(root, d), join(out, d), { recursive: true });
+for (const d of ["dist", "characters", "scenes", "skills"]) cpSync(join(root, d), join(out, d), { recursive: true });
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 writeFileSync(join(out, "package.json"), JSON.stringify({ name: pkg.name, version: pkg.version, type: "module", dependencies: pkg.dependencies }, null, 2));
 execSync("npm install --omit=dev --no-audit --no-fund", { cwd: out, stdio: "inherit" });

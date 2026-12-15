@@ -7,12 +7,12 @@
 
 <p align="center"><b>Adaptive Digital Ally</b><br>
 Companions made of light that think, remember and get things done on your computer.<br>
-Many characters, one cortex, long-term memory, open models with automatic backups, and a desktop app that opens full screen.</p>
+Many characters, one cortex, long-term memory, a knowledge base, work that runs on its own, open models with automatic backups, and a desktop app that opens full screen.</p>
 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
 <img alt="Node 20+" src="https://img.shields.io/badge/node-20%2B-9B5CFF?style=flat-square&labelColor=140A24">
-<img alt="Tests" src="https://img.shields.io/badge/tests-24%20passing-9B5CFF?style=flat-square&labelColor=140A24">
+<img alt="Tests" src="https://img.shields.io/badge/tests-36%20passing-9B5CFF?style=flat-square&labelColor=140A24">
 <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline%20too-FFB347?style=flat-square&labelColor=140A24">
 <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-FFB347?style=flat-square&labelColor=140A24">
 </p>
@@ -21,9 +21,9 @@ Many characters, one cortex, long-term memory, open models with automatic backup
 
 ---
 
-You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you: a symmetrical 3D bust sculpted in light, rim-lit at every edge and traced with flowing lines from the neck to the heart, with hair made of hundreds of fine strands gathered into locks that frame her face. A breeze moves through her hair in gusts, light pulses from her heart as she speaks, and when you ask her to turn, lean, bow or toss her hair, her whole body moves and her hair swings after it.
+You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you: a real human bust with true proportions, rim-lit at every edge and traced with flowing lines from the neck to the heart, with hair made of hundreds of fine strands gathered into locks that frame her face. A breeze moves through her hair in gusts, light pulses from her heart as she speaks, and when you ask her to turn, lean, bow or toss her hair, her whole body moves and her hair swings after it.
 
-Behind the light is a real assistant. ADA hears you, decides which character should answer, recalls what she knows about you, thinks with whichever model is available, acts on your computer when you ask (with your permission), and remembers what mattered afterwards.
+Behind the light is a real assistant. ADA hears you, decides which character should answer, recalls what she knows about you and what your documents say, thinks with whichever model is available, acts on your computer when you ask (with your permission), and remembers what mattered afterwards. When you step away she keeps going: scheduled tasks, long-running goals and jobs handed between characters, all reporting to one inbox.
 
 <p align="center"><img src="docs/screenshots/weave.webp" width="900" alt="Four frames: the intro orb, the orb opening, the body weaving outward from the heart, and the finished silhouette"></p>
 
@@ -155,6 +155,26 @@ Reorder the chain, add any OpenAI-compatible server (vLLM, llama.cpp, a gateway)
 
 Use `{slots}` to capture parts of what you say. Steps can open apps, sites and files, send WhatsApps and emails, read the calendar and inbox, search the web, wait, speak, change mood or look somewhere. Test any phrase in the panel to see exactly what it will do.
 
+### Works on its own
+
+ADA is also an agent platform. Everything below lives in the **Console** (the terminal icon in the top bar), and characters can use all of it themselves.
+
+- **Tasks.** Things that run on a schedule: every weekday at 8:25, every two hours, once tomorrow at 9, or when ADA starts. A task is either an instruction a character carries out with their tools, or a fixed workflow of steps (the same steps voice commands use). Say "every weekday at 8:30, brief me on my day" and she sets it up, after asking you.
+- **Loops.** A goal a character keeps working on across many runs while you are away: "track UAE marketing manager openings this week and shortlist the five best". Each run they leave themselves notes for the next; they stop when they say they are done or hit the run limit.
+- **Subagents.** Any character can delegate a job to another ("have Sage research this"). The job runs in the background with that character's own tools, and they report back on stage and in the inbox.
+- **Inbox.** One place for everything that needs you: finished tasks, loop results, delegated jobs, approvals you missed, and on request your unread mail and today's events.
+- **Knowledge base.** Upload or paste documents (text, markdown, HTML, CSV, JSON). They are chunked and embedded; the most relevant passages are handed to the character on every turn and answers cite them as [Title]. Characters can also search them on purpose.
+- **Skills.** Folders with a `SKILL.md`: step-by-step instructions a character loads when a task calls for them. Four come bundled (morning briefing, research brief, email triage, weekly review); add your own in `<data folder>/skills/<name>/SKILL.md`.
+- **Tool servers (MCP).** Connect any Model Context Protocol server over stdio in **Settings → Platform**. Its tools join every character's toolbox and ask before each use unless you allow that server.
+- **Searchable transcripts.** Every conversation is kept in full, even after the live session folds old turns into a summary, and can be searched from the Console.
+- **Audit trail.** Every tool call, approval, automation run, MCP call and terminal command is recorded in `audit.jsonl`, with secrets masked, and shown in the Console.
+- **Terminal.** Optional and off by default: characters (and you, from the Console) can run commands in one folder you choose. Every command a character wants to run asks you first, and dangerous ones are refused outright.
+- **Snapshots.** `npx ada snapshot`, or the button in the Console, copies your whole data folder before you upgrade.
+
+| Automations | Knowledge base |
+|---|---|
+| <img src="docs/screenshots/automations.webp" alt="Console showing a weekday morning briefing task, a two-hourly inbox sweep and a form to add a new task"> | <img src="docs/screenshots/knowledge.webp" alt="Console knowledge tab listing two documents with search across them"> |
+
 ### A body that moves
 
 Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow" or "toss your hair" and the figure does it at once, with no model involved. The torso follows the head, the hair lags and swings with real momentum, and a gusty breeze keeps it moving even at rest. Characters choose these moves themselves while they talk, and moods change the posture: playful sways, curious tilts, focused stills the wind.
@@ -176,6 +196,10 @@ ADA can touch your files, apps and messages, so it is built to be safe by defaul
 - **Secrets are off limits.** `.env` files, SSH and cloud keys, key stores, wallets and anything named like a password or token are blocked even inside allowed folders.
 - **Local only by default.** The server binds to `127.0.0.1`. Listening beyond this machine requires an access token (one is generated if you don't set it), sent as a bearer token or an HttpOnly, SameSite cookie.
 - **No cross-site tricks.** State-changing requests need JSON and a same-origin `Origin`; WebSocket upgrades check origin too. A strict Content-Security-Policy keeps the page to its own code plus the model CDNs.
+- **Permissions per tool and per app.** In **Settings → Platform** every tool, app and MCP server can be set to ask, allow or block. Blocked tools are never offered to the model at all. Scheduling tasks and starting loops ask by default.
+- **Command screening.** The optional terminal refuses commands that wipe or format disks, shut the machine down, pipe scripts from the internet into a shell, evaluate arbitrary code, ask for admin rights or touch stored credentials, whatever is approved. Everything else still needs your yes, runs in your chosen folder with a time limit, and lands in the audit trail.
+- **An audit trail.** Every action ADA takes on your behalf is written to `audit.jsonl` in your data folder.
+- **Background work stays supervised.** Tasks and loops run with the same tools and the same approvals; an approval nobody answers is declined and left in your inbox.
 - **Keys stay home.** Keys and passwords live in your data folder and are never sent to the page (it sees `••••1234`). No telemetry, no accounts.
 - **The desktop app** runs ADA's page sandboxed with context isolation, grants the microphone only to ADA's own origin, and sends every other link to your real browser.
 
@@ -232,22 +256,26 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 ```bash
 npm run dev:web     # Vite with hot reload on :5173 (start the server with npm run dev)
-npm test            # 24 tests: memory, cortex, conductor, reflexes, commands, contacts,
-                    # calendar, file sandbox, config secrets, brain fallback, full server e2e
+npm test            # 36 tests: memory, cortex, conductor, reflexes, commands, contacts,
+                    # calendar, file sandbox, config secrets, brain fallback, full server e2e,
+                    # and the platform against a scripted model and a test MCP server
 npm run typecheck
 ```
 
 ```text
 src/                 server (TypeScript, 3 runtime dependencies: ws, imapflow, nodemailer)
   cortex/            pipeline, conductor, prompts, tools, reflexes, commands, reflection
+  platform/          tasks and loops, inbox, knowledge base, skills, MCP client, audit, transcripts, screening
   memory/            store, local embedder
   providers/         brain chain, OpenAI-compatible, Anthropic, in-window bridge, offline brain
   hands/             files, apps, web, calendar, mail, WhatsApp, contacts
 web/src/
-  figure/            the light figures: genome, shaders, stage (three.js)
+  figure/            the light figures: body mesh, genome, shaders, stage (three.js)
   app/               voice, in-window model, panels
 desktop/             Electron app
 characters/ scenes/  presets
+skills/              bundled skills (SKILL.md folders)
+tools/bust/          builds the body mesh from MakeHuman (CC0)
 ```
 
 The renderer is self-contained: `web/src/figure` turns an appearance object into a body of light with no dependency on the rest of the app.
@@ -264,4 +292,4 @@ The mark is the orb ADA is born from: a spiral of violet and gold around a white
 
 ## License
 
-MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The ADA name and logo belong to the author; the MIT license covers the code. Open models and voices are subject to their own licenses.
+MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. The ADA name and logo belong to the author; the MIT license covers the code. Open models and voices are subject to their own licenses.

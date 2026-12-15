@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,7 @@ function help() {
 Usage
   ada [start]          start ADA and open it in your browser
   ada doctor           check your setup
+  ada snapshot         back up your data folder (do this before upgrading)
 
 Options
   --port <n>           port (default 4317, or ADA_PORT)
@@ -67,9 +68,14 @@ async function doctor() {
   console.log(`${ok(!!c.elevenlabs.apiKey)} ElevenLabs voices ${c.elevenlabs.apiKey ? "available" : "not set (browser voices still work)"}`);
 }
 
-if (cmd === "version" || flag("version")) console.log("ada 1.0.0");
+if (cmd === "version" || flag("version")) console.log("ada 1.1.0");
 else if (cmd === "help" || flag("help")) help();
 else if (cmd === "doctor") await doctor();
+else if (cmd === "snapshot") {
+  const { snapshot } = await import("./server.js");
+  mkdirSync(dataDir, { recursive: true });
+  console.log(`Snapshot saved to ${snapshot(dataDir)}`);
+}
 else if (cmd === "start") {
   const port = Number(flag("port") ?? process.env.ADA_PORT ?? 4317);
   const host = flag("host") ?? process.env.ADA_HOST ?? "127.0.0.1";

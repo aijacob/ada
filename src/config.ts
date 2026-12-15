@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { McpServerSpec } from "./platform/mcp.js";
 import { readJson, writeJsonAtomic } from "./util/json-store.js";
 
 /**
@@ -81,6 +82,23 @@ export interface AdaConfig {
     ask: { open: boolean; readFiles: boolean; web: boolean; readMail: boolean };
   };
   commands: UserCommand[];
+  platform: PlatformConfig;
+}
+
+export type Permission = "ask" | "allow" | "deny";
+
+/** The agent platform: unattended work, knowledge, tools from MCP servers, a screened terminal. */
+export interface PlatformConfig {
+  /** Tasks and loops run on their own when this is on. */
+  automation: boolean;
+  /** Search the knowledge base on every turn and hand the best passages to the character. */
+  knowledgeContext: boolean;
+  /** A screened shell, off by default. Every command still asks first. */
+  shell: { enabled: boolean; folder: string; timeoutSeconds: number };
+  /** Model Context Protocol servers (stdio). Their tools join every character's toolbox. */
+  mcp: McpServerSpec[];
+  /** Per tool or per app: ask before using, allow, or deny. Keys: tool names, "mcp:<server>", "app:<name>". */
+  permissions: Record<string, Permission>;
 }
 
 const home = homedir();
@@ -147,6 +165,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
     whatsapp: { autoSend: false },
     ask: { open: true, readFiles: false, web: false, readMail: false },
   },
+  platform: { automation: true, knowledgeContext: true, shell: { enabled: false, folder: join(home, "Documents"), timeoutSeconds: 30 }, mcp: [], permissions: {} },
   commands: [
     {
       id: "good-morning",
@@ -290,6 +309,34 @@ function normCommand(x: any): UserCommand | null {
   };
 }
 
+function normPlatform(x: any): PlatformConfig {
+  const d = DEFAULT_CONFIG.platform;
+  const perms: Record<string, Permission> = {};
+  for (const [k, v] of Object.entries(x?.permissions ?? {})) if (/^[\w:.-]{1,80}$/.test(k) && (v === "ask" || v === "allow" || v === "deny")) perms[k] = v;
+  const mcp: McpServerSpec[] = (Array.isArray(x?.mcp) ? x.mcp : [])
+    .filter((m: any) => m && typeof m.command === "string" && m.command.trim())
+    .map((m: any, i: number) => ({
+      id: /^[a-z0-9-]{1,24}$/.test(m.id) ? m.id : `server-${i + 1}`,
+      label: String(m.label ?? m.id ?? "MCP server").slice(0, 60),
+      enabled: m.enabled !== false,
+      command: String(m.command).slice(0, 300),
+      args: (Array.isArray(m.args) ? m.args : String(m.args ?? "").split(" ")).map(String).filter(Boolean).slice(0, 30).map((a: string) => a.slice(0, 400)),
+      env: Object.fromEntries(Object.entries(m.env ?? {}).filter(([k, v]) => /^[A-Z_][A-Z0-9_]{0,60}$/i.test(k) && typeof v === "string").map(([k, v]) => [k, String(v).slice(0, 2000)])),
+    }))
+    .slice(0, 12);
+  return {
+    automation: x?.automation !== undefined ? !!x.automation : d.automation,
+    knowledgeContext: x?.knowledgeContext !== undefined ? !!x.knowledgeContext : d.knowledgeContext,
+    shell: {
+      enabled: !!x?.shell?.enabled,
+      folder: typeof x?.shell?.folder === "string" && x.shell.folder.length < 400 ? x.shell.folder : d.shell.folder,
+      timeoutSeconds: Math.min(300, Math.max(5, Number(x?.shell?.timeoutSeconds) || d.shell.timeoutSeconds)),
+    },
+    mcp,
+    permissions: perms,
+  };
+}
+
 export class ConfigStore {
   private path: string;
   private stored: AdaConfig;
@@ -322,6 +369,7 @@ export class ConfigStore {
       .slice(0, 10);
     c.hands.mail = (c.hands.mail as any[]).map(normMail).filter((m): m is MailAccount => !!m).slice(0, 5);
     c.hands.contacts = (c.hands.contacts as any[]).map(normContact).filter((x): x is Contact => !!x).slice(0, 500);
+    c.platform = normPlatform(raw?.platform);
     c.commands = (Array.isArray(raw?.commands) ? raw.commands : DEFAULT_CONFIG.commands).map(normCommand).filter((x: UserCommand | null): x is UserCommand => !!x).slice(0, 200);
     return c;
   }
@@ -358,11 +406,12 @@ export class ConfigStore {
 
   /** Config safe to send to the browser: secrets replaced with a set/unset marker. */
   redacted(): unknown {
-    const walk = (o: any): any => {
-      if (Array.isArray(o)) return o.map(walk);
+    // secrets: API keys, passwords, and every value in an MCP server's env block
+    const walk = (o: any, parent = ""): any => {
+      if (Array.isArray(o)) return o.map((x) => walk(x));
       if (!o || typeof o !== "object") return o;
       const out: any = {};
-      for (const [k, v] of Object.entries(o)) out[k] = SECRET.has(k) ? mask(String(v ?? "")) : walk(v);
+      for (const [k, v] of Object.entries(o)) out[k] = SECRET.has(k) || parent === "env" ? mask(String(v ?? "")) : walk(v, k);
       return out;
     };
     return walk(this.get());
@@ -370,7 +419,7 @@ export class ConfigStore {
 
   /** Apply an update from Settings. Masked secrets mean "unchanged". */
   update(patch: any): void {
-    const keepSecrets = (incoming: any, current: any): any => {
+    const keepSecrets = (incoming: any, current: any, parent = ""): any => {
       if (Array.isArray(incoming)) {
         return incoming.map((item) => {
           const match = Array.isArray(current) ? current.find((c: any) => c?.id && c.id === item?.id) : undefined;
@@ -380,13 +429,13 @@ export class ConfigStore {
       if (!incoming || typeof incoming !== "object") return incoming;
       const out: any = {};
       for (const [k, v] of Object.entries(incoming)) {
-        if (SECRET.has(k) && typeof v === "string" && v.startsWith("••••")) out[k] = current?.[k] ?? "";
-        else out[k] = keepSecrets(v, current?.[k]);
+        if ((SECRET.has(k) || parent === "env") && typeof v === "string" && v.startsWith("••••")) out[k] = current?.[k] ?? "";
+        else out[k] = keepSecrets(v, current?.[k], k);
       }
       return out;
     };
     const merged = keepSecrets(patch, this.stored);
-    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) } });
+    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) } } });
     writeJsonAtomic(this.path, this.stored);
   }
 }

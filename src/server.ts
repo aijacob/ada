@@ -16,6 +16,27 @@ import { BrowserBridge } from "./providers/browser.js";
 import type { CortexEvent } from "./types.js";
 import { isSlug, log } from "./util/misc.js";
 import { synthesize, transcribe } from "./voice/index.js";
+import { cpSync, mkdirSync, readdirSync } from "node:fs";
+import { Archive } from "./platform/archive.js";
+import { AuditLog } from "./platform/audit.js";
+import { Automation, describeSchedule } from "./platform/automation.js";
+import { Inbox } from "./platform/inbox.js";
+import { Knowledge } from "./platform/knowledge.js";
+import { McpHub } from "./platform/mcp.js";
+import { runShell, screenCommand } from "./platform/screen.js";
+import { loadSkills, type Skill } from "./platform/skills.js";
+import { readText } from "./hands/files.js";
+
+export const VERSION = "1.1.0";
+
+/** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
+export function snapshot(dataDir: string): string {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const dest = join(dataDir, "snapshots", stamp);
+  mkdirSync(dest, { recursive: true });
+  for (const name of readdirSync(dataDir)) if (name !== "snapshots") cpSync(join(dataDir, name), join(dest, name), { recursive: true });
+  return dest;
+}
 
 export interface ServerOptions {
   host: string;
@@ -67,6 +88,35 @@ export function startServer(o: ServerOptions) {
   const cortex = new Cortex(config, characters, memory, bridge, o.dataDir);
   const webDir = join(o.rootDir, "dist", "web");
   const sockets = new Map<WebSocket, { sceneId: string }>();
+  const started = Date.now();
+
+  // ---- the agent platform ----
+  const audit = new AuditLog(o.dataDir);
+  const archive = new Archive(o.dataDir);
+  const knowledge = new Knowledge(o.dataDir, (t) => memory.embedTexts(t));
+  const inbox = new Inbox(o.dataDir, (unread) => broadcastAll({ type: "inbox", unread }));
+  const mcp = new McpHub();
+  let skills: Skill[] = loadSkills(o.rootDir, o.dataDir);
+  const automation = new Automation(
+    o.dataDir,
+    {
+      prompt: (id, text, label) => cortex.runHeadless(id, text, label),
+      workflow: (id, steps, label) => cortex.runWorkflow(id, steps, label),
+      deliver: (x) => {
+        if (x.inbox) inbox.add({ source: x.source, title: x.title, body: x.body, characterId: x.characterId });
+        broadcastAll({ type: "notice", characterId: x.characterId, title: x.title, text: x.body, speak: x.speak });
+      },
+      audit: (name, args, result, ok) => audit.record({ kind: "automation", actor: "scheduler", name, args, result, ok }),
+    },
+    () => config.get().platform.automation,
+  );
+  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, broadcastAll: (e) => broadcastAll(e) });
+  const syncPlatform = () => {
+    void mcp.sync(config.get().platform.mcp).catch((e) => log.warn("mcp:", e.message));
+    void knowledge.reindex(memory.embedderId).catch(() => 0);
+    if (config.get().platform.automation) automation.start();
+  };
+  syncPlatform();
 
   const tokenOk = (req: IncomingMessage): boolean => {
     if (!o.token) return true;
@@ -141,6 +191,7 @@ export function startServer(o: ServerOptions) {
     browserModel: bridge.status(),
     platform: process.platform,
     memoryCount: memory.items.length,
+    unread: inbox.unread(),
   });
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
@@ -148,7 +199,167 @@ export function startServer(o: ServerOptions) {
     const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
     const [area, id] = parts;
 
-    if (area === "health") return send(res, 200, { ok: true, version: "1.0.0" });
+    if (area === "health") return send(res, 200, { ok: true, version: VERSION });
+
+    /* ---- console: one view of everything that is running ---- */
+    if (area === "console" && method === "GET") {
+      const cfg = config.get();
+      await cortex.brain().preflight();
+      return send(res, 200, {
+        version: VERSION,
+        uptime: Math.round((Date.now() - started) / 1000),
+        platform: process.platform,
+        brain: cortex.brain().label,
+        brains: cfg.brains.map((b) => ({ id: b.id, label: b.label, enabled: b.enabled, usable: ConfigStore.usable(b) })),
+        memory: memory.items.length,
+        knowledge: knowledge.count,
+        inbox: { unread: inbox.unread(), total: inbox.items.length },
+        automation: { ...automation.status(), enabled: cfg.platform.automation },
+        mcp: mcp.status(),
+        skills: skills.map((k) => ({ name: k.name, description: k.description, origin: k.origin })),
+        shell: { enabled: cfg.platform.shell.enabled, folder: cfg.platform.shell.folder },
+        sessions: archive.sessions().slice(0, 20),
+        windows: sockets.size,
+      });
+    }
+
+    if (area === "audit" && method === "GET")
+      return send(res, 200, audit.list({ limit: Math.min(500, Number(url.searchParams.get("limit")) || 200), q: url.searchParams.get("q") || undefined, kind: url.searchParams.get("kind") || undefined }));
+
+    if (area === "transcripts" && method === "GET") {
+      if (id === "search") return send(res, 200, archive.search(String(url.searchParams.get("q") ?? ""), 40));
+      if (id && isSlug(id)) return send(res, 200, archive.read(id, Math.min(2000, Number(url.searchParams.get("limit")) || 300)));
+      return send(res, 200, archive.sessions());
+    }
+
+    if (area === "inbox") {
+      if (method === "GET") return send(res, 200, { unread: inbox.unread(), items: inbox.items });
+      if (id === "done" && method === "DELETE") return send(res, 200, { removed: inbox.clearDone() });
+      if (id && method === "PATCH") {
+        const it = inbox.update(id, await json(req));
+        return it ? send(res, 200, it) : send(res, 404, { error: "not found" });
+      }
+      if (id && method === "DELETE") return send(res, inbox.remove(id) ? 200 : 404, { ok: true });
+      if (id === "refresh" && method === "POST") {
+        // pull in what needs attention from mail and the calendar
+        const cfg = config.get();
+        let added = 0;
+        const have = new Set(inbox.items.map((i) => i.title));
+        const acc = cfg.hands.mail[0];
+        if (acc) {
+          try {
+            for (const m of (await listMail(acc, { unreadOnly: true, limit: 8 })) as any[]) {
+              const title = `Unread: ${m.subject ?? "(no subject)"} · ${m.from ?? ""}`.slice(0, 160);
+              if (!have.has(title)) (inbox.add({ source: "mail", title, body: String(m.preview ?? m.snippet ?? "") }), added++);
+            }
+          } catch (e) {
+            log.warn("inbox mail:", (e as Error).message);
+          }
+        }
+        if (cfg.hands.calendars.length) {
+          try {
+            const r = await getEvents(cfg.hands.calendars, "today");
+            for (const ev of r.events as any[]) {
+              const title = `Today: ${ev.title ?? ev.summary ?? "event"} at ${new Date(ev.start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+              if (!have.has(title)) (inbox.add({ source: "calendar", title, body: String(ev.location ?? "") }), added++);
+            }
+          } catch (e) {
+            log.warn("inbox calendar:", (e as Error).message);
+          }
+        }
+        return send(res, 200, { added, unread: inbox.unread() });
+      }
+    }
+
+    if (area === "knowledge") {
+      if (method === "GET" && !id) return send(res, 200, knowledge.list());
+      if (id === "search" && method === "POST") {
+        const b = await json(req);
+        return send(res, 200, await knowledge.search(String(b.query ?? ""), 8, 0.05));
+      }
+      if (method === "POST" && !id) {
+        const b = await json(req);
+        if (typeof b.path === "string" && b.path) {
+          // a file from one of the allowed folders
+          let text: string;
+          try {
+            text = await readText(b.path, config.get().hands.folders, 2_000_000);
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message });
+          }
+          return send(res, 200, await knowledge.add({ title: String(b.title || b.path.split(/[\\/]/).pop()), text, source: b.path, kind: b.path.split(".").pop() }));
+        }
+        return send(res, 200, await knowledge.add({ title: String(b.title ?? ""), text: String(b.text ?? ""), source: String(b.source ?? "pasted"), kind: String(b.kind ?? "") }));
+      }
+      if (method === "DELETE" && id) return send(res, knowledge.remove(id) ? 200 : 404, { ok: true });
+    }
+
+    if (area === "automation") {
+      const sub = parts[2];
+      if (method === "GET" && !id)
+        return send(res, 200, { status: automation.status(), tasks: automation.tasks.map((t) => ({ ...t, when: describeSchedule(t.schedule) })), loops: automation.loops });
+      if (id === "tasks") {
+        if (method === "POST" && !sub) {
+          const t = automation.saveTask(await json(req));
+          if (t) audit.record({ kind: "automation", actor: "user", name: "save task", args: { name: t.name, when: describeSchedule(t.schedule) }, ok: true });
+          return t ? send(res, 200, t) : send(res, 400, { error: "a task needs a valid schedule and something to do" });
+        }
+        if (method === "DELETE" && sub) return send(res, automation.removeTask(sub) ? 200 : 404, { ok: true });
+        if (method === "POST" && sub && parts[3] === "run") return send(res, 200, { result: await automation.runTaskNow(sub) });
+      }
+      if (id === "loops") {
+        if (method === "POST" && !sub) {
+          const b = await json(req);
+          const goal = String(b.goal ?? "").trim();
+          if (goal.length < 8) return send(res, 400, { error: "describe the goal" });
+          return send(res, 200, automation.startLoop({ goal, characterId: String(b.characterId ?? "ada"), everyMinutes: Number(b.everyMinutes), maxRuns: Number(b.maxRuns) }));
+        }
+        if (method === "PATCH" && sub) {
+          const l = automation.setLoop(sub, (await json(req)).status);
+          return l ? send(res, 200, l) : send(res, 400, { error: "unknown loop or status" });
+        }
+        if (method === "DELETE" && sub) return send(res, automation.removeLoop(sub) ? 200 : 404, { ok: true });
+      }
+    }
+
+    if (area === "skills") {
+      if (method === "GET") return send(res, 200, skills.map((k) => ({ name: k.name, description: k.description, origin: k.origin, body: k.body })));
+      if (method === "POST" && id === "reload") return send(res, 200, (skills = loadSkills(o.rootDir, o.dataDir)).map((k) => k.name));
+    }
+
+    if (area === "mcp") {
+      if (method === "GET") return send(res, 200, mcp.status());
+      if (method === "POST" && id === "restart") {
+        mcp.stopAll();
+        await mcp.sync(config.get().platform.mcp);
+        return send(res, 200, mcp.status());
+      }
+    }
+
+    if (area === "terminal" && method === "POST") {
+      const cfg = config.get().platform.shell;
+      if (!cfg.enabled) return send(res, 403, { error: "The terminal is switched off. Turn it on in Settings, Platform." });
+      const cmd = String((await json(req)).command ?? "");
+      const v = screenCommand(cmd);
+      if (!v.ok) {
+        audit.record({ kind: "terminal", actor: "user", name: "screen", args: { command: cmd }, result: v.reason, ok: false });
+        return send(res, 200, { ok: false, out: `Refused: ${v.reason}.` });
+      }
+      if (!existsSync(cfg.folder)) return send(res, 400, { error: `${cfg.folder} does not exist` });
+      const r = await runShell(cmd, cfg.folder, cfg.timeoutSeconds * 1000);
+      audit.record({ kind: "terminal", actor: "user", name: "run", args: { command: cmd }, result: r.out, ok: r.code === 0 });
+      return send(res, 200, { ok: r.code === 0, code: r.code, out: r.out, timedOut: r.timedOut });
+    }
+
+    if (area === "snapshot" && method === "POST") {
+      memory.flush();
+      inbox.flush();
+      knowledge.flush();
+      automation.flush();
+      const dest = snapshot(o.dataDir);
+      audit.record({ kind: "system", actor: "user", name: "snapshot", result: dest, ok: true });
+      return send(res, 200, { path: dest });
+    }
     if (area === "state" && method === "GET") return send(res, 200, await state());
 
     if (area === "characters") {
@@ -224,6 +435,8 @@ export function startServer(o: ServerOptions) {
       if (method === "PUT") {
         config.update(await json(req));
         cortex.refresh();
+        syncPlatform();
+        if (!config.get().platform.automation) automation.stop();
         return send(res, 200, { config: config.redacted(), brain: cortex.brain().label });
       }
     }
@@ -428,9 +641,14 @@ export function startServer(o: ServerOptions) {
 
   const shutdown = () => {
     memory.flush();
+    inbox.flush();
+    knowledge.flush();
+    automation.flush();
+    automation.stop();
+    mcp.stopAll();
     server.close();
   };
-  return { server, cortex, memory, characters, config, bridge, shutdown, get url() {
+  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, shutdown, get url() {
     const addr = server.address();
     return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
   } };

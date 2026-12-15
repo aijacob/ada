@@ -56,6 +56,15 @@ export class MemoryStore {
     this.embedder = e ?? localEmbedder;
   }
 
+  /** Embed texts with the current embedder (falls back to the local one). */
+  embedTexts(texts: string[]): Promise<{ vecs: number[][]; id: string }> {
+    return this.vectors(texts);
+  }
+
+  get embedderId(): string {
+    return this.embedder.id;
+  }
+
   private async vectors(texts: string[]): Promise<{ vecs: number[][]; id: string }> {
     try {
       return { vecs: await this.embedder.embed(texts), id: this.embedder.id };

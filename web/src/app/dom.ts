@@ -44,6 +44,8 @@ export const ICONS: Record<string, string> = {
   up: P('<path d="M6 15l6-6 6 6"/>'),
   down: P('<path d="M6 9l6 6 6-6"/>'),
   play: P('<path d="M7 5l12 7-12 7z"/>'),
+  console: P('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>'),
+  inbox: P('<path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h4.5l1 2h5l1-2H20"/>'),
   pin: P('<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>'),
   stop: P('<rect x="6" y="6" width="12" height="12" rx="2"/>'),
   volume: P('<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'),

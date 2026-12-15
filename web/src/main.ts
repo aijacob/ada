@@ -46,6 +46,7 @@ export const app = {
     this.config = s.config;
     this.platform = s.platform;
     setBrain(s.brain, !/offline/i.test(s.brain));
+    setInboxCount(s.unread ?? 0);
     renderScenes();
     return s;
   },
@@ -91,6 +92,12 @@ const scenesEl = h("nav", { class: "scenes", "aria-label": "Scenes" });
 const iconBtn = (name: string, title: string, onclick: () => void) => h("button", { class: "ib", title, "aria-label": title, onclick }, icon(name));
 const cortexBtn = iconBtn("pulse", "Cortex: show what ADA is thinking", () => toggleCortex());
 const muteBtn = iconBtn(app.speaker.muted ? "mute" : "volume", "Mute voices", () => toggleMute());
+const inboxBadge = h("i", { class: "badge", hidden: true });
+const inboxBtn = h("button", { class: "ib inbox-btn", title: "Inbox", "aria-label": "Inbox", onclick: () => openPanel("console", "inbox") }, icon("inbox"), inboxBadge);
+export function setInboxCount(n: number) {
+  inboxBadge.hidden = !n;
+  inboxBadge.textContent = n > 9 ? "9+" : String(n);
+}
 const top = h(
   "header",
   { class: "top" },
@@ -103,6 +110,8 @@ const top = h(
     { class: "icons" },
     cortexBtn,
     muteBtn,
+    inboxBtn,
+    iconBtn("console", "Console: sessions, automations, knowledge, activity", () => openPanel("console")),
     iconBtn("studio", "Studio: characters and scenes", () => openPanel("studio")),
     iconBtn("memory", "Memory", () => openPanel("memory")),
     iconBtn("commands", "Commands", () => openPanel("commands")),
@@ -295,6 +304,14 @@ app.link.on("error", (e) => {
   settle();
 });
 app.link.on("browser-model", () => void app.refresh());
+app.link.on("inbox", (e) => setInboxCount(e.unread));
+// background work (tasks, loops) finished: show it, and say it if asked to
+app.link.on("notice", (e) => {
+  toast(`${e.title}`, "mem");
+  trace("automation", `${e.title}: ${String(e.text).split("\n")[0]}`, "tool");
+  const c = app.char(e.characterId);
+  if (e.speak && c && app.entered) app.speaker.say(c.id, String(e.text).slice(0, 600), c.voice);
+});
 app.link.on("link", (e) => {
   if (!e.up) setBrain("reconnecting…", false);
   else void app.refresh();

@@ -14,6 +14,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/characters ./characters
 COPY --from=build /app/scenes ./scenes
+COPY --from=build /app/skills ./skills
 COPY --from=build /app/package.json ./
 VOLUME /data
 EXPOSE 4317

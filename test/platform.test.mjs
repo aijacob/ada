@@ -239,7 +239,7 @@ test("skills load and the console reports health", async () => {
   const skills = await api("skills");
   assert.ok(skills.some((s) => s.name === "morning-briefing" && s.origin === "bundled"));
   const c = await api("console");
-  assert.equal(c.version, "1.1.0");
+  assert.equal(c.version, "1.2.0");
   assert.ok(c.knowledge >= 1 && c.mcp[0].status === "ready");
   const snap = await api("snapshot", "POST", {});
   assert.match(snap.path, /snapshots/);

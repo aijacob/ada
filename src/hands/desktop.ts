@@ -1,0 +1,625 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * The desktop: screenshots, the mouse, the keyboard, windows, the clipboard and media keys.
+ *
+ * Windows uses PowerShell with user32 and UI Automation, macOS uses screencapture and
+ * System Events (ADA needs Accessibility and Screen Recording permission), Linux uses
+ * xdotool and whichever screenshot tool is installed. Inside the desktop app the screen
+ * is captured by the app itself, which works everywhere with no extra tools.
+ *
+ * Every value is passed to the scripts through environment variables or argv, never
+ * pasted into script text, so nothing the model says can change what a script does.
+ */
+
+export interface Capture {
+  /** Full-resolution PNG. */
+  png: Buffer;
+  /** Smaller JPEG for the brain to look at. */
+  jpeg?: Buffer;
+  /** Size of the JPEG (or PNG when there is no JPEG). */
+  width: number;
+  height: number;
+  /** The screen in the units the mouse uses (pixels on Windows and Linux, points on a Mac). */
+  pointW: number;
+  pointH: number;
+}
+
+export interface DesktopHooks {
+  /** Capture the primary screen without ADA's own window in it. */
+  capture?: () => Promise<Capture>;
+  /** Step out of the way (go compact, give focus back) before acting on another app. */
+  stepAside?: () => Promise<void>;
+}
+
+const state: { shotDir: string; hooks: DesktopHooks; last: { width: number; height: number; pointW: number; pointH: number } | null } = {
+  shotDir: join(tmpdir(), "ada-shots"),
+  hooks: {},
+  last: null,
+};
+
+export function configureDesktop(o: { shotDir?: string; hooks?: DesktopHooks }) {
+  if (o.shotDir) state.shotDir = o.shotDir;
+  if (o.hooks) state.hooks = { ...state.hooks, ...o.hooks };
+}
+
+export const shotDir = () => state.shotDir;
+
+const OS = process.platform;
+
+// ---------------------------------------------------------------- process helpers
+
+function exec(cmd: string, args: string[], o: { env?: Record<string, string>; input?: string; timeout?: number } = {}): Promise<string> {
+  return new Promise((ok, fail) => {
+    let out = "";
+    let err = "";
+    let child;
+    try {
+      child = spawn(cmd, args, { env: { ...process.env, ...(o.env ?? {}) }, windowsHide: true, shell: false });
+    } catch (e) {
+      return fail(e as Error);
+    }
+    const timer = setTimeout(() => {
+      child.kill();
+      fail(new Error(`${cmd} took too long`));
+    }, o.timeout ?? 20000);
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.once("error", (e) => {
+      clearTimeout(timer);
+      fail(/ENOENT/.test(String(e)) ? new Error(`${cmd} is not installed`) : e);
+    });
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) ok(out.trim());
+      else fail(new Error((err || out).trim().split("\n").slice(-3).join(" ").slice(0, 300) || `${cmd} exited with ${code}`));
+    });
+    if (o.input !== undefined) child.stdin.end(o.input);
+    else child.stdin.end();
+  });
+}
+
+/** Run a PowerShell script read from stdin. Parameters arrive as ADA_* environment variables. */
+const ps = (script: string, env: Record<string, string> = {}, timeout?: number) =>
+  exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], { env, input: PS_PRELUDE + script, timeout });
+
+const PS_PRELUDE = `$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+if (-not ([System.Management.Automation.PSTypeName]'AdaU').Type) {
+Add-Type @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class AdaU {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte sc, uint f, UIntPtr e);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+}
+"@
+}
+[AdaU]::SetProcessDPIAware() | Out-Null
+`;
+
+/** Run AppleScript or JavaScript for Automation with arguments passed as argv. */
+const osa = (lines: string[], argv: string[] = [], js = false) => exec("osascript", [...(js ? ["-l", "JavaScript"] : []), ...lines.flatMap((l) => ["-e", l]), ...argv]);
+
+const has = async (bin: string) => {
+  try {
+    await exec(OS === "win32" ? "where" : "which", [bin], { timeout: 4000 });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// ---------------------------------------------------------------- screenshots
+
+const stamp = () => {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+};
+
+/** Where screenshots the user asked for are kept. */
+export function picturesFolder(): string {
+  const pics = join(homedir(), "Pictures");
+  const dir = join(existsSync(pics) ? pics : homedir(), "ADA Screenshots");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+async function captureWithOs(): Promise<Capture> {
+  const dir = join(tmpdir(), "ada-capture");
+  mkdirSync(dir, { recursive: true });
+  const png = join(dir, `cap-${process.pid}.png`);
+  const jpg = join(dir, `cap-${process.pid}.jpg`);
+  for (const f of [png, jpg]) if (existsSync(f)) unlinkSync(f);
+  if (OS === "win32") {
+    const out = await ps(
+      `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+$bmp.Save($env:ADA_PNG, [System.Drawing.Imaging.ImageFormat]::Png)
+$w = [Math]::Min(1280, $b.Width); $h = [int]($b.Height * $w / $b.Width)
+$small = New-Object System.Drawing.Bitmap $bmp, $w, $h
+$small.Save($env:ADA_JPG, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+"$($b.Width) $($b.Height) $w $h"`,
+      { ADA_PNG: png, ADA_JPG: jpg },
+    );
+    const [W, H, w, h] = out.split(/\s+/).map(Number);
+    return { png: readFileSync(png), jpeg: readFileSync(jpg), width: w, height: h, pointW: W, pointH: H };
+  }
+  if (OS === "darwin") {
+    await exec("screencapture", ["-x", "-t", "png", png]);
+    await exec("sips", ["-Z", "1280", "-s", "format", "jpeg", png, "--out", jpg]).catch(() => "");
+    const dims = await osa(["ObjC.import('AppKit'); const f = $.NSScreen.mainScreen.frame; `${f.size.width} ${f.size.height}`"], [], true).catch(() => "");
+    const [pw, ph] = dims.split(/\s+/).map(Number);
+    const size = existsSync(jpg) ? await exec("sips", ["-g", "pixelWidth", "-g", "pixelHeight", jpg]).catch(() => "") : "";
+    const w = Number(/pixelWidth: (\d+)/.exec(size)?.[1]) || pw || 1280;
+    const h = Number(/pixelHeight: (\d+)/.exec(size)?.[1]) || ph || 800;
+    return { png: readFileSync(png), jpeg: existsSync(jpg) ? readFileSync(jpg) : undefined, width: w, height: h, pointW: pw || w, pointH: ph || h };
+  }
+  // Linux: whichever tool is installed
+  const tries: [string, string[]][] = [
+    ["gnome-screenshot", ["-f", png]],
+    ["grim", [png]],
+    ["spectacle", ["-b", "-n", "-o", png]],
+    ["scrot", ["-o", png]],
+    ["import", ["-window", "root", png]],
+  ];
+  let done = false;
+  for (const [bin, args] of tries) {
+    try {
+      await exec(bin, args);
+      if (existsSync(png)) {
+        done = true;
+        break;
+      }
+    } catch {
+      /* try the next one */
+    }
+  }
+  if (!done) throw new Error("no screenshot tool found (install gnome-screenshot, grim or scrot)");
+  const buf = readFileSync(png);
+  const W = buf.readUInt32BE(16),
+    H = buf.readUInt32BE(20);
+  let jpeg: Buffer | undefined;
+  let w = W,
+    h = H;
+  if (await has("convert")) {
+    await exec("convert", [png, "-resize", "1280x>", "-quality", "80", jpg]).catch(() => "");
+    if (existsSync(jpg)) {
+      jpeg = readFileSync(jpg);
+      w = Math.min(1280, W);
+      h = Math.round((H * w) / W);
+    }
+  }
+  return { png: buf, jpeg, width: w, height: h, pointW: W, pointH: H };
+}
+
+async function capture(): Promise<Capture> {
+  const c = state.hooks.capture ? await state.hooks.capture() : await captureWithOs();
+  state.last = { width: c.width, height: c.height, pointW: c.pointW, pointH: c.pointH };
+  return c;
+}
+
+/** Keep the private look-at-screen folder small. */
+function prune(dir: string, keep = 12) {
+  try {
+    const files = readdirSync(dir)
+      .map((f) => ({ f, t: statSync(join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    for (const { f } of files.slice(keep)) unlinkSync(join(dir, f));
+  } catch {
+    /* ignore */
+  }
+}
+
+export interface Shot {
+  /** Saved file the user keeps (only for take_screenshot). */
+  saved?: string;
+  /** A small copy in ADA's own folder, served to the window and shown to the brain. */
+  preview: string;
+  previewName: string;
+  width: number;
+  height: number;
+}
+
+/** Take a screenshot. keep=true saves a full PNG to Pictures\ADA Screenshots. */
+export async function screenshot(keep: boolean): Promise<Shot> {
+  const c = await capture();
+  mkdirSync(state.shotDir, { recursive: true });
+  prune(state.shotDir);
+  const name = `shot-${Date.now().toString(36)}.${c.jpeg ? "jpg" : "png"}`;
+  const preview = join(state.shotDir, name);
+  writeFileSync(preview, c.jpeg ?? c.png);
+  let saved: string | undefined;
+  if (keep) {
+    saved = join(picturesFolder(), `Screenshot ${stamp()}.png`);
+    writeFileSync(saved, c.png);
+  }
+  return { saved, preview, previewName: name, width: c.width, height: c.height };
+}
+
+// ---------------------------------------------------------------- the mouse
+
+/** Convert a screen position into a position on the last screenshot the brain saw. */
+export function toImage(x: number, y: number): [number, number] {
+  const l = state.last;
+  if (!l) return [Math.round(x), Math.round(y)];
+  return [Math.round((x * l.width) / l.pointW), Math.round((y * l.height) / l.pointH)];
+}
+
+/** Convert a point on the last screenshot the brain saw into screen coordinates. */
+function toScreen(x: number, y: number): [number, number] {
+  const l = state.last;
+  if (!l) return [Math.round(x), Math.round(y)];
+  return [Math.round((x * l.pointW) / l.width), Math.round((y * l.pointH) / l.height)];
+}
+
+const num = (v: unknown, name: string) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 20000) throw new Error(`${name} must be a position on the screen`);
+  return n;
+};
+
+async function aside() {
+  if (state.hooks.stepAside) await state.hooks.stepAside();
+}
+
+export async function click(xIn: unknown, yIn: unknown, button: "left" | "right" = "left", double = false): Promise<string> {
+  const [x, y] = toScreen(num(xIn, "x"), num(yIn, "y"));
+  await aside();
+  const n = double ? 2 : 1;
+  if (OS === "win32") {
+    await ps(
+      `[AdaU]::SetCursorPos([int]$env:ADA_X, [int]$env:ADA_Y) | Out-Null
+Start-Sleep -Milliseconds 60
+$down = if ($env:ADA_BTN -eq 'right') { 0x08 } else { 0x02 }
+$up = if ($env:ADA_BTN -eq 'right') { 0x10 } else { 0x04 }
+for ($i = 0; $i -lt [int]$env:ADA_N; $i++) { [AdaU]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero); [AdaU]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70 }`,
+      { ADA_X: String(x), ADA_Y: String(y), ADA_BTN: button, ADA_N: String(n) },
+    );
+  } else if (OS === "darwin") {
+    await osa(
+      [
+        "ObjC.import('CoreGraphics');",
+        "function run(a) {",
+        "  const p = $.CGPointMake(+a[0], +a[1]); const right = a[2] === 'right'; const n = +a[3];",
+        "  $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, p, 0)); delay(0.05);",
+        "  for (let i = 1; i <= n; i++) {",
+        "    const d = $.CGEventCreateMouseEvent(null, right ? $.kCGEventRightMouseDown : $.kCGEventLeftMouseDown, p, right ? 1 : 0);",
+        "    const u = $.CGEventCreateMouseEvent(null, right ? $.kCGEventRightMouseUp : $.kCGEventLeftMouseUp, p, right ? 1 : 0);",
+        "    $.CGEventSetIntegerValueField(d, $.kCGMouseEventClickState, i); $.CGEventSetIntegerValueField(u, $.kCGMouseEventClickState, i);",
+        "    $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u); delay(0.05);",
+        "  }",
+        "}",
+      ],
+      [String(x), String(y), button, String(n)],
+      true,
+    );
+  } else {
+    await exec("xdotool", ["mousemove", String(x), String(y), "click", ...(double ? ["--repeat", "2"] : []), button === "right" ? "3" : "1"]);
+  }
+  return `${double ? "Double-clicked" : button === "right" ? "Right-clicked" : "Clicked"} at ${x}, ${y}.`;
+}
+
+export async function moveMouse(xIn: unknown, yIn: unknown): Promise<string> {
+  const [x, y] = toScreen(num(xIn, "x"), num(yIn, "y"));
+  if (OS === "win32") await ps(`[AdaU]::SetCursorPos([int]$env:ADA_X, [int]$env:ADA_Y) | Out-Null`, { ADA_X: String(x), ADA_Y: String(y) });
+  else if (OS === "darwin")
+    await osa(["ObjC.import('CoreGraphics');", "function run(a) { $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, $.CGPointMake(+a[0], +a[1]), 0)); }"], [String(x), String(y)], true);
+  else await exec("xdotool", ["mousemove", String(x), String(y)]);
+  return `Moved the pointer to ${x}, ${y}.`;
+}
+
+export async function scroll(direction: string, amountIn: unknown): Promise<string> {
+  const amount = Math.max(1, Math.min(30, Math.round(Number(amountIn) || 5)));
+  const down = !/up/i.test(direction);
+  await aside();
+  if (OS === "win32") await ps(`[AdaU]::mouse_event(0x0800, 0, 0, [int]$env:ADA_D, [UIntPtr]::Zero)`, { ADA_D: String((down ? -1 : 1) * amount * 120) });
+  else if (OS === "darwin") {
+    const code = down ? 125 : 126; // arrow keys: the most dependable scroll on a Mac
+    await osa(["on run argv", "repeat (item 2 of argv as integer) times", 'tell application "System Events" to key code (item 1 of argv as integer)', "end repeat", "end run"], [String(code), String(amount * 3)]);
+  } else await exec("xdotool", ["click", "--repeat", String(amount), down ? "5" : "4"]);
+  return `Scrolled ${down ? "down" : "up"}.`;
+}
+
+// ---------------------------------------------------------------- the keyboard
+
+/** Virtual key codes (Windows), key codes (macOS) and xdotool names for keys by spoken name. */
+const KEYS: Record<string, { vk: number; mac?: number; x: string }> = {
+  enter: { vk: 0x0d, mac: 36, x: "Return" },
+  return: { vk: 0x0d, mac: 36, x: "Return" },
+  tab: { vk: 0x09, mac: 48, x: "Tab" },
+  escape: { vk: 0x1b, mac: 53, x: "Escape" },
+  esc: { vk: 0x1b, mac: 53, x: "Escape" },
+  space: { vk: 0x20, mac: 49, x: "space" },
+  backspace: { vk: 0x08, mac: 51, x: "BackSpace" },
+  delete: { vk: 0x2e, mac: 117, x: "Delete" },
+  up: { vk: 0x26, mac: 126, x: "Up" },
+  down: { vk: 0x28, mac: 125, x: "Down" },
+  left: { vk: 0x25, mac: 123, x: "Left" },
+  right: { vk: 0x27, mac: 124, x: "Right" },
+  home: { vk: 0x24, mac: 115, x: "Home" },
+  end: { vk: 0x23, mac: 119, x: "End" },
+  pageup: { vk: 0x21, mac: 116, x: "Prior" },
+  pagedown: { vk: 0x22, mac: 121, x: "Next" },
+  printscreen: { vk: 0x2c, x: "Print" },
+  volumeup: { vk: 0xaf, x: "XF86AudioRaiseVolume" },
+  volumedown: { vk: 0xae, x: "XF86AudioLowerVolume" },
+  mute: { vk: 0xad, x: "XF86AudioMute" },
+  playpause: { vk: 0xb3, x: "XF86AudioPlay" },
+  next: { vk: 0xb0, x: "XF86AudioNext" },
+  previous: { vk: 0xb1, x: "XF86AudioPrev" },
+};
+for (let i = 1; i <= 12; i++) KEYS[`f${i}`] = { vk: 0x6f + i, mac: [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111][i - 1], x: `F${i}` };
+
+const MODS: Record<string, { vk: number; mac: string; x: string }> = {
+  ctrl: { vk: 0x11, mac: "control down", x: "ctrl" },
+  control: { vk: 0x11, mac: "control down", x: "ctrl" },
+  shift: { vk: 0x10, mac: "shift down", x: "shift" },
+  alt: { vk: 0x12, mac: "option down", x: "alt" },
+  option: { vk: 0x12, mac: "option down", x: "alt" },
+  win: { vk: 0x5b, mac: "command down", x: "super" },
+  windows: { vk: 0x5b, mac: "command down", x: "super" },
+  cmd: { vk: 0x5b, mac: "command down", x: "super" },
+  command: { vk: 0x5b, mac: "command down", x: "super" },
+  meta: { vk: 0x5b, mac: "command down", x: "super" },
+};
+
+/** Parse "ctrl+shift+s", "alt f4", "Enter" into modifiers and one key. */
+export function parseKeys(combo: string): { mods: string[]; key: string } {
+  const parts = combo
+    .toLowerCase()
+    .replace(/page ?up/g, "pageup")
+    .replace(/page ?down/g, "pagedown")
+    .replace(/volume ?up/g, "volumeup")
+    .replace(/volume ?down/g, "volumedown")
+    .replace(/play ?\/? ?pause/g, "playpause")
+    .split(/\s*[+\s]\s*/)
+    .filter(Boolean);
+  const mods = parts.filter((p) => p in MODS);
+  const rest = parts.filter((p) => !(p in MODS));
+  if (rest.length > 1) throw new Error(`press one key at a time with modifiers, like ctrl+s (got "${combo}")`);
+  const key = rest[0] ?? "";
+  if (!key && !mods.length) throw new Error("which keys?");
+  if (key && !(key in KEYS) && !/^[a-z0-9]$/.test(key) && !/^[`\-=[\];',./\\]$/.test(key)) throw new Error(`I don't know the key "${key}"`);
+  return { mods, key };
+}
+
+export async function pressKeys(combo: string): Promise<string> {
+  const { mods, key } = parseKeys(combo);
+  await aside();
+  if (OS === "win32") {
+    const vks = [...mods.map((m) => MODS[m].vk), ...(key ? [KEYS[key]?.vk ?? key.toUpperCase().charCodeAt(0)] : [])];
+    if (key && !KEYS[key] && !/^[a-z0-9]$/.test(key)) {
+      // punctuation: let Windows map the character to its key
+      await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:ADA_SK)`, { ADA_SK: mods.map((m) => ({ ctrl: "^", control: "^", shift: "+", alt: "%", option: "%" })[m] ?? "").join("") + escapeSendKeys(key) });
+    } else
+      await ps(
+        `$k = @($env:ADA_VK.Split(',') | ForEach-Object { [byte][int]$_ })
+foreach ($v in $k) { [AdaU]::keybd_event($v, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 20 }
+[array]::Reverse($k)
+foreach ($v in $k) { [AdaU]::keybd_event($v, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 20 }`,
+        { ADA_VK: vks.join(",") },
+      );
+  } else if (OS === "darwin") {
+    const using = mods.length ? ` using {${[...new Set(mods.map((m) => MODS[m].mac))].join(", ")}}` : "";
+    const k = KEYS[key];
+    if (k?.mac !== undefined) await osa(["on run argv", `tell application "System Events" to key code (item 1 of argv as integer)${using}`, "end run"], [String(k.mac)]);
+    else if (key && !k) await osa(["on run argv", `tell application "System Events" to keystroke (item 1 of argv)${using}`, "end run"], [key]);
+    else if (/volume|mute/.test(key)) {
+      const v = key === "mute" ? "set volume with output muted" : `set volume output volume ((output volume of (get volume settings)) ${key === "volumeup" ? "+" : "-"} 10)`;
+      await osa([v]);
+    } else throw new Error(`the ${key} key isn't available on a Mac from here`);
+  } else {
+    await exec("xdotool", ["key", "--clearmodifiers", [...mods.map((m) => MODS[m].x), key ? (KEYS[key]?.x ?? key) : ""].filter(Boolean).join("+")]);
+  }
+  return `Pressed ${[...mods, key].filter(Boolean).join("+")}.`;
+}
+
+const escapeSendKeys = (s: string) =>
+  s.replace(/[+^%~(){}[\]]/g, (c) => `{${c}}`).replace(/\r?\n/g, "{ENTER}").replace(/\t/g, "{TAB}");
+
+export async function typeText(text: string, enter = false): Promise<string> {
+  const t = String(text ?? "");
+  if (!t && !enter) throw new Error("nothing to type");
+  if (t.length > 8000) throw new Error("that is too much to type in one go");
+  await aside();
+  if (OS === "win32") {
+    // Long or non-ASCII text goes through the clipboard (restored afterwards); short text is typed.
+    const viaClipboard = t.length > 120 || /[^\x20-\x7e\r\n\t]/.test(t);
+    if (viaClipboard)
+      await ps(
+        `Add-Type -AssemblyName System.Windows.Forms
+$old = $null; try { $old = Get-Clipboard -Raw } catch {}
+Set-Clipboard -Value $env:ADA_TEXT
+Start-Sleep -Milliseconds 80
+[System.Windows.Forms.SendKeys]::SendWait('^v')
+Start-Sleep -Milliseconds 250
+if ($env:ADA_ENTER -eq '1') { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+if ($old) { Set-Clipboard -Value $old }`,
+        { ADA_TEXT: t, ADA_ENTER: enter ? "1" : "0" },
+      );
+    else
+      await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:ADA_SK)`, { ADA_SK: escapeSendKeys(t) + (enter ? "{ENTER}" : "") });
+  } else if (OS === "darwin") {
+    if (t) await osa(["on run argv", 'tell application "System Events" to keystroke (item 1 of argv)', "end run"], [t]);
+    if (enter) await osa(['tell application "System Events" to key code 36']);
+  } else {
+    if (t) await exec("xdotool", ["type", "--delay", "8", "--", t]);
+    if (enter) await exec("xdotool", ["key", "Return"]);
+  }
+  return `Typed ${t.length} characters${enter ? " and pressed Enter" : ""}.`;
+}
+
+// ---------------------------------------------------------------- windows and controls
+
+export async function listWindows(): Promise<string[]> {
+  if (OS === "win32") {
+    const out = await ps(`Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)\`t$($_.MainWindowTitle)" }`);
+    return out.split(/\r?\n/).filter(Boolean).map((l) => l.replace("\t", ": "));
+  }
+  if (OS === "darwin") {
+    const out = await osa(['tell application "System Events" to get name of every application process whose visible is true']);
+    return out.split(/,\s*/).filter(Boolean);
+  }
+  const out = (await has("wmctrl")) ? await exec("wmctrl", ["-l"]) : await exec("xdotool", ["search", "--onlyvisible", "--name", ".", "getwindowname", "%@"]);
+  return out.split("\n").map((l) => l.replace(/^0x\w+\s+\S+\s+\S+\s+/, "")).filter(Boolean);
+}
+
+export async function focusWindow(title: string): Promise<string> {
+  const want = String(title ?? "").trim();
+  if (!want) throw new Error("which window?");
+  if (OS === "win32") {
+    const out = await ps(
+      `$w = $env:ADA_TITLE.ToLower()
+$p = Get-Process | Where-Object { $_.MainWindowTitle -and ($_.MainWindowTitle.ToLower().Contains($w) -or $_.ProcessName.ToLower().Contains($w)) } | Select-Object -First 1
+if (-not $p) { 'NOTFOUND'; exit }
+$h = $p.MainWindowHandle
+if ([AdaU]::IsIconic($h)) { [AdaU]::ShowWindow($h, 9) | Out-Null }
+(New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null
+[AdaU]::SetForegroundWindow($h) | Out-Null
+$p.MainWindowTitle`,
+      { ADA_TITLE: want },
+    );
+    if (out === "NOTFOUND") throw new Error(`no open window matches "${want}"`);
+    return `Switched to ${out}.`;
+  }
+  if (OS === "darwin") {
+    await osa(["on run argv", "tell application (item 1 of argv) to activate", "end run"], [want]);
+    return `Switched to ${want}.`;
+  }
+  await exec("xdotool", ["search", "--onlyvisible", "--name", want, "windowactivate"]);
+  return `Switched to ${want}.`;
+}
+
+/** Click a button, link, tab or menu item by its label, in the window in front. */
+export async function clickOn(name: string): Promise<string> {
+  const want = String(name ?? "").trim();
+  if (!want) throw new Error("click on what?");
+  await aside();
+  if (OS === "win32") {
+    const out = await ps(
+      `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$A = [System.Windows.Automation.AutomationElement]
+$root = $A::FromHandle([AdaU]::GetForegroundWindow())
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$w = $env:ADA_NAME.ToLower()
+$hit = $null
+foreach ($e in $all) { $n = $e.Current.Name; if ($n -and $n.Trim().ToLower() -eq $w -and -not $e.Current.IsOffscreen) { $hit = $e; break } }
+if (-not $hit) { foreach ($e in $all) { $n = $e.Current.Name; if ($n -and $n.ToLower().Contains($w) -and -not $e.Current.IsOffscreen -and $n.Length -lt 120) { $hit = $e; break } } }
+if (-not $hit) { 'NOTFOUND'; exit }
+$label = $hit.Current.Name
+try { $hit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "INVOKED $label"; exit } catch {}
+try { $hit.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); "INVOKED $label"; exit } catch {}
+$r = $hit.Current.BoundingRectangle
+[AdaU]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) | Out-Null
+Start-Sleep -Milliseconds 60
+[AdaU]::mouse_event(0x02, 0, 0, 0, [UIntPtr]::Zero); [AdaU]::mouse_event(0x04, 0, 0, 0, [UIntPtr]::Zero)
+"CLICKED $label"`,
+      { ADA_NAME: want },
+      30000,
+    );
+    if (out === "NOTFOUND") throw new Error(`I can't see anything called "${want}" in the window in front. Try look_at_screen and click by position`);
+    return `Clicked "${out.replace(/^(INVOKED|CLICKED) /, "")}".`;
+  }
+  if (OS === "darwin") {
+    const out = await osa(
+      [
+        "on run argv",
+        'tell application "System Events"',
+        "set p to first application process whose frontmost is true",
+        "tell p",
+        "set hits to (every UI element of entire contents of window 1 whose name is (item 1 of argv))",
+        'if hits is {} then return "NOTFOUND"',
+        "click item 1 of hits",
+        "end tell",
+        "end tell",
+        'return "OK"',
+        "end run",
+      ],
+      [want],
+    );
+    if (out === "NOTFOUND") throw new Error(`I can't see anything called "${want}" in the window in front. Try look_at_screen and click by position`);
+    return `Clicked "${want}".`;
+  }
+  throw new Error("clicking by name isn't available on Linux; use look_at_screen and click by position");
+}
+
+/** The named controls in the window in front (Windows), so a brain without eyes can still find its way. */
+export async function screenItems(limit = 40): Promise<string[]> {
+  if (OS !== "win32") return [];
+  try {
+    const out = await ps(
+      `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$A = [System.Windows.Automation.AutomationElement]
+$h = [AdaU]::GetForegroundWindow()
+$sb = New-Object System.Text.StringBuilder 300
+[AdaU]::GetWindowText($h, $sb, 300) | Out-Null
+"WINDOW $($sb.ToString())"
+$root = $A::FromHandle($h)
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$seen = @{}; $n = 0
+foreach ($e in $all) {
+  $c = $e.Current
+  if (-not $c.Name -or $c.IsOffscreen -or $c.Name.Length -gt 60) { continue }
+  $t = $c.ControlType.ProgrammaticName.Replace('ControlType.', '')
+  if ('Button','MenuItem','Hyperlink','TabItem','ListItem','Edit','CheckBox','RadioButton','ComboBox','TreeItem' -notcontains $t) { continue }
+  $k = "$t $($c.Name)"; if ($seen[$k]) { continue }; $seen[$k] = 1
+  $r = $c.BoundingRectangle
+  "$t '$($c.Name)' at $([int]($r.X + $r.Width / 2)),$([int]($r.Y + $r.Height / 2))"
+  $n++; if ($n -ge [int]$env:ADA_LIMIT) { break }
+}`,
+      { ADA_LIMIT: String(limit) },
+      30000,
+    );
+    // positions come back in screen pixels: give them in the screenshot's pixels, like click expects
+    return out
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((l) => l.replace(/ at (\d+),(\d+)$/, (_m, x, y) => ` at ${toImage(Number(x), Number(y)).join(",")}`));
+  } catch {
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------- clipboard and media
+
+export async function getClipboard(): Promise<string> {
+  if (OS === "win32") return ps(`Get-Clipboard -Raw`).catch(() => "");
+  if (OS === "darwin") return exec("pbpaste", []);
+  return (await has("wl-paste")) ? exec("wl-paste", ["-n"]) : exec("xclip", ["-selection", "clipboard", "-o"]);
+}
+
+export async function setClipboard(text: string): Promise<void> {
+  if (OS === "win32") await ps(`Set-Clipboard -Value $env:ADA_TEXT`, { ADA_TEXT: text });
+  else if (OS === "darwin") await exec("pbcopy", [], { input: text });
+  else if (await has("wl-copy")) await exec("wl-copy", [], { input: text });
+  else await exec("xclip", ["-selection", "clipboard"], { input: text });
+}
+
+export async function media(action: string): Promise<string> {
+  const map: Record<string, string> = { play_pause: "playpause", pause: "playpause", play: "playpause", next: "next", previous: "previous", volume_up: "volumeup", volume_down: "volumedown", mute: "mute" };
+  const key = map[action] ?? action;
+  if (!["playpause", "next", "previous", "volumeup", "volumedown", "mute"].includes(key)) throw new Error(`unknown media action ${action}`);
+  // media keys reach whatever is playing; ADA does not need to step aside for them
+  if (OS === "win32") {
+    const times = key.startsWith("volume") ? 5 : 1;
+    await ps(`$v = [byte][int]$env:ADA_VK; for ($i = 0; $i -lt [int]$env:ADA_N; $i++) { [AdaU]::keybd_event($v, 0, 0, [UIntPtr]::Zero); [AdaU]::keybd_event($v, 0, 2, [UIntPtr]::Zero) }`, { ADA_VK: String(KEYS[key].vk), ADA_N: String(times) });
+  } else if (OS === "darwin") {
+    if (key.startsWith("volume") || key === "mute") await pressKeys(key);
+    else await osa([`tell application "Music" to ${key === "playpause" ? "playpause" : key === "next" ? "next track" : "previous track"}`]).catch(() => osa([`tell application "Spotify" to ${key === "playpause" ? "playpause" : key === "next" ? "next track" : "previous track"}`]));
+  } else await exec("xdotool", ["key", KEYS[key].x]);
+  return { playpause: "Toggled play/pause.", next: "Skipped to the next track.", previous: "Went back a track.", volumeup: "Turned the volume up.", volumedown: "Turned the volume down.", mute: "Toggled mute." }[key]!;
+}

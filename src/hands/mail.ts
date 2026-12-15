@@ -104,3 +104,27 @@ export async function sendMail(acc: MailAccount, to: string, subject: string, bo
   const info = await t.sendMail({ from: acc.address, to, subject: subject.slice(0, 200), text: body.slice(0, 20000) });
   return info.messageId;
 }
+
+/** Save a message to the account's Drafts folder, ready to review and send from any mail app. */
+export async function saveDraft(acc: MailAccount, to: string, subject: string, body: string): Promise<string> {
+  const { default: MailComposer } = await import("nodemailer/lib/mail-composer/index.js");
+  const raw: Buffer = await new MailComposer({ from: acc.address, to: to || undefined, subject: subject.slice(0, 200), text: body.slice(0, 20000) }).compile().build();
+  const client = new ImapFlow({
+    host: acc.imapHost,
+    port: acc.imapPort,
+    secure: acc.imapPort === 993,
+    auth: { user: acc.user || acc.address, pass: acc.password },
+    logger: false,
+    socketTimeout: 20000,
+  });
+  await client.connect();
+  try {
+    const boxes = await client.list();
+    const drafts = boxes.find((b) => b.specialUse === "\\Drafts") ?? boxes.find((b) => /^(\[gmail\]\/)?drafts?$/i.test(b.path) || /drafts?|entw(ü|u)rfe|brouillons/i.test(b.name));
+    if (!drafts) throw new Error(`${acc.label} has no Drafts folder I can find`);
+    await client.append(drafts.path, raw, ["\\Draft", "\\Seen"]);
+    return drafts.path;
+  } finally {
+    await client.logout().catch(() => {});
+  }
+}

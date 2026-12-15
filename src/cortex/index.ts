@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { CharacterStore } from "../characters.js";
 import type { ConfigStore } from "../config.js";
-import { runHand, type HandContext } from "../hands/index.js";
+import { DESKTOP_TOOLS, runHand, type HandContext } from "../hands/index.js";
+import { stripImages, takeImages } from "../hands/images.js";
 import type { MemoryStore } from "../memory/store.js";
 import { BrainChain, embeddingProvider, type BrowserBridge, type ChatMessage } from "../providers/index.js";
 import type { OfflineHint } from "../providers/offline.js";
@@ -52,7 +53,7 @@ export class Cortex {
   private sessions = new Map<string, JsonFile<Session>>();
   private chains = new Map<string, BrainChain>();
   private running = new Map<string, AbortController>();
-  private approvals = new Map<string, { resolve: (ok: boolean) => void; emit: Emit }>();
+  private approvals = new Map<string, { resolve: (ok: boolean) => void; emit: Emit; always?: string }>();
   private sessionsDir: string;
   private platform?: Platform;
 
@@ -128,21 +129,27 @@ export class Cortex {
   }
 
   /** The user answered an approval card (by click or by voice). */
-  resolveApproval(id: string, ok: boolean) {
+  resolveApproval(id: string, ok: boolean, always = false) {
     const a = this.approvals.get(id);
     if (!a) return false;
     this.approvals.delete(id);
+    if (ok && always && a.always) {
+      // "Always allow": remember it, so this tool stops asking
+      const permissions = { ...this.config.get().platform.permissions, [a.always]: "allow" as const };
+      this.config.update({ platform: { permissions } });
+      this.platform?.audit.record({ kind: "approval", actor: "user", name: a.always, args: {}, result: "always allowed", ok: true });
+    }
     a.emit({ type: "approval-closed", id, ok });
     a.resolve(ok);
     return true;
   }
 
-  private requestApproval(emit: Emit, characterId: string, signal: AbortSignal, title: string, detail: string): Promise<boolean> {
+  private requestApproval(emit: Emit, characterId: string, signal: AbortSignal, title: string, detail: string, always?: string): Promise<boolean> {
     const id = newId("a_");
     return new Promise((resolve) => {
       const done = (ok: boolean) => this.resolveApproval(id, ok) || resolve(ok);
-      this.approvals.set(id, { resolve, emit });
-      emit({ type: "approval", id, characterId, title, detail: truncate(detail, 2000) });
+      this.approvals.set(id, { resolve, emit, always });
+      emit({ type: "approval", id, characterId, title, detail: truncate(detail, 2000), always: !!always });
       this.platform?.audit.record({ kind: "approval", actor: characterId, name: title, args: { detail: truncate(detail, 300) }, result: "asked", ok: true });
       const timer = setTimeout(() => {
         // nobody answered: leave it in the inbox so it is not silently lost
@@ -198,6 +205,7 @@ export class Cortex {
     // A spoken "yes" / "no" answers a waiting approval instead of starting a new turn.
     const pending = [...this.approvals.keys()].pop();
     if (pending) {
+      if (/^((yes|yeah|ok(ay)?)[, ]+)?always( allow| do (it|that))?\b/i.test(text)) return void this.resolveApproval(pending, true, true);
       if (/^(yes|yeah|yep|sure|ok(ay)?|go ahead|do it|send it|approve[d]?|confirm(ed)?|please do)\b/i.test(text)) return void this.resolveApproval(pending, true);
       if (/^(no|nope|don't|do not|cancel|stop|wait|deny|reject)\b/i.test(text)) return void this.resolveApproval(pending, false);
     }
@@ -366,7 +374,7 @@ export class Cortex {
       const allowed = new Set(tools.map((t) => t.name));
       for (const r of reflexes(a.utterance, cfg.hands.apps).filter((r) => allowed.has(r.name))) {
         emit({ type: "trace", turnId, characterId: me.id, stage: "reflex", detail: `${r.name} ${JSON.stringify(r.args)}` });
-        const result = await runHand(r.name, r.args, hands);
+        const result = stripImages(await runHand(r.name, r.args, hands));
         this.platform?.audit.record({ kind: "tool", actor: me.id, name: r.name, args: r.args, result, ok: !/^(failed|error|couldn)/i.test(result) });
         emit({ type: "tool", turnId, characterId: me.id, name: r.name, args: r.args, result: truncate(result, 300) });
         reflexResults.push({ name: r.name, result });
@@ -423,11 +431,14 @@ export class Cortex {
         emit({ type: "token", turnId, characterId: me.id, text: " " });
       }
       messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
+      // only the newest screenshots go back to the brain
+      for (const m of messages) if (m.role === "tool") delete m.images;
       for (const call of res.toolCalls) {
         emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${call.name} ${truncate(JSON.stringify(call.args), 90)}` });
-        const result = await this.useTool(call.name, call.args, ctx, { me, emit, signal, turnId, sceneId: a.sceneId, session: s, cast });
-        emit({ type: "tool", turnId, characterId: me.id, name: call.name, args: call.args, result: truncate(result, 300) });
-        messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: truncate(result, 6000) });
+        const raw = await this.useTool(call.name, call.args, ctx, { me, emit, signal, turnId, sceneId: a.sceneId, session: s, cast });
+        const { text: result, images } = takeImages(raw);
+        emit({ type: "tool", turnId, characterId: me.id, name: call.name, args: call.args, result: truncate(result, 300), images: images.map((i) => `/api/shot/${i.name}`) });
+        messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: truncate(result, 6000), images: images.length ? images.map(({ mime, data }) => ({ mime, data })) : undefined });
       }
     }
 
@@ -465,9 +476,9 @@ export class Cortex {
           break;
         default: {
           emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${step.action} ${truncate(JSON.stringify(typed), 90)}` });
-          const result = await runHand(step.action, typed, hands);
+          const { text: result, images } = takeImages(await runHand(step.action, typed, hands));
           this.platform?.audit.record({ kind: "command", actor: me.id, name: step.action, args: typed, result, ok: !/^(failed|error|couldn)/i.test(result) });
-          emit({ type: "tool", turnId, characterId: me.id, name: step.action, args: typed, result: truncate(result, 300) });
+          emit({ type: "tool", turnId, characterId: me.id, name: step.action, args: typed, result: truncate(result, 300), images: images.map((i) => `/api/shot/${i.name}`) });
           if (!command.reply) spoken.push(speakResult(step.action, result));
         }
       }
@@ -529,7 +540,7 @@ export class Cortex {
       const k = `app:${args.name.toLowerCase().trim()}`;
       if (p[k]) return p[k];
     }
-    return p[name] ?? (ASK_BY_DEFAULT.has(name) ? "ask" : "allow");
+    return p[name] ?? (ASK_BY_DEFAULT.has(name) || DESKTOP_TOOLS.has(name) ? "ask" : "allow");
   }
 
   /** Every tool call passes through here: permissions, approval, the call, the audit trail. */
@@ -549,7 +560,8 @@ export class Cortex {
     if (perm === "ask") {
       const title = name === "run_command" ? "Run a terminal command" : name.startsWith("mcp__") ? `Use ${name.split("__")[1]}: ${name.split("__")[2]}` : `${o.me.name} wants to use ${name.replace(/_/g, " ")}`;
       const detail = name === "run_command" ? `${String(args.command ?? "")}\n\n${args.why ? `Why: ${args.why}\n` : ""}In: ${cfg.platform.shell.folder}` : JSON.stringify(args, null, 2);
-      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, title, detail);
+      const desk = DESKTOP_TOOLS.has(name) ? describeDesktop(name, args) : null;
+      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, desk?.title ?? title, desk?.detail ?? detail, name === "run_command" ? undefined : name);
       if (!ok) {
         audit("declined", false);
         return "The user said no (or didn't answer), so it was not done.";
@@ -702,7 +714,7 @@ export class Cortex {
       }
       const typed: Record<string, unknown> = { ...step.args };
       if ("unread" in typed) typed.unread = typed.unread === "true";
-      const result = await runHand(step.action, typed, hands);
+      const result = stripImages(await runHand(step.action, typed, hands));
       this.platform?.audit.record({ kind: "automation", actor: me?.id ?? "scheduler", name: step.action, args: { ...typed, job: label }, result, ok: !/^(failed|error|couldn)/i.test(result) });
       out.push(speakResult(step.action, result));
     }
@@ -781,3 +793,23 @@ export class Cortex {
 }
 
 const pickMem = (m: MemoryItem) => ({ id: m.id, text: m.text, kind: m.kind, scope: m.scope, importance: m.importance });
+
+/** Plain-language approval cards for acting on the screen. */
+function describeDesktop(name: string, args: Record<string, any>): { title: string; detail: string } {
+  switch (name) {
+    case "look_at_screen":
+      return { title: "Look at your screen", detail: "Takes a picture of your screen so I can see what is there. It is not saved." };
+    case "take_screenshot":
+      return { title: "Take a screenshot", detail: "Saved to Pictures › ADA Screenshots." };
+    case "click":
+      return { title: `${args.double ? "Double-click" : args.button === "right" ? "Right-click" : "Click"} on your screen`, detail: `At ${Math.round(Number(args.x))}, ${Math.round(Number(args.y))} on the last look at your screen.` };
+    case "click_on":
+      return { title: `Click "${truncate(String(args.name ?? ""), 60)}"`, detail: "In the window in front." };
+    case "type_text":
+      return { title: "Type into the window in front", detail: `${truncate(String(args.text ?? ""), 1500)}${args.enter ? "\n\n…then press Enter." : ""}` };
+    case "press_keys":
+      return { title: `Press ${String(args.keys ?? "")}`, detail: "In the window in front." };
+    default:
+      return { title: `Scroll ${String(args.direction ?? "down")}`, detail: "In the window under the pointer." };
+  }
+}

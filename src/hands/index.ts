@@ -3,9 +3,14 @@ import type { AdaConfig } from "../config.js";
 import type { ToolDef } from "../providers/types.js";
 import { truncate } from "../util/misc.js";
 import { describe as describeEvent, getEvents } from "./calendar.js";
-import { allowed, findFiles, human, listFolder, readText } from "./files.js";
-import { listMail, readMail, sendMail } from "./mail.js";
-import { launchApp, openWithSystem, pressSendInWhatsApp } from "./os.js";
+import { existsSync, statSync } from "node:fs";
+import { extname } from "node:path";
+import { readFile } from "node:fs/promises";
+import { transcribe } from "../voice/index.js";
+import * as desk from "./desktop.js";
+import { accessRoots, allowed, findFiles, human, listFolder, makeFolder, moveItem, readText, searchRoots, trashItem, writable, writeDocument } from "./files.js";
+import { listMail, readMail, saveDraft, sendMail } from "./mail.js";
+import { findInstalledApp, launchApp, openWithSystem, pressSendInWhatsApp } from "./os.js";
 import { findContacts, resolveContact } from "./people.js";
 import { looksLikeUrl, readWebpage, webSearch } from "./web.js";
 
@@ -91,7 +96,102 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
     description: "Basic facts about the user's computer: OS, memory, uptime.",
     parameters: { type: "object", properties: {} },
   },
+  create_file: {
+    name: "create_file",
+    description:
+      "Create a file on the user's computer: notes, lists, letters, code, CSV, Markdown or a Word document (.docx: '# ' lines become headings, '- ' lines bullets, **bold**). path can be a full path or like 'Desktop/plan.docx'; a bare name goes in Documents. Set overwrite only when the user wants an existing file replaced.",
+    parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" }, overwrite: { type: "boolean" } }, required: ["path", "content"] },
+  },
+  create_folder: {
+    name: "create_folder",
+    description: "Make a new folder (and any missing parent folders).",
+    parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  },
+  move_file: {
+    name: "move_file",
+    description: "Move or rename a file or folder. Set copy to copy instead of moving.",
+    parameters: { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, copy: { type: "boolean" } }, required: ["from", "to"] },
+  },
+  delete_file: {
+    name: "delete_file",
+    description: "Move a file or folder to the Recycle Bin (Trash). Never a permanent delete; the user can restore it.",
+    parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  },
+  take_screenshot: {
+    name: "take_screenshot",
+    description: "Take a screenshot because the user asked for one. Saved as a PNG in Pictures/ADA Screenshots and shown to the user; you see it too.",
+    parameters: { type: "object", properties: {} },
+  },
+  look_at_screen: {
+    name: "look_at_screen",
+    description:
+      "Look at the user's screen to see what is open or to find where to click. Returns an image (pixel positions in it are what click uses) and, on Windows, the buttons and links in the window in front with their positions. Not saved.",
+    parameters: { type: "object", properties: {} },
+  },
+  click: {
+    name: "click",
+    description: "Click the mouse at a position on the last look_at_screen image (x, y in that image's pixels). Prefer click_on when the thing has a label.",
+    parameters: {
+      type: "object",
+      properties: { x: { type: "number" }, y: { type: "number" }, button: { type: "string", enum: ["left", "right"] }, double: { type: "boolean" } },
+      required: ["x", "y"],
+    },
+  },
+  click_on: {
+    name: "click_on",
+    description: "Click a button, link, tab or menu item by its visible label in the window in front (e.g. 'Save', 'Compose', 'New tab').",
+    parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+  },
+  type_text: {
+    name: "type_text",
+    description: "Type text into whatever has focus in the window in front, as if on the keyboard. Set enter to press Enter afterwards.",
+    parameters: { type: "object", properties: { text: { type: "string" }, enter: { type: "boolean" } }, required: ["text"] },
+  },
+  press_keys: {
+    name: "press_keys",
+    description: "Press a key or shortcut: 'enter', 'ctrl+s', 'alt+tab', 'ctrl+shift+t', 'win+d', 'f5', 'pagedown'.",
+    parameters: { type: "object", properties: { keys: { type: "string" } }, required: ["keys"] },
+  },
+  scroll: {
+    name: "scroll",
+    description: "Scroll the window under the pointer up or down.",
+    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down"] }, amount: { type: "number", description: "1-30, default 5" } }, required: ["direction"] },
+  },
+  list_windows: {
+    name: "list_windows",
+    description: "List the apps and windows that are open right now.",
+    parameters: { type: "object", properties: {} },
+  },
+  switch_to_window: {
+    name: "switch_to_window",
+    description: "Bring an open app or window to the front, by part of its title or app name.",
+    parameters: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+  },
+  clipboard: {
+    name: "clipboard",
+    description: "Read what is on the clipboard (action get) or put text on it (action set).",
+    parameters: { type: "object", properties: { action: { type: "string", enum: ["get", "set"] }, text: { type: "string" } }, required: ["action"] },
+  },
+  media_control: {
+    name: "media_control",
+    description: "Control music and volume: play_pause, next, previous, volume_up, volume_down, mute.",
+    parameters: { type: "object", properties: { action: { type: "string", enum: ["play_pause", "next", "previous", "volume_up", "volume_down", "mute"] } }, required: ["action"] },
+  },
+  draft_email: {
+    name: "draft_email",
+    description:
+      "Write an email draft without sending it: saved to the Drafts folder of the user's email account (or opened in their mail app if no account is connected). Use this when they say draft, write or prepare an email.",
+    parameters: { type: "object", properties: { to: { type: "string" }, subject: { type: "string" }, body: { type: "string" }, account: { type: "string" } }, required: ["subject", "body"] },
+  },
+  transcribe_audio: {
+    name: "transcribe_audio",
+    description: "Turn a voice note or recording (mp3, m4a, wav, ogg, webm) into text.",
+    parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  },
 };
+
+/** Tools that act on the screen or the keyboard: they ask first unless the user chose "Always allow". */
+export const DESKTOP_TOOLS = new Set(["take_screenshot", "look_at_screen", "click", "click_on", "type_text", "press_keys", "scroll"]);
 
 export const HAND_NAMES = Object.keys(HAND_TOOLS);
 
@@ -110,7 +210,9 @@ function account(cfg: AdaConfig, id?: string) {
 export async function runHand(name: string, args: Record<string, any>, ctx: HandContext): Promise<string> {
   const cfg = ctx.config;
   if (!cfg.hands.enabled) return "Access to the computer is switched off in Settings.";
-  const roots = cfg.hands.folders;
+  const access = cfg.hands.access ?? "folders";
+  const roots = accessRoots(access, cfg.hands.folders);
+  const searchIn = searchRoots(access, cfg.hands.folders);
   const ask = cfg.hands.ask;
   const gate = async (needed: boolean, title: string, detail: string) => {
     if (needed && !(await ctx.approve(title, detail))) throw new Error("you said no, so I left it");
@@ -118,8 +220,8 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
   try {
     switch (name) {
       case "find_files": {
-        const found = findFiles(String(args.query ?? ""), roots, { folderHint: args.folder });
-        return found.length ? `Found ${found.length}:\n${found.map((f) => `- ${human(f)}`).join("\n")}` : `Nothing matching "${args.query}" in ${roots.length} allowed folders.`;
+        const found = findFiles(String(args.query ?? ""), searchIn, { folderHint: args.folder });
+        return found.length ? `Found ${found.length}:\n${found.map((f) => `- ${human(f)}`).join("\n")}` : `Nothing matching "${args.query}" in your folders.`;
       }
       case "list_folder": {
         const items = listFolder(String(args.path ?? "~"), roots);
@@ -133,7 +235,7 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
       case "open_file": {
         let p = String(args.path ?? "");
         if (!/[\\/]/.test(p)) {
-          const [best] = findFiles(p, roots, { limit: 1 });
+          const [best] = findFiles(p, searchIn, { limit: 1 });
           if (!best) return `I couldn't find "${p}" in your folders.`;
           p = best.path;
         }
@@ -146,7 +248,14 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const want = String(args.name ?? "").toLowerCase().trim();
         const apps = cfg.hands.apps;
         const key = apps[want] ? want : Object.keys(apps).find((k) => k.includes(want) || want.includes(k));
-        if (!key) return `"${want}" isn't in your allowed apps. Allowed: ${Object.keys(apps).join(", ")}.`;
+        if (!key) {
+          // not in the list: look it up among the installed apps, and always ask before launching it
+          const found = access === "folders" ? null : await findInstalledApp(want);
+          if (!found) return `I couldn't find an app called "${want}". Your saved apps: ${Object.keys(apps).join(", ")}.`;
+          await gate(true, "Open an app", `${found.label}\n(not in your saved apps yet; add it in Settings → Apps to skip this question)`);
+          await launchApp(found.command);
+          return `Opened ${found.label}.`;
+        }
         await gate(ask.open, "Open an app", key);
         await launchApp(apps[key]);
         return `Opened ${key}.`;
@@ -215,6 +324,96 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
       case "find_contact": {
         const found = findContacts(String(args.name ?? ""), cfg.hands.contacts);
         return found.length ? found.map((c) => `- ${c.name}${c.aliases.length ? ` (${c.aliases.join(", ")})` : ""}: ${c.phone ? `+${c.phone}` : "no phone"}, ${c.email || "no email"}`).join("\n") : `No contact called "${args.name}".`;
+      }
+      case "create_file": {
+        const path = writable(String(args.path ?? ""), roots);
+        const content = String(args.content ?? "");
+        const exists = existsSync(path);
+        if (exists && !args.overwrite) return `${path} already exists. Ask the user whether to replace it, or pick another name.`;
+        if (exists) await gate(true, "Replace a file", `${path}\n\nThe current file will be overwritten.`);
+        const r = writeDocument(path, content, !!args.overwrite);
+        return `${r.replaced ? "Replaced" : "Created"} ${r.path} (${content.length} characters).`;
+      }
+      case "create_folder": {
+        const path = writable(String(args.path ?? ""), roots);
+        if (existsSync(path)) return `${path} already exists.`;
+        return `Created the folder ${makeFolder(path)}.`;
+      }
+      case "move_file": {
+        const from = allowed(String(args.from ?? ""), roots);
+        writable(from, roots);
+        const to = writable(String(args.to ?? ""), roots);
+        const copy = !!args.copy;
+        if (!copy) await gate(ask.open, "Move a file", `${from}\n→ ${to}`);
+        return `${copy ? "Copied" : "Moved"} to ${moveItem(from, to, copy)}.`;
+      }
+      case "delete_file": {
+        const p = allowed(String(args.path ?? ""), roots);
+        writable(p, roots);
+        const folder = statSync(p).isDirectory();
+        await gate(true, `Move a ${folder ? "folder" : "file"} to the bin`, `${p}\n\nYou can restore it from the ${process.platform === "darwin" ? "Trash" : "Recycle Bin"}.`);
+        await trashItem(p);
+        return `Moved ${p} to the ${process.platform === "darwin" ? "Trash" : "Recycle Bin"}.`;
+      }
+      case "take_screenshot": {
+        const shot = await desk.screenshot(true);
+        return `Saved the screenshot to ${shot.saved}. [[image:${shot.previewName}]]`;
+      }
+      case "look_at_screen": {
+        const shot = await desk.screenshot(false);
+        const items = await desk.screenItems();
+        return `The screen (${shot.width}×${shot.height} image; click positions use these pixels).${items.length ? `\nIn the window in front (click_on the label, or click the position):\n${items.join("\n")}` : ""} [[image:${shot.previewName}]]`;
+      }
+      case "click":
+        return await desk.click(args.x, args.y, args.button === "right" ? "right" : "left", !!args.double);
+      case "click_on":
+        return await desk.clickOn(String(args.name ?? ""));
+      case "type_text":
+        return await desk.typeText(String(args.text ?? ""), !!args.enter);
+      case "press_keys":
+        return await desk.pressKeys(String(args.keys ?? ""));
+      case "scroll":
+        return await desk.scroll(String(args.direction ?? "down"), args.amount);
+      case "list_windows": {
+        const list = await desk.listWindows();
+        return list.length ? `Open now:\n${list.map((w) => `- ${w}`).join("\n")}` : "No windows are open.";
+      }
+      case "switch_to_window":
+        return await desk.focusWindow(String(args.title ?? ""));
+      case "clipboard": {
+        if (args.action === "set") {
+          await desk.setClipboard(String(args.text ?? ""));
+          return "Copied to the clipboard.";
+        }
+        const text = await desk.getClipboard();
+        return text ? `On the clipboard:\n${truncate(text, 4000)}` : "The clipboard is empty (or holds a picture).";
+      }
+      case "media_control":
+        return await desk.media(String(args.action ?? ""));
+      case "draft_email": {
+        const subject = String(args.subject ?? "");
+        const body = String(args.body ?? "");
+        const who = args.to ? resolveContact(String(args.to), cfg.hands.contacts, "email") : null;
+        const to = who?.value ?? "";
+        if (cfg.hands.mail.length) {
+          const acc = account(cfg, args.account);
+          const box = await saveDraft(acc, to, subject, body);
+          return `Saved the draft in ${acc.label} → ${box}${to ? ` (to ${who!.name})` : ""}. Nothing was sent.`;
+        }
+        // no account connected: open it in the default mail app as a new message
+        const link = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        if (link.length > 1900) return "That draft is too long to hand to your mail app directly. Connect an email account in Settings → Hands → Email, or ask me to save it as a document.";
+        await openWithSystem(link);
+        return "Opened a new message in your mail app with the draft filled in. Nothing was sent.";
+      }
+      case "transcribe_audio": {
+        const p = allowed(String(args.path ?? ""), roots);
+        const ext = extname(p).toLowerCase();
+        const mime = { ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".webm": "audio/webm" }[ext];
+        if (!mime) return "I can transcribe mp3, m4a, wav, ogg and webm recordings.";
+        if (statSync(p).size > 25_000_000) return "That recording is over 25 MB, too long to transcribe in one go.";
+        const text = await transcribe(cfg, await readFile(p), mime);
+        return text ? `Transcript of ${p}:\n${text}` : "I couldn't hear any speech in it.";
       }
       case "system_info": {
         const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;

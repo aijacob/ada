@@ -49,7 +49,7 @@ npm run desktop          # runs ADA as a full-screen desktop app
 npm run desktop:win      # builds a Windows installer into desktop/release
 ```
 
-The desktop app opens full screen, lives in the system tray, starts with your computer if you want it to, and comes up from anywhere with **Ctrl + Shift + Space**.
+The desktop app opens full screen, lives in the system tray and starts with your computer (switch that off in the tray menu). After sign-in it waits quietly in the tray, listening; say her name and she appears as a small figure in the corner of the screen. **Ctrl + Shift + Space** brings her up full size from anywhere.
 
 ## A look inside
 
@@ -136,12 +136,22 @@ Reorder the chain, add any OpenAI-compatible server (vLLM, llama.cpp, a gateway)
 | "Any unread email from Zoho?" | checks your inbox over IMAP |
 | "Message Gautham on WhatsApp saying I'm running late" | opens the chat with your message typed in |
 | "Email Neha about Friday saying see you at 7" | drafts it, reads it back, sends after your yes |
+| "Draft an email to Gautham about the invoice" | saves it to your Drafts folder, nothing sent |
+| "Make a Word document on my desktop with the meeting notes" | writes a real .docx (or .txt, .md, .csv, .json...) |
+| "Move last week's invoices into a folder called Paid" | creates the folder and moves them |
+| "Take a screenshot" | saves a PNG to Pictures › ADA Screenshots and shows it |
+| "Open Chrome and start a new tab" | opens the app, looks at the screen, clicks and types |
+| "Pause the music" / "turn it up" / "next song" | media keys |
+| "Start dictation" | types everything you say into the app in front until "stop dictation" |
+| "Transcribe the voice note in Downloads" | turns a recording into text |
 
 - **Apps**: ADA lists everything installed on your computer (on Windows, the whole Start menu, Microsoft Store apps like WhatsApp included). You pick the exact app for each spoken name and test-launch it, so "open WhatsApp" can never open Chrome.
 - **Contacts**: names, nicknames, WhatsApp numbers and emails. If a name is ambiguous, ADA asks instead of guessing.
 - **Calendars**: Google Calendar, Outlook, iCloud, Zoho and Proton through their private iCal links. Time zones and repeating events are handled.
 - **Email**: Zoho, Gmail, Outlook and iCloud presets; use an app password.
 - **WhatsApp**: opens the chat with the message ready. Turn on auto-send and ADA presses send for you (Windows and Mac).
+- **Your whole computer**: in **Settings → Hands** choose how far ADA reaches: the whole computer (the default), your user folder, or only the folders you list. Secrets stay off limits at every level, system folders are read-only, and deleting means the Recycle Bin, never a permanent delete.
+- **Mouse, keyboard and screen**: ADA can look at your screen, click buttons by their label (or by position), type, press shortcuts, scroll, switch windows and use the clipboard. Before acting in another app she shrinks to the corner so the app gets your keyboard back. With a brain that can see pictures (GPT-4o and later, Claude, Gemini, Llama 4, Qwen-VL, LLaVA, Gemma 3) she reads the screenshot; on Windows she also gets the list of buttons and links in the window in front, so smaller brains can find their way too. These tools ask first, with an **Always allow** button. Windows uses PowerShell and UI Automation; on a Mac give ADA Accessibility and Screen Recording permission; on Linux install `xdotool`.
 
 ### Voice commands you define
 
@@ -186,7 +196,9 @@ Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow
 ### Voice
 
 - **Listening**: the browser's speech recognition, Whisper through Groq or OpenAI, or Whisper running privately in the window. Hands-free mode keeps listening; start talking and ADA stops to listen.
-- **Speaking**: free browser voices per character, or OpenAI and ElevenLabs voices. The loudness of the voice drives the glow that pulses from the heart.
+- **Speaking**: every character has a natural voice that runs in the window itself, free and private ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0, about 90 MB downloaded once; WebGPU when available). Pick from 27 voices in Studio. While it loads, the browser voice covers. OpenAI and ElevenLabs voices are there too. The loudness of the voice drives the glow that pulses from the heart.
+- **Her name**: in hands-free mode on the desktop, ADA answers only when you start with her name ("ADA, what's next?"), plus follow-ups right after she speaks. Turn that off in **Settings → Voice**.
+- **Dictation**: "start dictation" types what you say into the app in front; "new line", "new paragraph", "comma" and "full stop" work; "stop dictation" ends it.
 - **Shortcuts**: <kbd>Space</kbd> talk · <kbd>Esc</kbd> stop · <kbd>Ctrl</kbd> <kbd>K</kbd> type · <kbd>Z</kbd> zen mode · <kbd>F11</kbd> full screen.
 
 ## Security
@@ -194,7 +206,8 @@ Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow
 ADA can touch your files, apps and messages, so it is built to be safe by default.
 
 - **Ask first.** Sending email or WhatsApp messages always shows an approval card, which you can answer by voice. Opening files, apps and websites asks by default too, and so can reading files, mail and the web.
-- **Allowlists, not guesses.** ADA reads and opens only inside folders you list, and launches only apps you mapped. App commands containing shell characters are rejected, and nothing runs through a shell.
+- **Reach you choose.** ADA reaches the whole computer, your user folder, or only the folders you list (Settings → Hands). System folders are never written to, replacing a file asks, and deleting only ever moves to the Recycle Bin. Apps outside your mapped list are found among installed apps and always ask before launching. App commands containing shell characters are rejected, and nothing runs through a shell.
+- **The screen is visible.** Every time ADA looks at your screen, a thumbnail shows it. Clicking, typing and screenshots ask first unless you chose **Always allow**. Values reach the system scripts as environment variables, never pasted into script text, and ADA is told never to type passwords, card numbers or codes or to press buy, pay or send on a web page.
 - **Secrets are off limits.** `.env` files, SSH and cloud keys, key stores, wallets and anything named like a password or token are blocked even inside allowed folders.
 - **Local only by default.** The server binds to `127.0.0.1`. Listening beyond this machine requires an access token (one is generated if you don't set it), sent as a bearer token or an HttpOnly, SameSite cookie.
 - **No cross-site tricks.** State-changing requests need JSON and a same-origin `Origin`; WebSocket upgrades check origin too. A strict Content-Security-Policy keeps the page to its own code plus the model CDNs.

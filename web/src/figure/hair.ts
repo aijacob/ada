@@ -116,7 +116,7 @@ export function hair3D(a: Appearance, sp: SculptParams, rand: () => number): Str
       let fallen = 0;
       const step = 0.022;
       while (fallen < o.fall) {
-        dir = norm(add(add(scale(dir, 0.8), [0, -0.2, 0]), scale(outward, 0.006 * o.spread)));
+        dir = norm(add(add(scale(dir, 0.8), [0, -0.2, 0]), scale(outward, 0.013 * o.spread)));
         p = add(p, scale(dir, step));
         // a gentle S-wave across the fall
         const w = Math.sin(o.wave.phase + fallen * 9) * o.wave.amp * smooth(0, 0.25, fallen);
@@ -158,7 +158,7 @@ export function hair3D(a: Appearance, sp: SculptParams, rand: () => number): Str
         phEnd: o.phEnd + jp,
         lift: o.lift + rand() * 0.02,
         fall: o.fall * (0.95 + rand() * 0.08),
-        spread: 0.3 + rand() * 0.4,
+        spread: 0.55 + rand() * 0.5,
         wave: { amp: wave.amp * (0.85 + rand() * 0.3), phase: wave.phase + (rand() - 0.5) * 0.2 },
         curl: o.curl,
         tint: hi ? 0 : o.accent && m === 1 ? 2 : 1,
@@ -168,17 +168,17 @@ export function hair3D(a: Appearance, sp: SculptParams, rand: () => number): Str
     }
   };
 
-  const perLock = Math.max(4, Math.round(4 + vol * 4));
+  const perLock = Math.max(5, Math.round(5 + vol * 5));
   const long = a.hair === "long" || a.hair === "flow";
   const bob = a.hair === "bob";
 
   if (long || bob) {
     const fall = bob ? 0.12 + len * 0.18 : 0.55 + len * 0.95;
     // roots spread over the whole scalp: rings from the crown down to the hairline, all the way round
-    const rings = Math.round(6 + vol * 3);
+    const rings = Math.round(8 + vol * 4);
     for (let ring = 0; ring < rings; ring++) {
       const u = (ring + 0.5) / rings; // 0 near the parting, 1 near the hairline
-      const around = Math.round(12 + vol * 10 + ring * 2.5);
+      const around = Math.round(16 + vol * 12 + ring * 3);
       for (let k = 0; k < around; k++) {
         const th0 = -180 + (360 * (k + rand() * 0.8)) / around;
         const side = th0 >= partTheta ? 1 : -1;
@@ -189,13 +189,13 @@ export function hair3D(a: Appearance, sp: SculptParams, rand: () => number): Str
         const thEnd = front ? side * lerp(64, 78, rand()) : th0 + side * (rand() * 10);
         const phEnd = front ? lerp(10, -8, rand()) : Math.min(hl - 4, -12 - rand() * 18);
         const vShape = 1 - 0.16 * Math.abs(Math.cos(thEnd * D2R)) * (bob ? 0 : 1);
-        lock({ th0, ph0, thEnd, phEnd, lift: 0.035 + u * 0.035 + vol * 0.05, fall: fall * vShape * (front ? 0.92 : 1), n: Math.max(3, Math.round(perLock * 0.8)), bright: 0.28 + (front ? 0.12 : 0), curl: bob ? 0.35 : undefined, accent: rand() < 0.45 });
+        lock({ th0, ph0, thEnd, phEnd, lift: 0.05 + u * 0.045 + vol * 0.085, fall: fall * vShape * (front ? 0.92 : 1), n: Math.max(3, Math.round(perLock * 0.8)), bright: 0.28 + (front ? 0.12 : 0), curl: bob ? 0.35 : undefined, accent: rand() < 0.45 });
       }
     }
     // face-framing locks: from the hairline, down past the cheeks, in front of the ears
     for (const side of [-1, 1]) {
-      for (let l = 0; l < Math.round(3 + vol * 3); l++) {
-        const t = l / Math.max(1, Math.round(3 + vol * 3) - 1);
+      for (let l = 0; l < Math.round(4 + vol * 4); l++) {
+        const t = l / Math.max(1, Math.round(4 + vol * 4) - 1);
         lock({ th0: side * lerp(8, 34, t), ph0: hairline(lerp(8, 34, t)) + 2, thEnd: side * lerp(50, 60, t), phEnd: -6 - t * 8, lift: 0.025, fall: fall * 0.86, n: perLock + 2, bright: 0.48, curl: bob ? 0.3 : undefined, accent: true });
       }
     }
@@ -207,21 +207,21 @@ export function hair3D(a: Appearance, sp: SculptParams, rand: () => number): Str
     const rings = 6;
     for (let ring = 0; ring < rings; ring++) {
       const u = (ring + 0.5) / rings;
-      const around = 16 + ring * 4;
+      const around = 20 + ring * 5;
       for (let k = 0; k < around; k++) {
         const th0 = -180 + (360 * (k + rand() * 0.8)) / around;
         const hl = hairline(th0);
         const ph0 = lerp(86, hl + 8, u);
         if (bun) {
           // everything sweeps up and back to the bun
-          lock({ th0, ph0: lerp(hl + 1, 70, 1 - u), thEnd: th0 > 0 ? 172 : -172, phEnd: 36, lift: 0.035 + (1 - u) * 0.02, fall: 0, n: 5, bright: 0.46, accent: rand() < 0.35 });
+          lock({ th0, ph0: lerp(hl + 1, 70, 1 - u), thEnd: th0 > 0 ? 172 : -172, phEnd: 36, lift: 0.065 + vol * 0.03 + (1 - u) * 0.03, fall: 0, n: 6, bright: 0.56, accent: rand() < 0.35 });
         } else {
           const side = th0 >= 0 ? 1 : -1;
           const front = Math.abs(th0) < 60;
           // short hair: forward over the crown to the hairline, down at the sides and back
           const thEnd = front ? th0 + side * 6 : th0;
           const phEnd = Math.max(hl + 1, ph0 - (18 + len * 40));
-          lock({ th0, ph0, thEnd, phEnd, lift: 0.05 + vol * 0.05 + (1 - u) * 0.03, fall: 0, n: 5, bright: 0.46, accent: rand() < 0.35 });
+          lock({ th0, ph0, thEnd, phEnd, lift: 0.07 + vol * 0.07 + (1 - u) * 0.04, fall: 0, n: 6, bright: 0.46, accent: rand() < 0.35 });
         }
       }
     }
@@ -229,7 +229,7 @@ export function hair3D(a: Appearance, sp: SculptParams, rand: () => number): Str
     for (const th of [-100, -90, -80, -15, 0, 15, 80, 90, 100]) {
       const sideArc = Math.abs(th) > 45;
       for (let m = 0; m < 3; m++) {
-        const lift = (bun ? 0.04 : 0.065 + vol * 0.05) + m * 0.012;
+        const lift = (bun ? 0.075 + vol * 0.03 : 0.09 + vol * 0.07) + m * 0.014;
         strand({ th0: th + (rand() - 0.5) * 4, ph0: hairline(th) + 2, thEnd: sideArc ? th * 0.2 : th, phEnd: sideArc ? 84 : 88, lift, fall: 0, spread: 0, wave: { amp: 0, phase: 0 }, tint: m === 0 ? 0 : 1, width: m === 0 ? 0.3 : 0.16, brightness: m === 0 ? 0.7 : 0.4 });
       }
     }
@@ -247,7 +247,7 @@ export function hair3D(a: Appearance, sp: SculptParams, rand: () => number): Str
     if (bun) {
       // the bun: a coil sitting high on the back of the head
       // a round knot: loops wound over a small sphere sitting out from the back of the head
-      const R = 0.06 + vol * 0.03;
+      const R = 0.07 + vol * 0.035;
       const base = onSkull(180, 34, 0);
       const out3 = norm([base[0] - sk.c[0], (base[1] - sk.c[1]) * 0.6, base[2] - sk.c[2]]);
       const c: V3 = add(base, scale(out3, R * 0.75));
@@ -269,7 +269,10 @@ export function hair3D(a: Appearance, sp: SculptParams, rand: () => number): Str
         out.push({ pts, head: headW, tint: j % 2 ? 2 : 0, width: j % 3 === 0 ? 0.3 : 0.18, brightness: 0.55 });
       }
       // a few loose tendrils by the ears
-      for (const side of [-1, 1]) lock({ th0: side * 62, ph0: hairline(62) + 1, thEnd: side * 66, phEnd: -14, lift: 0.02, fall: 0.18, n: 3, bright: 0.3, accent: true });
+      for (const side of [-1, 1]) {
+        lock({ th0: side * 62, ph0: hairline(62) + 1, thEnd: side * 66, phEnd: -14, lift: 0.02, fall: 0.22, n: 4, bright: 0.4, accent: true });
+        lock({ th0: side * 20, ph0: hairline(20) + 1, thEnd: side * 48, phEnd: 4, lift: 0.025, fall: 0.12, n: 3, bright: 0.42, accent: true });
+      }
     }
   }
   return out;

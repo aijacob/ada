@@ -2,6 +2,7 @@ import { app, renderScenes, switchScene, type Character } from "../main";
 import { api } from "./api";
 import { $, debounce, h, icon, store, toast } from "./dom";
 import { IN_WINDOW_MODELS } from "./webllm";
+import { KOKORO_VOICES, kokoro } from "./kokoro";
 
 /* ---------------- drawer shell ---------------- */
 
@@ -189,7 +190,7 @@ function studio(tab = "characters") {
         sec(
           "Voice",
           null,
-          h("div", { class: "two" }, field("Engine", select(c.voice.engine, [["browser", "Browser voice (free)"], ["openai", "OpenAI voice"], ["elevenlabs", "ElevenLabs"]], (v) => (c.voice.engine = v as any))), field("Voice", voiceInput(c))),
+          h("div", { class: "two" }, field("Engine", select(c.voice.engine, [["kokoro", "Natural voice (free, runs here)"], ["browser", "Browser voice (free)"], ["openai", "OpenAI voice"], ["elevenlabs", "ElevenLabs"]], (v) => ((c.voice.engine = v as any), v === "kokoro" && !/^[ab][fm]_/.test(c.voice.voice) && (c.voice.voice = "af_heart")))), field("Voice", voiceInput(c))),
           range("Rate", c.voice.rate, (v) => (c.voice.rate = v), 0.5, 2),
           range("Pitch", c.voice.pitch, (v) => (c.voice.pitch = v), 0, 2),
           h("button", { class: "b small", onclick: () => (app.speaker.unlock(), app.speaker.say(c.id, c.persona.greeting, c.voice)) }, icon("play"), " Test voice"),
@@ -257,7 +258,8 @@ function studio(tab = "characters") {
 
   function voiceInput(c: Character) {
     const id = `voices-${c.id}`;
-    const list = h("datalist", { id }, ("speechSynthesis" in window ? speechSynthesis.getVoices() : []).map((v) => h("option", { value: v.name })));
+    const natural = KOKORO_VOICES.map(([v, label]) => h("option", { value: v }, label));
+    const list = h("datalist", { id }, ...natural, ...("speechSynthesis" in window ? speechSynthesis.getVoices() : []).map((v) => h("option", { value: v.name })));
     const inp = text(c.voice.voice, (v) => (c.voice.voice = v), { placeholder: "name, or fragments like Aria|Samantha" });
     inp.setAttribute("list", id);
     return h("div", null, inp, list);
@@ -573,12 +575,15 @@ function voiceTab(body: HTMLElement) {
         `Right now: ${l.resolved(app.serverStt())}`,
       ),
       toggle("Start in hands-free mode", store.get("handsFree", false), (v) => store.set("handsFree", v)),
+      toggle("In hands-free, only answer when I say her name (“ADA, …”)", store.get("wakeWord", !!(window as any).adaDesktop), (v) => store.set("wakeWord", v)),
+      h("p", { class: "muted" }, "Dictation: say “start dictation” and everything you say is typed into the app in front, “new line” and “new paragraph” included. Say “stop dictation” to finish."),
       h("p", { class: "muted" }, "Shortcuts: ", h("span", { class: "kbd" }, "Space"), " talk · ", h("span", { class: "kbd" }, "Esc"), " stop · ", h("span", { class: "kbd" }, "Ctrl K"), " type · ", h("span", { class: "kbd" }, "Z"), " zen"),
     ),
     sec(
       "Speaking",
-      "Each character's voice is set in Studio. Premium voices need a key.",
+      "Each character's voice is set in Studio. The natural voice runs in this window for free (it downloads about 90 MB once); premium voices need a key.",
       toggle("Mute all voices (captions only)", app.speaker.muted, (v) => ((app.speaker.muted = v), store.set("muted", v))),
+      h("p", { class: "muted" }, `Natural voice: ${{ idle: "not loaded yet", loading: "loading…", ready: "ready", failed: `couldn't start here (${kokoro.error}); the browser voice is used instead` }[kokoro.state]}`),
       field("ElevenLabs key", h("input", { type: "password", value: el.apiKey, placeholder: "optional", oninput: (e: Event) => (el.apiKey = (e.target as HTMLInputElement).value) })),
       h("button", { class: "b primary", onclick: () => saveConfig({ elevenlabs: el }) }, "Save"),
     ),
@@ -637,8 +642,13 @@ function handsTab(body: HTMLElement) {
       toggle("reading my email", hands.ask.readMail, (v) => (hands.ask.readMail = v)),
     ),
     sec(
-      "Folders ADA can use",
-      "ADA can only search, read and open inside these. Secrets like .env files and keys are always off limits.",
+      "How far ADA can reach",
+      "Secrets (keys, passwords, wallets, .env files) are always off limits, system folders are read-only, and replacing or binning a file always asks.",
+      select(hands.access ?? "everything", [["everything", "The whole computer"], ["home", "My user folder"], ["folders", "Only the folders below"]], (v) => (hands.access = v)),
+    ),
+    sec(
+      "Folders ADA searches first",
+      "With “Only the folders below” these are the only places ADA can use.",
       folderList,
       h("form", { class: "rowx", style: { marginTop: "8px" }, onsubmit: (e: Event) => { e.preventDefault(); if (newFolder.value.trim()) { hands.folders.push(newFolder.value.trim()); newFolder.value = ""; renderFolders(); } } }, newFolder, h("button", { class: "b" }, "Add")),
     ),

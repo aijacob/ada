@@ -70,7 +70,12 @@ export interface AdaConfig {
   };
   hands: {
     enabled: boolean;
-    /** Folders ADA may search, read and open. Nothing outside them is reachable. */
+    /**
+     * How far ADA reaches: only the folders below, the whole home folder, or the whole computer.
+     * Secrets (keys, passwords, wallets) are off-limits at every level, and system folders are read-only.
+     */
+    access: "folders" | "home" | "everything";
+    /** Folders ADA searches first (and, with access "folders", the only ones it may use). */
     folders: string[];
     /** Apps ADA may launch, by spoken name. */
     apps: Record<string, string>;
@@ -157,6 +162,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
   memory: { enabled: true, embedder: "auto", workingTurns: 16, recallK: 6, reflectEvery: 12 },
   hands: {
     enabled: true,
+    access: "everything",
     folders: ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"].map((f) => join(home, f)),
     apps: defaultApps(),
     calendars: [],
@@ -362,6 +368,7 @@ export class ConfigStore {
     const [offline] = brains.splice(off, 1);
     brains.push({ ...offline, enabled: true });
     c.brains = brains;
+    if (!["folders", "home", "everything"].includes(c.hands.access as string)) c.hands.access = "everything";
     c.hands.folders = c.hands.folders.filter((f) => typeof f === "string" && f.length < 400).slice(0, 30);
     c.hands.calendars = (c.hands.calendars as any[])
       .filter((x) => x && typeof x.url === "string" && /^(https?|webcal):\/\//.test(x.url))

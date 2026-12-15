@@ -28,16 +28,17 @@
     "greeting": "Hello. I'm Sage. What shall we understand today?"
   },
   "voice": {
-    "engine": "browser",
-    "voice": "Moira|Libby|Google UK English Female|Female",
-    "rate": 0.92,
-    "pitch": 0.95
+    "engine": "kokoro",
+    "voice": "bf_emma",
+    "rate": 0.94,
+    "pitch": 0.95,
+    "fallback": "Moira|Libby|Google UK English Female|Female"
   },
   "appearance": {
     "build": "neutral",
     "hair": "flow",
     "hairLength": 0.6,
-    "hairVolume": 0.4,
+    "hairVolume": 0.65,
     "shoulderWidth": 0.6,
     "headSize": 0.48,
     "halo": true,
@@ -66,6 +67,10 @@
     "read_webpage",
     "read_file",
     "find_files",
-    "open_url"
+    "open_url",
+    "create_file",
+    "draft_email",
+    "take_screenshot",
+    "clipboard"
   ]
 }

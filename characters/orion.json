@@ -28,16 +28,17 @@
     "greeting": "Orion here. What are we solving?"
   },
   "voice": {
-    "engine": "browser",
-    "voice": "Daniel|Guy|Google UK English Male|Male",
-    "rate": 1.04,
-    "pitch": 0.9
+    "engine": "kokoro",
+    "voice": "bm_george",
+    "rate": 1.0,
+    "pitch": 0.9,
+    "fallback": "Daniel|Guy|Google UK English Male|Male"
   },
   "appearance": {
     "build": "masculine",
     "hair": "short",
     "hairLength": 0.25,
-    "hairVolume": 0.45,
+    "hairVolume": 0.6,
     "shoulderWidth": 0.78,
     "headSize": 0.5,
     "halo": false,
@@ -70,6 +71,10 @@
     "read_file",
     "find_files",
     "open_url",
-    "find_contact"
+    "find_contact",
+    "create_file",
+    "draft_email",
+    "take_screenshot",
+    "clipboard"
   ]
 }

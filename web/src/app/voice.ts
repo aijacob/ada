@@ -1,4 +1,5 @@
 import { store } from "./dom";
+import { kokoro } from "./kokoro";
 
 /**
  * Voice in and out.
@@ -11,8 +12,10 @@ import { store } from "./dom";
  */
 
 export interface VoiceSpec {
-  engine: "browser" | "openai" | "elevenlabs";
+  engine: "kokoro" | "browser" | "openai" | "elevenlabs";
   voice: string;
+  /** Browser voice used while the natural voice loads, or if it can't run here. */
+  fallback?: string;
   rate: number;
   pitch: number;
 }
@@ -58,7 +61,8 @@ export class Speaker {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean || /^[.…\s]+$/.test(clean)) return;
     const item: Item = { characterId, text: clean, spec };
-    if (spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
+    if (spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(clean, spec);
+    else if (spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
     this.q.push(item);
     if (!this.playing) void this.next();
   }
@@ -72,6 +76,16 @@ export class Speaker {
       /* already stopped */
     }
     if (this.playing) this.finish(this.playing);
+  }
+
+  /** The in-window natural voice. Until it has loaded, the browser voice speaks instead. */
+  private async naturalAudio(text: string, spec: VoiceSpec): Promise<AudioBuffer | null> {
+    const out = await kokoro.speak(text, spec.voice, spec.rate);
+    if (!out) return null;
+    this.ctx ??= new AudioContext();
+    const buf = this.ctx.createBuffer(1, out.pcm.length, out.rate);
+    buf.copyToChannel(out.pcm as Float32Array<ArrayBuffer>, 0);
+    return buf;
   }
 
   private async fetchAudio(characterId: string, text: string): Promise<AudioBuffer | null> {
@@ -135,7 +149,8 @@ export class Speaker {
 
   private pickVoice(spec: VoiceSpec): SpeechSynthesisVoice | undefined {
     const voices = speechSynthesis.getVoices();
-    const wants = spec.voice.split("|").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const names = spec.engine === "kokoro" ? spec.fallback || (/^.m_/.test(spec.voice) ? "Guy|Daniel|Male" : "Aria|Jenny|Samantha|Female") : spec.voice;
+    const wants = names.split("|").map((s) => s.trim().toLowerCase()).filter(Boolean);
     for (const w of wants) {
       const v = voices.find((v) => v.name.toLowerCase().includes(w) && v.lang.startsWith("en")) ?? voices.find((v) => v.name.toLowerCase().includes(w));
       if (v) return v;

@@ -68,7 +68,7 @@ async function doctor() {
   console.log(`${ok(!!c.elevenlabs.apiKey)} ElevenLabs voices ${c.elevenlabs.apiKey ? "available" : "not set (browser voices still work)"}`);
 }
 
-if (cmd === "version" || flag("version")) console.log("ada 1.1.0");
+if (cmd === "version" || flag("version")) console.log("ada 1.2.0");
 else if (cmd === "help" || flag("help")) help();
 else if (cmd === "doctor") await doctor();
 else if (cmd === "snapshot") {

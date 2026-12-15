@@ -61,3 +61,39 @@ export async function pressSendInWhatsApp(delayMs = 3500): Promise<void> {
   }
   throw new Error("automatic sending isn't supported on this system; press Enter in WhatsApp");
 }
+
+/** Look an installed app up by name when it isn't in the allowlist. Returns a launch command or null. */
+export async function findInstalledApp(name: string): Promise<{ label: string; command: string } | null> {
+  const want = name.toLowerCase().trim();
+  if (!want || UNSAFE.test(want)) return null;
+  const { execFile } = await import("node:child_process");
+  const out = (cmd: string, args: string[], env: Record<string, string> = {}) =>
+    new Promise<string>((ok) => execFile(cmd, args, { env: { ...process.env, ...env }, windowsHide: true, timeout: 15000 }, (_e, stdout) => ok(String(stdout ?? ""))));
+  if (process.platform === "win32") {
+    const lines = (await out("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-StartApps | ForEach-Object { \"$($_.Name)`t$($_.AppID)\" }"])).split(/\r?\n/).filter(Boolean);
+    const apps = lines.map((l) => l.split("\t")).filter((p) => p.length === 2);
+    const hit = apps.find(([n]) => n.toLowerCase() === want) ?? apps.find(([n]) => n.toLowerCase().startsWith(want)) ?? apps.find(([n]) => n.toLowerCase().includes(want));
+    return hit && !UNSAFE.test(hit[1]) ? { label: hit[0], command: `shell:AppsFolder\\${hit[1]}` } : null;
+  }
+  if (process.platform === "darwin") {
+    const found = (await out("mdfind", ["kMDItemContentType == 'com.apple.application-bundle'"])).split("\n").filter(Boolean);
+    const base = (p: string) => p.split("/").pop()!.replace(/\.app$/, "");
+    const hit = found.find((p) => base(p).toLowerCase() === want) ?? found.find((p) => base(p).toLowerCase().includes(want));
+    return hit && !UNSAFE.test(hit) ? { label: base(hit), command: base(hit) } : null;
+  }
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { homedir } = await import("node:os");
+  for (const dir of ["/usr/share/applications", `${homedir()}/.local/share/applications`, "/var/lib/flatpak/exports/share/applications"]) {
+    let files: string[] = [];
+    try {
+      files = readdirSync(dir).filter((f) => f.endsWith(".desktop"));
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      const label = /^Name=(.*)$/m.exec(readFileSync(`${dir}/${f}`, "utf8"))?.[1] ?? "";
+      if (label.toLowerCase().includes(want)) return { label, command: `gtk-launch ${f.replace(/\.desktop$/, "")}` };
+    }
+  }
+  return null;
+}

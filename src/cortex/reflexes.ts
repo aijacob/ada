@@ -29,6 +29,21 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
     return [{ name: "send_email", args: { to: em[1], subject, body: em[3] } }];
   }
 
+  // Screenshots, music and windows
+  if (/^(take|grab|capture|save)\s+(a\s+)?(screenshot|screen ?shot|screen grab|picture of (my|the) screen)\b|^screenshot( please)?$/.test(t)) return [{ name: "take_screenshot", args: {} }];
+  const mediaMap: [RegExp, string][] = [
+    [/^(pause|stop|resume|play)( the)?( music| song| track| spotify| playback)?$/, "play_pause"],
+    [/^(next|skip)( the)?( song| track)?$|^skip (this|it)$/, "next"],
+    [/^(previous|last|go back a)( song| track)$/, "previous"],
+    [/^(turn (it|the volume|the sound) up|volume up|louder)$/, "volume_up"],
+    [/^(turn (it|the volume|the sound) down|volume down|quieter|softer)$/, "volume_down"],
+    [/^(mute|unmute)( the)?( sound| volume| audio)?$/, "mute"],
+  ];
+  for (const [re, action] of mediaMap) if (re.test(t)) return [{ name: "media_control", args: { action } }];
+  if (/^(what('s| is| are)|which) (open|running)( on my (computer|pc|screen))?$|^(list|show)( me)? (my )?(open )?windows$/.test(t)) return [{ name: "list_windows", args: {} }];
+  const sw = t.match(/^(?:switch|go|change) (?:to|over to) (?:my |the )?(.{2,40}?)(?: window| app)?$/);
+  if (sw && (/\b(window|app)$/.test(t) || sw[1] in apps)) return [{ name: "switch_to_window", args: { title: sw[1] } }];
+
   // Calendar
   if (/\b(calendar|schedule|agenda|meetings?|appointments?|events?)\b|\bwhat do i have\b|\bam i free\b|\bwhat's on\b/.test(t) && !/\b(email|mail)\b/.test(t)) {
     const range = /\btomorrow\b/.test(t) ? "tomorrow" : /\b(this|the) week\b|\bweek\b/.test(t) ? "week" : /\bnext\b|\bupcoming\b/.test(t) ? "next" : "today";

@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { docx } from "./docx.js";
 
 /** Never read or open these, even inside an allowed folder. */
 const SECRET =
@@ -10,6 +11,9 @@ const SECRET =
 const TEXT_EXT = new Set(
   ".txt .md .markdown .csv .tsv .json .jsonl .yaml .yml .toml .ini .log .xml .html .htm .css .js .mjs .cjs .ts .tsx .jsx .py .rb .go .rs .java .kt .c .h .cpp .cs .php .sql .sh .ps1 .bat .srt .vtt .tex .rtf".split(" "),
 );
+
+/** Folders a search never walks into: app data, caches, build output. */
+const SKIP_DIRS = new Set(["node_modules", "$RECYCLE.BIN", "AppData", "Library", "Application Data", "Local Settings", "__pycache__", "venv", ".venv", "dist", "build", "target", "Windows", "Program Files", "Program Files (x86)", "ProgramData"]);
 
 export interface Found {
   path: string;
@@ -69,7 +73,7 @@ export function findFiles(query: string, roots: string[], opts: { limit?: number
     }
     for (const e of entries) {
       scanned++;
-      if (e.name.startsWith(".") || e.name === "node_modules" || e.name === "$RECYCLE.BIN") continue;
+      if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
       const full = join(dir, e.name);
       if (SECRET.test(full)) continue;
       const name = e.name.toLowerCase();
@@ -125,3 +129,126 @@ export const human = (f: Found) => {
   const size = f.folder ? "folder" : f.size > 1e6 ? `${(f.size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1e3))} KB`;
   return `${f.name} (${size}, ${when}) at ${f.path}`;
 };
+
+// ---------------------------------------------------------------- how far ADA may reach
+
+export type Access = "folders" | "home" | "everything";
+
+/** The roots ADA may use for a given access level. Secrets stay off-limits at every level. */
+export function accessRoots(access: Access, folders: string[]): string[] {
+  if (access === "folders") return folders;
+  if (access === "home") return [homedir(), ...folders];
+  if (process.platform === "win32") {
+    const drives = "CDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((d) => `${d}:\\`).filter((d) => existsSync(d));
+    return [...drives, ...folders];
+  }
+  return ["/", ...folders];
+}
+
+/** Where file searches start: the user's own folders first, never the whole disk. */
+export function searchRoots(access: Access, folders: string[]): string[] {
+  if (access === "folders") return folders;
+  const extra = ["OneDrive", "Dropbox", "iCloud Drive", "Google Drive"].map((f) => join(homedir(), f)).filter((f) => existsSync(f));
+  return [...new Set([...folders, ...extra, homedir()])];
+}
+
+/** System folders: ADA reads them when allowed, but never writes, moves or deletes there. */
+const SYSTEM =
+  process.platform === "win32"
+    ? /^[a-z]:\\(windows|program files( \(x86\))?|programdata|\$recycle\.bin|system volume information|recovery|boot)(\\|$)/i
+    : /^\/(system|library|usr|bin|sbin|etc|boot|proc|sys|dev|var|lib|lib64|opt|private|cores|snap|run)(\/|$)/;
+
+const KNOWN = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Movies", "OneDrive"];
+
+/** Turn "notes.txt", "Desktop/plan.md" or "~/Documents/x" into a full path (bare names land in Documents). */
+export function placePath(p: string): string {
+  const t = expand(String(p ?? ""));
+  if (!t.trim()) throw new Error("no file name given");
+  if (/^([a-z]:[\\/]|\/|\\\\)/i.test(t)) return resolve(t);
+  const first = t.split(/[\\/]/)[0];
+  const known = KNOWN.find((k) => k.toLowerCase() === first.toLowerCase());
+  if (known) return resolve(join(homedir(), known, t.slice(first.length + 1)));
+  const docs = join(homedir(), "Documents");
+  return resolve(join(existsSync(docs) ? docs : homedir(), t));
+}
+
+/** Check a path ADA is about to create or change: inside the roots, not a secret, not a system folder. */
+export function writable(p: string, roots: string[]): string {
+  const abs = placePath(p);
+  if (SECRET.test(abs)) throw new Error("that looks like a secrets file, so I won't touch it");
+  if (SYSTEM.test(abs)) throw new Error("that is a system folder, so I won't change anything there");
+  // the nearest folder that already exists must be one ADA may use
+  let probe = abs;
+  while (!existsSync(probe)) {
+    const up = dirname(probe);
+    if (up === probe) break;
+    probe = up;
+  }
+  allowed(probe, roots);
+  return abs;
+}
+
+const TEXT_WRITE = new Set([...TEXT_EXT, ""]);
+
+/** Create (or, when allowed, replace) a file. Text formats are written as-is; .docx becomes a Word document. */
+export function writeDocument(path: string, content: string, overwrite: boolean): { path: string; replaced: boolean } {
+  const ext = extname(path).toLowerCase();
+  const replaced = existsSync(path);
+  if (replaced && !overwrite) throw new Error(`${basename(path)} already exists`);
+  if (replaced && statSync(path).isDirectory()) throw new Error(`${basename(path)} is a folder`);
+  mkdirSync(dirname(path), { recursive: true });
+  if (ext === ".docx") writeFileSync(path, docx(content, basename(path, ext)));
+  else if (TEXT_WRITE.has(ext)) writeFileSync(path, content, "utf8");
+  else throw new Error(`I can write text files (.txt, .md, .csv, .json, .html...) and Word documents (.docx), not ${ext}`);
+  return { path, replaced };
+}
+
+export function makeFolder(path: string): string {
+  mkdirSync(path, { recursive: true });
+  return path;
+}
+
+export function moveItem(from: string, to: string, copy: boolean): string {
+  let dest = to;
+  if (existsSync(dest) && statSync(dest).isDirectory()) dest = join(dest, basename(from));
+  if (existsSync(dest)) throw new Error(`${dest} already exists`);
+  mkdirSync(dirname(dest), { recursive: true });
+  if (copy) cpSync(from, dest, { recursive: true, errorOnExist: true });
+  else {
+    try {
+      renameSync(from, dest);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+      cpSync(from, dest, { recursive: true, errorOnExist: true });
+      rmSync(from, { recursive: true });
+    }
+  }
+  return dest;
+}
+
+/** Move to the Recycle Bin / Trash. Never a permanent delete. */
+export async function trashItem(path: string): Promise<void> {
+  const { spawn } = await import("node:child_process");
+  const run = (cmd: string, args: string[], env: Record<string, string> = {}) =>
+    new Promise<void>((ok, fail) => {
+      const c = spawn(cmd, args, { env: { ...process.env, ...env }, windowsHide: true, shell: false });
+      let err = "";
+      c.stderr.on("data", (d) => (err += d));
+      c.once("error", fail);
+      c.once("close", (code) => (code === 0 ? ok() : fail(new Error(err.trim().slice(0, 200) || `couldn't move it to the bin`))));
+    });
+  const folder = statSync(path).isDirectory();
+  if (process.platform === "win32")
+    return run(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::${folder ? "DeleteDirectory" : "DeleteFile"}($env:ADA_PATH, 'OnlyErrorDialogs', 'SendToRecycleBin')`,
+      ],
+      { ADA_PATH: path },
+    );
+  if (process.platform === "darwin") return run("osascript", ["-e", "on run argv", "-e", 'tell application "Finder" to delete (POSIX file (item 1 of argv))', "-e", "end run", path]);
+  return run("gio", ["trash", path]);
+}

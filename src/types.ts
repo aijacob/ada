@@ -30,9 +30,11 @@ export interface Appearance {
 }
 
 export interface Voice {
-  engine: "browser" | "openai" | "elevenlabs";
-  /** Browser voice name fragment, OpenAI voice id, or ElevenLabs voice id. */
+  engine: "kokoro" | "browser" | "openai" | "elevenlabs";
+  /** Kokoro voice id (af_heart...), browser voice name fragment, OpenAI voice id, or ElevenLabs voice id. */
   voice: string;
+  /** Browser voice to use while the natural voice is still loading, or if it can't run. */
+  fallback?: string;
   rate: number;
   pitch: number;
 }
@@ -100,11 +102,11 @@ export type CortexEvent =
   | { type: "speaking"; turnId: string; characterId: string }
   | { type: "token"; turnId: string; characterId: string; text: string }
   | { type: "expression"; turnId: string; characterId: string; kind: string; value: string }
-  | { type: "tool"; turnId: string; characterId: string; name: string; args: unknown; result: string }
+  | { type: "tool"; turnId: string; characterId: string; name: string; args: unknown; result: string; images?: string[] }
   | { type: "reply"; turnId: string; characterId: string; text: string }
   | { type: "memory"; added: Pick<MemoryItem, "id" | "text" | "kind" | "scope" | "importance">[] }
   | { type: "brain"; turnId: string; characterId: string; label: string; fallbackFrom?: string; reason?: string }
-  | { type: "approval"; id: string; characterId: string; title: string; detail: string }
+  | { type: "approval"; id: string; characterId: string; title: string; detail: string; always?: boolean }
   | { type: "approval-closed"; id: string; ok: boolean }
   | { type: "done"; turnId: string }
   | { type: "error"; turnId?: string; message: string };

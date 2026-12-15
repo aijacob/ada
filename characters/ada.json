@@ -27,16 +27,17 @@
     "greeting": "Hello. I'm ADA. I'm here, and I'm listening."
   },
   "voice": {
-    "engine": "browser",
-    "voice": "Samantha|Aria|Google UK English Female|Female",
-    "rate": 0.98,
-    "pitch": 1.05
+    "engine": "kokoro",
+    "voice": "af_heart",
+    "rate": 1.0,
+    "pitch": 1.05,
+    "fallback": "Samantha|Aria|Google UK English Female|Female"
   },
   "appearance": {
     "build": "feminine",
     "hair": "long",
     "hairLength": 0.85,
-    "hairVolume": 0.55,
+    "hairVolume": 0.75,
     "shoulderWidth": 0.55,
     "headSize": 0.5,
     "halo": false,
@@ -75,6 +76,23 @@
     "send_email",
     "system_info",
     "send_whatsapp",
-    "find_contact"
+    "find_contact",
+    "create_file",
+    "create_folder",
+    "move_file",
+    "delete_file",
+    "take_screenshot",
+    "look_at_screen",
+    "click",
+    "click_on",
+    "type_text",
+    "press_keys",
+    "scroll",
+    "list_windows",
+    "switch_to_window",
+    "clipboard",
+    "media_control",
+    "draft_email",
+    "transcribe_audio"
   ]
 }

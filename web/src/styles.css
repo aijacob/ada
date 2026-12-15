@@ -208,3 +208,23 @@ button { cursor: pointer; }
 .term .no { color: #ff8a8a; }
 .tabs { mask-image: linear-gradient(90deg, #000 88%, transparent); }
 .tabs .tab { flex: 0 0 auto; }
+
+/* what ADA saw or captured */
+.shot { position: fixed; right: 18px; top: 70px; width: min(320px, 42vw); margin: 0; padding: 8px; border-radius: 14px; background: var(--glass-strong); border: 1px solid var(--line); z-index: 30; opacity: 0; transform: translateY(-8px); transition: opacity 0.3s, transform 0.3s; pointer-events: none; }
+.shot.show { opacity: 1; transform: none; }
+.shot img { display: block; width: 100%; border-radius: 8px; }
+.shot figcaption { font-size: 12px; color: var(--muted); padding: 6px 2px 0; }
+
+/* dictation: a quiet badge so you know your words are being typed */
+body.dictating::after { content: "⌨  Dictating · say “stop dictation”"; position: fixed; left: 50%; top: 16px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; font-size: 12px; background: var(--glass-strong); border: 1px solid color-mix(in srgb, var(--accent-2) 60%, transparent); z-index: 45; }
+
+/* compact: ADA in a small window in the corner while she works in other apps */
+body.compact .top,
+body.compact .dock,
+body.compact .cortex,
+body.compact .shot,
+body.compact .toast,
+body.compact .intro { display: none !important; }
+body.compact .captions { bottom: 8px; left: 8px; right: 8px; width: auto; transform: none; font-size: 12px; }
+body.compact .approvals { bottom: 8px; width: calc(100vw - 16px); }
+body.compact.dictating::after { top: 6px; font-size: 10px; }

@@ -1,5 +1,5 @@
 import { sseData } from "../util/misc.js";
-import type { ChatMessage, GenOptions, GenResult, Provider, ToolCall } from "./types.js";
+import { seesImages, type ChatMessage, type GenOptions, type GenResult, type Provider, type ToolCall } from "./types.js";
 
 export interface OpenAIOptions {
   baseUrl: string;
@@ -8,11 +8,23 @@ export interface OpenAIOptions {
   embeddingModel?: string;
 }
 
-function toWire(messages: ChatMessage[]) {
-  return messages.map((m) => {
-    if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
-    if (m.role === "assistant" && m.toolCalls?.length)
-      return {
+function toWire(messages: ChatMessage[], vision: boolean) {
+  const out: any[] = [];
+  // pictures can't ride on tool messages, so they follow as one user message after the tool results
+  let pending: { mime: string; data: string }[] = [];
+  const flush = () => {
+    if (!pending.length) return;
+    out.push({ role: "user", content: [{ type: "text", text: "(The screen, as captured by the tool above.)" }, ...pending.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))] });
+    pending = [];
+  };
+  for (const m of messages) {
+    if (m.role !== "tool") flush();
+    if (m.role === "tool") {
+      const blind = m.images?.length && !vision ? "\n(A picture was taken, but this brain can't see images: rely on the list of items and labels instead.)" : "";
+      out.push({ role: "tool", tool_call_id: m.toolCallId, content: m.content + blind });
+      if (vision && m.images?.length) pending.push(...m.images);
+    } else if (m.role === "assistant" && m.toolCalls?.length)
+      out.push({
         role: "assistant",
         content: m.content || null,
         tool_calls: m.toolCalls.map((c) => ({
@@ -20,9 +32,11 @@ function toWire(messages: ChatMessage[]) {
           type: "function",
           function: { name: c.name, arguments: JSON.stringify(c.args) },
         })),
-      };
-    return { role: m.role, content: m.content };
-  });
+      });
+    else out.push({ role: m.role, content: m.content });
+  }
+  flush();
+  return out;
 }
 
 /** Works with OpenAI and every OpenAI-compatible server: Ollama, LM Studio, vLLM, OpenRouter, Groq, Together. */
@@ -54,7 +68,7 @@ export class OpenAIProvider implements Provider {
   async stream(messages: ChatMessage[], opts: GenOptions, onText: (d: string) => void): Promise<GenResult> {
     const body: Record<string, unknown> = {
       model: opts.model || this.o.model,
-      messages: toWire(messages),
+      messages: toWire(messages, seesImages(opts.model || this.o.model)),
       temperature: opts.temperature ?? 0.8,
       stream: true,
       stream_options: { include_usage: true },
@@ -120,7 +134,7 @@ export class OpenAIProvider implements Provider {
       headers: this.headers(),
       body: JSON.stringify({
         model: opts.model || this.o.model,
-        messages: toWire(messages),
+        messages: toWire(messages, seesImages(opts.model || this.o.model)),
         temperature: opts.temperature ?? 0.3,
         max_tokens: opts.maxTokens ?? 600,
       }),

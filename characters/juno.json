@@ -28,10 +28,11 @@
     "greeting": "Hi! I'm Juno. Got an idea that needs a little chaos?"
   },
   "voice": {
-    "engine": "browser",
-    "voice": "Karen|Jenny|Google US English|Female",
-    "rate": 1.08,
-    "pitch": 1.2
+    "engine": "kokoro",
+    "voice": "af_bella",
+    "rate": 1.06,
+    "pitch": 1.2,
+    "fallback": "Karen|Jenny|Google US English|Female"
   },
   "appearance": {
     "build": "feminine",
@@ -67,6 +68,10 @@
     "open_url",
     "find_files",
     "open_file",
-    "open_app"
+    "open_app",
+    "create_file",
+    "draft_email",
+    "take_screenshot",
+    "clipboard"
   ]
 }

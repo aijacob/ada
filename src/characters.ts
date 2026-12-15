@@ -50,8 +50,9 @@ export function normalizeCharacter(raw: any, fallbackId?: string): Character {
       greeting: str(raw?.persona?.greeting, "Hello. I'm here.", 400),
     },
     voice: {
-      engine: oneOf(raw?.voice?.engine, ["browser", "openai", "elevenlabs"] as const, "browser"),
+      engine: oneOf(raw?.voice?.engine, ["kokoro", "browser", "openai", "elevenlabs"] as const, "browser"),
       voice: str(raw?.voice?.voice, "", 80),
+      fallback: str(raw?.voice?.fallback, "", 120),
       rate: num(raw?.voice?.rate, 1, 0.5, 2),
       pitch: num(raw?.voice?.pitch, 1, 0, 2),
     },
@@ -85,7 +86,7 @@ export function normalizeCharacter(raw: any, fallbackId?: string): Character {
         : undefined,
     },
     memory: { enabled: bool(raw?.memory?.enabled, true), shareWithScene: bool(raw?.memory?.shareWithScene, true) },
-    tools: strs(raw?.tools, TOOLS).filter((t) => TOOLS.includes(t)),
+    tools: strs(raw?.tools, TOOLS, 80).filter((t) => TOOLS.includes(t)),
   };
 }
 

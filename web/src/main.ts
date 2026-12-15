@@ -4,6 +4,7 @@ import { $, h, icon, store, toast } from "./app/dom";
 import { openPanel, closePanel, panelOpen } from "./app/panels";
 import { Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
 import { InWindowModel } from "./app/webllm";
+import { kokoro } from "./app/kokoro";
 import { Stage } from "./figure/stage";
 
 export interface Character {
@@ -292,7 +293,23 @@ app.link.on("expression", (e) => {
   else if (e.kind === "gesture") f.doGesture(e.value);
 });
 app.link.on("trace", (e) => trace(e.stage, e.detail, e.stage === "fallback" ? "err" : ""));
-app.link.on("tool", (e) => trace(e.name, e.result.split("\n")[0], "tool"));
+app.link.on("tool", (e) => {
+  trace(e.name, e.result.split("\n")[0], "tool");
+  // anything ADA looked at or captured is shown, so you always know when she sees your screen
+  const img = (e as any).images?.[0];
+  if (img) showShot(img, e.name === "take_screenshot" ? "Screenshot saved to Pictures › ADA Screenshots" : "ADA looked at your screen", e.name === "take_screenshot" ? 7000 : 3200);
+});
+
+function showShot(src: string, label: string, ms: number) {
+  $(".shot")?.remove();
+  const card = h("figure", { class: "shot" }, h("img", { src, alt: label }), h("figcaption", null, label));
+  document.body.append(card);
+  requestAnimationFrame(() => card.classList.add("show"));
+  setTimeout(() => {
+    card.classList.remove("show");
+    setTimeout(() => card.remove(), 400);
+  }, ms);
+}
 app.link.on("brain", (e) => setBrain(e.label, !/offline/i.test(e.label)));
 app.link.on("memory", (e) => {
   for (const m of e.added) trace("memory", m.text, "tool");
@@ -328,8 +345,9 @@ app.link.on("approval", (e) => {
       "div",
       { class: "row" },
       h("button", { class: "b primary", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true }) }, "Yes, go ahead"),
+      (e as any).always ? h("button", { class: "b", title: "Don't ask again for this (change it in Settings › Platform)", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true, always: true }) }, "Always allow") : null,
       h("button", { class: "b", onclick: () => app.link.send({ type: "approve", id: e.id, ok: false }) }, "No"),
-      h("small", null, "or say “yes” / “no”"),
+      h("small", null, (e as any).always ? "or say “yes”, “always” or “no”" : "or say “yes” / “no”"),
     ),
   );
   approvals.append(card);
@@ -349,6 +367,7 @@ app.speaker.onStart = (id) => {
 app.speaker.onLevel = (id, level) => app.stage.get(id)?.setTalk(level);
 app.speaker.onEnd = (id) => app.stage.get(id)?.setState("idle");
 app.speaker.onIdle = () => {
+  wake.lastTalk = Date.now();
   settle();
   setTimeout(() => app.listener?.setPaused(false), 350);
 };
@@ -368,8 +387,12 @@ app.listener = new Listener({
   },
   onFinal: (t) => {
     if (!t) return;
+    if (dictation.on) return dictation.hear(t);
     if (!app.listener.handsFree) app.listener.stop();
-    say(t);
+    const heard = wake.filter(t);
+    if (heard === null) return;
+    if (dictation.start(heard)) return;
+    say(heard);
   },
   onSpeechStart: () => {
     // barge-in: you start talking, ADA stops
@@ -389,6 +412,82 @@ app.listener = new Listener({
     trace("voice", m, "err");
   },
 });
+
+/**
+ * Wake word: with hands-free on and "Only when I say her name" set, ADA ignores speech
+ * that doesn't start with her name, except right after she has spoken (a follow-up).
+ */
+const wake = {
+  get on() {
+    return store.get("wakeWord", !!(window as any).adaDesktop);
+  },
+  lastTalk: 0,
+  names(): string[] {
+    const names = app.cast().map((c) => c.name.toLowerCase());
+    return [...new Set([...names, "ada", "aida", "ayda", "ader", "ada's"])];
+  },
+  /** The request without the name, or null when it wasn't meant for ADA. */
+  filter(t: string): string | null {
+    if (!this.on || !app.listener.handsFree) return t;
+    const followUp = Date.now() - this.lastTalk < 9000 || app.speaker.busy || !!document.querySelector(".approval");
+    const re = new RegExp(`^\\s*(?:(?:hey|hi|ok|okay|hello|yo)[,\\s]+)?(${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[\\s,.!?:]*`, "i");
+    const m = re.exec(t);
+    if (m) {
+      const rest = t.slice(m[0].length).trim();
+      if (!rest) {
+        // just her name: wake up and wait for the request
+        this.lastTalk = Date.now();
+        (window as any).adaDesktop?.wake?.();
+        const c = app.cast()[0];
+        if (c) app.speaker.say(c.id, "Yes?", c.voice);
+        return null;
+      }
+      (window as any).adaDesktop?.wake?.();
+      return rest;
+    }
+    return followUp ? t : null;
+  },
+};
+
+/** Dictation: "start dictation", then everything you say is typed into the app in front. */
+const dictation = {
+  on: false,
+  start(t: string): boolean {
+    if (!/^(start|begin|take)\s+(dictation|dictating|typing what i say)\b|^dictate( for me)?$|^type what i say$/i.test(t.trim())) return false;
+    this.on = true;
+    document.body.classList.add("dictating");
+    const c = app.cast()[0];
+    if (c) app.speaker.say(c.id, "Dictating. Click where the text should go. Say stop dictation when you're done.", c.voice);
+    toast("Dictation on: what you say is typed into the app in front. Say “stop dictation” to finish.", "mem");
+    if (!app.listener.handsFree) hfBtn.click();
+    (window as any).adaDesktop?.stepAside?.();
+    return true;
+  },
+  hear(t: string) {
+    const text = t.trim();
+    if (/^(stop|end|finish|cancel)\s+(dictation|dictating|typing)\b/i.test(text) || /^stop dictation$/i.test(text)) {
+      this.on = false;
+      document.body.classList.remove("dictating");
+      toast("Dictation off.");
+      const c = app.cast()[0];
+      if (c) app.speaker.say(c.id, "Done.", c.voice);
+      return;
+    }
+    let out = text
+      .replace(/\s*\bnew paragraph\b[.,]?\s*/gi, "\n\n")
+      .replace(/\s*\bnew line\b[.,]?\s*/gi, "\n")
+      .replace(/\s*\b(comma)\b/gi, ",")
+      .replace(/\s*\b(full stop|period)\b/gi, ".")
+      .replace(/\s*\bquestion mark\b/gi, "?")
+      .replace(/\s*\bexclamation (mark|point)\b/gi, "!");
+    if (!/\n$/.test(out)) out += " ";
+    capYou.textContent = `⌨ ${text}`;
+    captions.classList.remove("fade");
+    void fetch("/api/dictate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: out }) })
+      .then(async (r) => (r.ok ? null : toast(`Couldn't type that: ${(await r.json().catch(() => ({}))).error ?? r.status}`)))
+      .catch(() => toast("Couldn't reach ADA to type that."));
+  },
+};
 
 function toggleMic() {
   if (!app.entered) enter();
@@ -438,6 +537,8 @@ function enter() {
   app.entered = true;
   intro.classList.add("gone");
   app.speaker.unlock();
+  // start loading the natural voice now; the browser voice covers the first lines if it isn't ready yet
+  if (app.characters.some((c) => c.voice.engine === "kokoro")) kokoro.load();
   app.stage.summonAll(false);
   // greet once the figures have finished weaving
   setTimeout(greetAll, 3600);
@@ -466,6 +567,15 @@ async function boot() {
   (window as any).adaDesktop?.onSummon?.(() => {
     if (!app.entered) enter();
     if (!app.listener.isLive) toggleMic();
+  });
+  // compact: a small ADA in the corner of the screen while she works in other apps
+  (window as any).adaDesktop?.onCompact?.((on: boolean) => {
+    document.body.classList.toggle("compact", on);
+    app.stage.resize();
+  });
+  // clicking the small corner ADA brings her back full size
+  document.addEventListener("click", (e) => {
+    if (document.body.classList.contains("compact") && !(e.target as HTMLElement).closest(".approval")) (window as any).adaDesktop?.compact?.(false);
   });
   // the desktop app (and a ?go link) skips the Enter click
   if ((window as any).adaDesktop || new URLSearchParams(location.search).has("go")) setTimeout(enter, 400);

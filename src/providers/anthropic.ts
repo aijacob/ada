@@ -11,7 +11,9 @@ function toWire(messages: ChatMessage[]) {
   const out: any[] = [];
   for (const m of mergeRuns(messages.filter((m) => m.role !== "system"))) {
     if (m.role === "tool") {
-      const block = { type: "tool_result", tool_use_id: m.toolCallId, content: m.content };
+      const block = m.images?.length
+        ? { type: "tool_result", tool_use_id: m.toolCallId, content: [{ type: "text", text: m.content || "(done)" }, ...m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } }))] }
+        : { type: "tool_result", tool_use_id: m.toolCallId, content: m.content };
       const prev = out[out.length - 1];
       if (prev?.role === "user" && Array.isArray(prev.content) && prev.content[0]?.type === "tool_result")
         prev.content.push(block);

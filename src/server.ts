@@ -26,8 +26,9 @@ import { McpHub } from "./platform/mcp.js";
 import { runShell, screenCommand } from "./platform/screen.js";
 import { loadSkills, type Skill } from "./platform/skills.js";
 import { readText } from "./hands/files.js";
+import { configureDesktop, shotDir, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -44,6 +45,8 @@ export interface ServerOptions {
   dataDir: string;
   rootDir: string; // package root (characters/, scenes/, dist/web)
   token?: string;
+  /** The desktop app hands these over: capture the screen, step out of the way before clicking. */
+  desktop?: DesktopHooks;
 }
 
 const MIME: Record<string, string> = {
@@ -82,6 +85,7 @@ export function startServer(o: ServerOptions) {
     log.warn("Listening beyond this machine, so an access token was generated. Open the printed link to sign in.");
   }
   const config = new ConfigStore(o.dataDir);
+  configureDesktop({ shotDir: join(o.dataDir, "shots"), hooks: o.desktop ?? {} });
   const characters = new CharacterStore(join(o.rootDir, "characters"), o.dataDir, join(o.rootDir, "scenes"));
   const memory = new MemoryStore(o.dataDir);
   const bridge = new BrowserBridge();
@@ -200,6 +204,29 @@ export function startServer(o: ServerOptions) {
     const [area, id] = parts;
 
     if (area === "health") return send(res, 200, { ok: true, version: VERSION });
+
+    // screenshots ADA took, shown in the window
+    if (area === "shot" && method === "GET") {
+      if (!id || !/^shot-[\w]+\.(jpg|png)$/.test(id)) return send(res, 404, { error: "not found" });
+      const file = join(shotDir(), id);
+      if (!existsSync(file)) return send(res, 404, { error: "not found" });
+      res.writeHead(200, { "content-type": id.endsWith(".png") ? "image/png" : "image/jpeg", "cache-control": "private, max-age=3600" });
+      return res.end(readFileSync(file));
+    }
+
+    // dictation: what the user says is typed into the app in front
+    if (area === "dictate" && method === "POST") {
+      const body = await json(req);
+      const text = String(body.text ?? "").slice(0, 4000);
+      if (!config.get().hands.enabled) return send(res, 403, { error: "access to the computer is switched off" });
+      if (!text.trim() && !body.enter) return send(res, 400, { error: "nothing to type" });
+      try {
+        await typeText(text, body.enter === true);
+        return send(res, 200, { ok: true });
+      } catch (e) {
+        return send(res, 500, { error: (e as Error).message });
+      }
+    }
 
     /* ---- console: one view of everything that is running ---- */
     if (area === "console" && method === "GET") {
@@ -611,7 +638,7 @@ export function startServer(o: ServerOptions) {
           cortex.interrupt(meta.sceneId);
           break;
         case "approve":
-          if (typeof m.id === "string") cortex.resolveApproval(m.id, m.ok === true);
+          if (typeof m.id === "string") cortex.resolveApproval(m.id, m.ok === true, m.always === true);
           break;
         case "webllm":
           bridge.register(ws, typeof m.model === "string" ? m.model.slice(0, 120) : null);

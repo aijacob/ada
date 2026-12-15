@@ -1,0 +1,19 @@
+// The only bridge between ADA's page and the desktop: full screen, hide, compact, and the summon shortcut.
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("adaDesktop", {
+  platform: process.platform,
+  toggleFullscreen: () => ipcRenderer.invoke("fullscreen"),
+  hide: () => ipcRenderer.invoke("hide"),
+  compact: (on) => ipcRenderer.invoke("compact", !!on),
+  stepAside: () => ipcRenderer.invoke("step-aside"),
+  wake: () => ipcRenderer.invoke("wake"),
+  onCompact: (fn) => {
+    ipcRenderer.removeAllListeners("compact");
+    ipcRenderer.on("compact", (_e, on) => fn(!!on));
+  },
+  onSummon: (fn) => {
+    ipcRenderer.removeAllListeners("summon");
+    ipcRenderer.on("summon", () => fn());
+  },
+});

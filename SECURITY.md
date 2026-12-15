@@ -1,0 +1,25 @@
+# Security
+
+ADA can read files, open apps and send messages on your behalf, so security reports get priority.
+
+## Reporting
+
+Email **aijacob@oldport.ae** with the subject "ADA security". Please include what you found, how to reproduce it and the version (`npx ada --version` or the `version` in package.json). Do not open a public issue for a vulnerability. You'll get a reply within three working days.
+
+## What ADA guarantees
+
+- Sending email or WhatsApp messages always needs your explicit approval, whatever the settings say.
+- File access is limited to the folders you allow, after resolving symlinks; secrets files (`.env`, SSH and cloud keys, key stores, wallets, files named like passwords or tokens) are always refused.
+- Apps launch only from your allowlist or your computer's installed-app list, without a shell. Commands containing shell metacharacters are rejected.
+- The server binds to `127.0.0.1` by default. Binding anywhere else requires an access token.
+- State-changing API calls require JSON and a same-origin `Origin`; WebSocket upgrades are origin-checked.
+- API keys and passwords never leave the server; the page only sees masked values.
+- No telemetry.
+
+## In scope
+
+The server (`src/`), the web app (`web/`), the desktop app (`desktop/`) and the bundled presets.
+
+## Out of scope
+
+Behaviour of third-party models and services you connect (their outputs are treated as untrusted and every action still passes the checks above), and anything that requires an attacker to already control your user account.

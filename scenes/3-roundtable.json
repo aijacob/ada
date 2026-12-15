@@ -1,0 +1,1 @@
+{ "id": "roundtable", "name": "Roundtable", "characters": ["juno", "ada", "sage", "orion"], "mode": "roundtable", "maxSpeakers": 3 }

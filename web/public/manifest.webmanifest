@@ -1,0 +1,9 @@
+{
+  "name": "ADA · Adaptive Digital Ally",
+  "short_name": "ADA",
+  "start_url": "/",
+  "display": "fullscreen",
+  "background_color": "#07030d",
+  "theme_color": "#07030d",
+  "icons": [{ "src": "/brand/ada-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

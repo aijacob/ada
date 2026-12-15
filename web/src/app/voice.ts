@@ -1,0 +1,433 @@
+import { store } from "./dom";
+import { kokoro } from "./kokoro";
+
+/**
+ * Voice in and out.
+ * Speaking: sentences stream in and are spoken one by one with the character's
+ * voice (browser, or OpenAI / ElevenLabs through the server). The loudness of
+ * the voice drives the figure's glow and lips.
+ * Listening: the browser's speech recognition, Whisper on a server (Groq or
+ * OpenAI), or Whisper running in this window. With hands-free on, ADA listens
+ * continuously and stops talking when you start.
+ */
+
+export interface VoiceSpec {
+  engine: "kokoro" | "browser" | "openai" | "elevenlabs";
+  voice: string;
+  /** Browser voice used while the natural voice loads, or if it can't run here. */
+  fallback?: string;
+  rate: number;
+  pitch: number;
+}
+
+type Level = (characterId: string, level: number) => void;
+
+interface Item {
+  characterId: string;
+  text: string;
+  spec: VoiceSpec;
+  audio?: Promise<AudioBuffer | null>;
+}
+
+export class Speaker {
+  private q: Item[] = [];
+  private playing: Item | null = null;
+  private ctx?: AudioContext;
+  private source?: AudioBufferSourceNode;
+  private analyser?: AnalyserNode;
+  private raf = 0;
+  private boundaryAt = 0;
+  muted = store.get("muted", false);
+  onLevel: Level = () => {};
+  onStart: (id: string) => void = () => {};
+  onEnd: (id: string) => void = () => {};
+  onIdle: () => void = () => {};
+
+  unlock() {
+    this.ctx ??= new AudioContext();
+    void this.ctx.resume();
+    if ("speechSynthesis" in window) {
+      const u = new SpeechSynthesisUtterance(" ");
+      u.volume = 0;
+      speechSynthesis.speak(u);
+    }
+  }
+
+  get busy() {
+    return !!this.playing || this.q.length > 0;
+  }
+
+  say(characterId: string, text: string, spec: VoiceSpec) {
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (!clean || /^[.…\s]+$/.test(clean)) return;
+    const item: Item = { characterId, text: clean, spec };
+    if (spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(clean, spec);
+    else if (spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
+    this.q.push(item);
+    if (!this.playing) void this.next();
+  }
+
+  stop() {
+    this.q = [];
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    try {
+      this.source?.stop();
+    } catch {
+      /* already stopped */
+    }
+    if (this.playing) this.finish(this.playing);
+  }
+
+  /** The in-window natural voice. Until it has loaded, the browser voice speaks instead. */
+  private async naturalAudio(text: string, spec: VoiceSpec): Promise<AudioBuffer | null> {
+    const out = await kokoro.speak(text, spec.voice, spec.rate);
+    if (!out) return null;
+    this.ctx ??= new AudioContext();
+    const buf = this.ctx.createBuffer(1, out.pcm.length, out.rate);
+    buf.copyToChannel(out.pcm as Float32Array<ArrayBuffer>, 0);
+    return buf;
+  }
+
+  private async fetchAudio(characterId: string, text: string): Promise<AudioBuffer | null> {
+    try {
+      const res = await fetch("/api/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ characterId, text }) });
+      if (!res.ok) return null;
+      this.ctx ??= new AudioContext();
+      return await this.ctx.decodeAudioData(await res.arrayBuffer());
+    } catch {
+      return null;
+    }
+  }
+
+  private finish(item: Item) {
+    if (this.playing !== item) return;
+    cancelAnimationFrame(this.raf);
+    this.onLevel(item.characterId, 0);
+    this.playing = null;
+    this.onEnd(item.characterId);
+    if (this.q.length) void this.next();
+    else this.onIdle();
+  }
+
+  private async next() {
+    const item = this.q.shift();
+    if (!item) return;
+    this.playing = item;
+    this.onStart(item.characterId);
+    if (this.muted) {
+      // still animate the lips so a muted ADA reads naturally
+      this.simulate(item, item.text.length * 55);
+      return;
+    }
+    const buf = item.audio ? await item.audio : null;
+    if (this.playing !== item) return;
+    if (buf && this.ctx) return this.playBuffer(item, buf);
+    this.speakBrowser(item);
+  }
+
+  private playBuffer(item: Item, buf: AudioBuffer) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const an = ctx.createAnalyser();
+    an.fftSize = 512;
+    src.connect(an).connect(ctx.destination);
+    this.source = src;
+    this.analyser = an;
+    const data = new Uint8Array(an.fftSize);
+    const tick = () => {
+      an.getByteTimeDomainData(data);
+      let sum = 0;
+      for (const v of data) sum += ((v - 128) / 128) ** 2;
+      this.onLevel(item.characterId, Math.min(1, Math.sqrt(sum / data.length) * 5));
+      this.raf = requestAnimationFrame(tick);
+    };
+    tick();
+    src.onended = () => this.finish(item);
+    src.start();
+  }
+
+  private pickVoice(spec: VoiceSpec): SpeechSynthesisVoice | undefined {
+    const voices = speechSynthesis.getVoices();
+    const names = spec.engine === "kokoro" ? spec.fallback || (/^.m_/.test(spec.voice) ? "Guy|Daniel|Male" : "Aria|Jenny|Samantha|Female") : spec.voice;
+    const wants = names.split("|").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    for (const w of wants) {
+      const v = voices.find((v) => v.name.toLowerCase().includes(w) && v.lang.startsWith("en")) ?? voices.find((v) => v.name.toLowerCase().includes(w));
+      if (v) return v;
+    }
+    return voices.find((v) => v.lang.startsWith("en") && v.default) ?? voices.find((v) => v.lang.startsWith("en"));
+  }
+
+  private speakBrowser(item: Item) {
+    if (!("speechSynthesis" in window)) return this.simulate(item, item.text.length * 60);
+    const u = new SpeechSynthesisUtterance(item.text);
+    const v = this.pickVoice(item.spec);
+    if (v) u.voice = v;
+    u.rate = item.spec.rate;
+    u.pitch = item.spec.pitch;
+    u.onboundary = () => (this.boundaryAt = performance.now());
+    u.onend = () => this.finish(item);
+    u.onerror = () => this.finish(item);
+    const start = performance.now();
+    const tick = () => {
+      const t = (performance.now() - start) / 1000;
+      const sinceWord = (performance.now() - this.boundaryAt) / 1000;
+      const syl = 0.5 + 0.5 * Math.abs(Math.sin(t * 15.5)) * (0.6 + 0.4 * Math.sin(t * 3.1));
+      this.onLevel(item.characterId, Math.min(1, 0.25 + syl * 0.55 + Math.max(0, 0.35 - sinceWord) * 0.8));
+      this.raf = requestAnimationFrame(tick);
+    };
+    tick();
+    speechSynthesis.speak(u);
+    // Chrome sometimes drops onend for long utterances; guard with a timeout.
+    setTimeout(() => this.finish(item), Math.max(4000, (item.text.length * 90) / item.spec.rate));
+  }
+
+  private simulate(item: Item, ms: number) {
+    const start = performance.now();
+    const tick = () => {
+      const t = (performance.now() - start) / 1000;
+      this.onLevel(item.characterId, 0.3 + 0.5 * Math.abs(Math.sin(t * 15)));
+      if (performance.now() - start < ms) this.raf = requestAnimationFrame(tick);
+      else this.finish(item);
+    };
+    tick();
+  }
+}
+
+/** Splits a token stream into speakable sentences. */
+export class SentenceBuffer {
+  private buf = "";
+  constructor(private out: (sentence: string) => void) {}
+  push(t: string) {
+    this.buf += t;
+    for (;;) {
+      const m = this.buf.match(/^([\s\S]*?[.!?…](?:["')\]]*)\s+|[\s\S]*?\n+|[\s\S]{140,}?[,;:]\s+)/);
+      if (!m) break;
+      this.out(m[1].trim());
+      this.buf = this.buf.slice(m[0].length);
+    }
+  }
+  flush() {
+    if (this.buf.trim()) this.out(this.buf.trim());
+    this.buf = "";
+  }
+}
+
+/* ---------------- listening ---------------- */
+
+export type SttEngine = "auto" | "browser" | "server" | "local";
+
+export interface ListenerEvents {
+  onInterim: (text: string) => void;
+  onFinal: (text: string) => void;
+  onSpeechStart: () => void;
+  onState: (live: boolean, busy?: boolean) => void;
+  onError: (msg: string) => void;
+}
+
+const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+const inElectron = /Electron\//.test(navigator.userAgent);
+
+export class Listener {
+  engine: SttEngine = store.get("stt", "auto");
+  handsFree = false;
+  private rec: any;
+  private live = false;
+  private paused = false;
+  private stream?: MediaStream;
+  private ctx?: AudioContext;
+  private proc?: ScriptProcessorNode;
+  private chunks: Float32Array[] = [];
+  private speaking = false;
+  private silentFor = 0;
+  private whisper: any = null;
+  private whisperLoading: Promise<any> | null = null;
+
+  constructor(private ev: ListenerEvents) {}
+
+  /** The engine actually used once "auto" is resolved. */
+  resolved(serverStt: boolean): Exclude<SttEngine, "auto"> {
+    if (this.engine !== "auto") return this.engine;
+    if (SR && !inElectron) return "browser";
+    return serverStt ? "server" : "local";
+  }
+
+  get isLive() {
+    return this.live;
+  }
+
+  /** Pause while ADA talks so she doesn't hear herself. */
+  setPaused(p: boolean) {
+    this.paused = p;
+  }
+
+  async start(serverStt: boolean) {
+    if (this.live) return;
+    const eng = this.resolved(serverStt);
+    this.live = true;
+    this.ev.onState(true);
+    try {
+      if (eng === "browser") this.startBrowser();
+      else await this.startCapture(eng);
+    } catch (e) {
+      this.live = false;
+      this.ev.onState(false);
+      this.ev.onError((e as Error).message || "microphone unavailable");
+    }
+  }
+
+  stop() {
+    this.live = false;
+    this.ev.onState(false);
+    try {
+      this.rec?.stop();
+    } catch {
+      /* not running */
+    }
+    this.rec = null;
+    if (this.speaking && this.chunks.length) void this.endSegment();
+    this.proc?.disconnect();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = undefined;
+    this.proc = undefined;
+  }
+
+  private startBrowser() {
+    const rec = new SR();
+    rec.lang = navigator.language || "en-US";
+    rec.continuous = this.handsFree;
+    rec.interimResults = true;
+    rec.onspeechstart = () => !this.paused && this.ev.onSpeechStart();
+    rec.onresult = (e: any) => {
+      if (this.paused) return;
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) this.ev.onFinal(r[0].transcript.trim());
+        else interim += r[0].transcript;
+      }
+      if (interim) this.ev.onInterim(interim.trim());
+    };
+    rec.onerror = (e: any) => {
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      this.ev.onError(e.error === "network" ? "browser speech needs the internet; switch to Whisper in Settings → Voice" : `speech: ${e.error}`);
+    };
+    rec.onend = () => {
+      if (this.live && this.handsFree) {
+        try {
+          rec.start();
+        } catch {
+          /* restarting too fast */
+        }
+      } else {
+        this.live = false;
+        this.ev.onState(false);
+      }
+    };
+    rec.start();
+    this.rec = rec;
+  }
+
+  private async startCapture(eng: "server" | "local") {
+    if (eng === "local") void this.loadWhisper();
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    this.ctx = new AudioContext({ sampleRate: 16000 });
+    const src = this.ctx.createMediaStreamSource(this.stream);
+    const proc = this.ctx.createScriptProcessor(4096, 1, 1);
+    this.proc = proc;
+    const frameSec = 4096 / 16000;
+    const pushToTalk = !this.handsFree;
+    if (pushToTalk) this.speaking = true;
+    proc.onaudioprocess = (e) => {
+      if (!this.live) return;
+      const data = new Float32Array(e.inputBuffer.getChannelData(0));
+      let sum = 0;
+      for (const v of data) sum += v * v;
+      const rms = Math.sqrt(sum / data.length);
+      if (this.paused) return;
+      if (pushToTalk) {
+        this.chunks.push(data);
+        return;
+      }
+      if (rms > 0.018) {
+        if (!this.speaking) {
+          this.speaking = true;
+          this.ev.onSpeechStart();
+          this.ev.onInterim("…");
+        }
+        this.silentFor = 0;
+      } else if (this.speaking) this.silentFor += frameSec;
+      if (this.speaking) this.chunks.push(data);
+      if (this.speaking && this.silentFor > 0.9) void this.endSegment();
+    };
+    src.connect(proc);
+    proc.connect(this.ctx.destination);
+    this.captureEngine = eng;
+  }
+  private captureEngine: "server" | "local" = "server";
+
+  private async endSegment() {
+    const chunks = this.chunks.splice(0);
+    this.speaking = !this.handsFree && this.live;
+    this.silentFor = 0;
+    const len = chunks.reduce((n, c) => n + c.length, 0);
+    if (len < 16000 * 0.35) return;
+    const pcm = new Float32Array(len);
+    let o = 0;
+    for (const c of chunks) (pcm.set(c, o), (o += c.length));
+    this.ev.onState(this.live, true);
+    try {
+      const text = this.captureEngine === "local" ? await this.transcribeLocal(pcm) : await this.transcribeServer(pcm);
+      if (text && !/^\[.*\]$|^\(.*\)$/.test(text)) this.ev.onFinal(text);
+      else this.ev.onInterim("");
+    } catch (e) {
+      this.ev.onError((e as Error).message);
+    } finally {
+      this.ev.onState(this.live, false);
+    }
+  }
+
+  private async transcribeServer(pcm: Float32Array): Promise<string> {
+    const res = await fetch("/api/stt", { method: "POST", headers: { "content-type": "audio/wav" }, body: wav(pcm, 16000) });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error || "transcription failed");
+    return j.text;
+  }
+
+  private loadWhisper() {
+    this.whisperLoading ??= (async () => {
+      const url = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2";
+      const tf: any = await import(/* @vite-ignore */ url);
+      const device = (navigator as any).gpu ? "webgpu" : "wasm";
+      this.whisper = await tf.pipeline("automatic-speech-recognition", "onnx-community/whisper-base", { device, dtype: device === "webgpu" ? "fp32" : "q8" });
+      return this.whisper;
+    })();
+    return this.whisperLoading;
+  }
+
+  private async transcribeLocal(pcm: Float32Array): Promise<string> {
+    const asr = this.whisper ?? (await this.loadWhisper());
+    const out = await asr(pcm, { language: "english", task: "transcribe" });
+    return String(out?.text ?? "").trim();
+  }
+}
+
+function wav(pcm: Float32Array, rate: number): Blob {
+  const buf = new ArrayBuffer(44 + pcm.length * 2);
+  const v = new DataView(buf);
+  const w = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF");
+  v.setUint32(4, 36 + pcm.length * 2, true);
+  w(8, "WAVEfmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  w(36, "data");
+  v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  return new Blob([buf], { type: "audio/wav" });
+}

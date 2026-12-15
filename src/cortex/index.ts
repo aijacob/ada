@@ -1,0 +1,815 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { CharacterStore } from "../characters.js";
+import type { ConfigStore } from "../config.js";
+import { DESKTOP_TOOLS, runHand, type HandContext } from "../hands/index.js";
+import { stripImages, takeImages } from "../hands/images.js";
+import type { MemoryStore } from "../memory/store.js";
+import { BrainChain, embeddingProvider, type BrowserBridge, type ChatMessage } from "../providers/index.js";
+import type { OfflineHint } from "../providers/offline.js";
+import type { Character, CortexEvent, MemoryItem, Scene, Turn } from "../types.js";
+import { JsonFile } from "../util/json-store.js";
+import { isSlug, log, newId, truncate } from "../util/misc.js";
+import { parseBodyCommand } from "./commands.js";
+import { route } from "./conductor.js";
+import { ExpressionParser, stripExpressions } from "./expression.js";
+import { systemPrompt, transcript } from "./prompt.js";
+import { extractFacts, insights, naiveSummary, summarize } from "./reflect.js";
+import { reflexes } from "./reflexes.js";
+import { fill, matchCommand } from "./user-commands.js";
+import { speakResult } from "../providers/offline.js";
+import { runTool, toolsFor, type ToolContext } from "./tools.js";
+import type { Platform } from "../platform/index.js";
+import { ASK_BY_DEFAULT, PLATFORM_TOOLS } from "../platform/tools.js";
+import { describeSchedule, type Schedule, type WorkflowStep } from "../platform/automation.js";
+import { runShell, screenCommand } from "../platform/screen.js";
+import type { Permission } from "../config.js";
+import type { ToolDef } from "../providers/types.js";
+import { existsSync } from "node:fs";
+
+export type Emit = (e: CortexEvent) => void;
+
+interface Session {
+  turns: Turn[];
+  summary: string;
+  active: string | null;
+  greeted: string[];
+  lastInsightAt: Record<string, number>;
+}
+
+const SHARED = "shared";
+const scopeOf = (id: string) => `character:${id}`;
+const MAX_TOOL_ROUNDS = 5;
+const MAX_HANDOFFS = 2;
+const APPROVAL_TIMEOUT = 90_000;
+
+/**
+ * The cortex turns an utterance into one or more spoken replies.
+ * For every speaker it runs: perceive → recall → reflexes → deliberate (with
+ * tools) → act, then reflects in the background: extract facts, fold the
+ * summary, form insights.
+ */
+export class Cortex {
+  private sessions = new Map<string, JsonFile<Session>>();
+  private chains = new Map<string, BrainChain>();
+  private running = new Map<string, AbortController>();
+  private approvals = new Map<string, { resolve: (ok: boolean) => void; emit: Emit; always?: string }>();
+  private sessionsDir: string;
+  private platform?: Platform;
+
+  constructor(
+    private config: ConfigStore,
+    private characters: CharacterStore,
+    private memory: MemoryStore,
+    private bridge: BrowserBridge,
+    dataDir: string,
+  ) {
+    this.sessionsDir = join(dataDir, "sessions");
+    mkdirSync(this.sessionsDir, { recursive: true });
+    this.refresh();
+  }
+
+  /** Connect the agent platform (audit, archive, knowledge, inbox, MCP, automation). */
+  attach(p: Platform) {
+    this.platform = p;
+  }
+
+  /** Rebuild brain chains and the embedder after settings change. */
+  refresh() {
+    this.chains.clear();
+    const c = this.config.get();
+    const emb = c.memory.embedder === "local" ? undefined : embeddingProvider(c.brains, c.brain.embeddingBrain, c.brain.embeddingModel);
+    this.memory.setEmbedder(emb);
+    void this.memory.reindex().catch((e) => log.warn("reindex failed", e.message));
+  }
+
+  brain(c?: Character): BrainChain {
+    const key = `${c?.model?.provider ?? ""}|${c?.model?.model ?? ""}`;
+    let b = this.chains.get(key);
+    if (!b) {
+      b = new BrainChain(() => this.config.get().brains, this.bridge, { brain: c?.model?.provider, model: c?.model?.model });
+      this.chains.set(key, b);
+    }
+    return b;
+  }
+
+  private reflectBrain(): BrainChain {
+    const id = this.config.get().brain.reflectBrain;
+    return this.brain(id ? ({ model: { provider: id } } as Character) : undefined);
+  }
+
+  session(sceneId: string): Session {
+    const id = isSlug(sceneId) ? sceneId : "default";
+    let f = this.sessions.get(id);
+    if (!f) {
+      f = new JsonFile<Session>(join(this.sessionsDir, `${id}.json`), { turns: [], summary: "", active: null, greeted: [], lastInsightAt: {} });
+      this.sessions.set(id, f);
+    }
+    return f.value;
+  }
+
+  private save(sceneId: string) {
+    const id = isSlug(sceneId) ? sceneId : "default";
+    const f = this.sessions.get(id);
+    f?.touch();
+    if (f) this.platform?.archive.sync(id, f.value.turns);
+  }
+
+  clearSession(sceneId: string) {
+    const s = this.session(sceneId);
+    s.turns = [];
+    s.summary = "";
+    s.greeted = [];
+    this.save(sceneId);
+  }
+
+  interrupt(sceneId: string) {
+    this.running.get(sceneId)?.abort();
+    this.running.delete(sceneId);
+  }
+
+  /** The user answered an approval card (by click or by voice). */
+  resolveApproval(id: string, ok: boolean, always = false) {
+    const a = this.approvals.get(id);
+    if (!a) return false;
+    this.approvals.delete(id);
+    if (ok && always && a.always) {
+      // "Always allow": remember it, so this tool stops asking
+      const permissions = { ...this.config.get().platform.permissions, [a.always]: "allow" as const };
+      this.config.update({ platform: { permissions } });
+      this.platform?.audit.record({ kind: "approval", actor: "user", name: a.always, args: {}, result: "always allowed", ok: true });
+    }
+    a.emit({ type: "approval-closed", id, ok });
+    a.resolve(ok);
+    return true;
+  }
+
+  private requestApproval(emit: Emit, characterId: string, signal: AbortSignal, title: string, detail: string, always?: string): Promise<boolean> {
+    const id = newId("a_");
+    return new Promise((resolve) => {
+      const done = (ok: boolean) => this.resolveApproval(id, ok) || resolve(ok);
+      this.approvals.set(id, { resolve, emit, always });
+      emit({ type: "approval", id, characterId, title, detail: truncate(detail, 2000), always: !!always });
+      this.platform?.audit.record({ kind: "approval", actor: characterId, name: title, args: { detail: truncate(detail, 300) }, result: "asked", ok: true });
+      const timer = setTimeout(() => {
+        // nobody answered: leave it in the inbox so it is not silently lost
+        if (this.approvals.has(id)) this.platform?.inbox.add({ source: "approval", title: `Needed your OK: ${title}`, body: detail, characterId });
+        done(false);
+      }, APPROVAL_TIMEOUT);
+      timer.unref?.();
+      const a = this.approvals.get(id)!;
+      a.resolve = (ok: boolean) => (clearTimeout(timer), resolve(ok));
+      signal.addEventListener("abort", () => done(false));
+    });
+  }
+
+  private cast(scene: Scene): Character[] {
+    return scene.characters.map((id) => this.characters.get(id)).filter((c): c is Character => !!c);
+  }
+
+  private scopesFor(c: Character): string[] {
+    return c.memory.shareWithScene ? [SHARED, scopeOf(c.id)] : [scopeOf(c.id)];
+  }
+
+  /** A character steps forward and greets the user (once per conversation). */
+  async greet(sceneId: string, characterId: string, emit: Emit) {
+    const scene = this.characters.scene(sceneId);
+    const c = this.characters.get(characterId);
+    if (!scene || !c || !scene.characters.includes(c.id)) return;
+    const s = this.session(sceneId);
+    if (s.greeted.includes(c.id)) return;
+    s.greeted.push(c.id);
+    const turnId = newId("t_");
+    let text = c.persona.greeting;
+    if (c.memory.enabled && this.config.get().memory.enabled) {
+      const [who] = await this.memory.recall("the user's name is", { scopes: this.scopesFor(c), k: 1, minRelevance: 0.35, touch: false });
+      const name = who?.text.match(/(?:name is|called) ([A-Z][\w'-]+)/)?.[1];
+      if (name) text = `Welcome back, ${name}. ${text.replace(/^(hello|hi|hey)[^.!]*[.!]\s*/i, "")}`.trim();
+    }
+    emit({ type: "speaking", turnId, characterId: c.id });
+    emit({ type: "expression", turnId, characterId: c.id, kind: "mood", value: "joy" });
+    emit({ type: "token", turnId, characterId: c.id, text });
+    emit({ type: "reply", turnId, characterId: c.id, text });
+    s.turns.push({ id: turnId, speaker: c.id, text, ts: Date.now() });
+    s.active ??= c.id;
+    this.save(sceneId);
+    emit({ type: "done", turnId });
+  }
+
+  async handle(sceneId: string, rawText: string, emit: Emit, target?: string): Promise<void> {
+    const scene = this.characters.scene(sceneId);
+    if (!scene) return emit({ type: "error", message: `Unknown scene ${sceneId}` });
+    const text = rawText.trim().slice(0, 4000);
+    if (!text) return;
+
+    // A spoken "yes" / "no" answers a waiting approval instead of starting a new turn.
+    const pending = [...this.approvals.keys()].pop();
+    if (pending) {
+      if (/^((yes|yeah|ok(ay)?)[, ]+)?always( allow| do (it|that))?\b/i.test(text)) return void this.resolveApproval(pending, true, true);
+      if (/^(yes|yeah|yep|sure|ok(ay)?|go ahead|do it|send it|approve[d]?|confirm(ed)?|please do)\b/i.test(text)) return void this.resolveApproval(pending, true);
+      if (/^(no|nope|don't|do not|cancel|stop|wait|deny|reject)\b/i.test(text)) return void this.resolveApproval(pending, false);
+    }
+
+    this.interrupt(sceneId);
+    const ctrl = new AbortController();
+    this.running.set(sceneId, ctrl);
+    const turnId = newId("t_");
+    const s = this.session(sceneId);
+    const cast = this.cast(scene);
+    const castMap = new Map(cast.map((c) => [c.id, c]));
+    const cfg = this.config.get();
+
+    s.turns.push({ id: turnId, speaker: "user", text, ts: Date.now() });
+    this.save(sceneId);
+
+    try {
+      const routing = target && castMap.has(target) ? { speakers: [target], reason: "selected on stage", text } : route(text, scene, cast, s.active);
+
+      // Custom commands from Settings come first: exact, predictable, no model.
+      const cmd = matchCommand(routing.text, cfg.commands);
+      if (cmd) {
+        const who = routing.speakers[0] ?? s.active ?? cast[0]?.id;
+        const me = castMap.get(who);
+        if (me) {
+          emit({ type: "route", turnId, speakers: [me.id], reason: `command: ${cmd.phrase}` });
+          await this.runCommand(turnId, me, cmd.command, cmd.slots, s, emit, ctrl.signal);
+          s.active = me.id;
+          this.save(sceneId);
+          return;
+        }
+      }
+
+      // Body commands are handled instantly, no model needed.
+      const body = parseBodyCommand(routing.text);
+      if (body) {
+        const who = (routing.speakers.length ? routing.speakers : [s.active ?? cast[0]?.id]).filter(Boolean) as string[];
+        emit({ type: "route", turnId, speakers: who, reason: "body command" });
+        for (const id of who) {
+          emit({ type: "speaking", turnId, characterId: id });
+          emit({ type: "expression", turnId, characterId: id, kind: body.kind, value: body.value });
+          emit({ type: "token", turnId, characterId: id, text: body.ack });
+          emit({ type: "reply", turnId, characterId: id, text: body.ack });
+          s.turns.push({ id: turnId, speaker: id, text: body.ack, ts: Date.now() });
+        }
+        s.active = who[who.length - 1] ?? s.active;
+        this.save(sceneId);
+        return;
+      }
+
+      emit({ type: "route", turnId, speakers: routing.speakers, reason: routing.reason });
+      const queue = [...routing.speakers];
+      const spoken = new Set<string>();
+      let handoffs = 0;
+      let handoffFrom: { name: string; reason: string } | undefined;
+
+      while (queue.length && !ctrl.signal.aborted) {
+        const id = queue.shift()!;
+        if (spoken.has(id)) continue;
+        spoken.add(id);
+        const me = castMap.get(id);
+        if (!me) continue;
+        let pendingHandoff: { to: string; reason: string } | null = null;
+        await this.speak({
+          sceneId,
+          turnId,
+          utterance: routing.text,
+          session: s,
+          me,
+          cast,
+          emit,
+          signal: ctrl.signal,
+          handoffFrom,
+          onHandoff: (to, reason) => {
+            if (handoffs >= MAX_HANDOFFS || spoken.has(to) || !castMap.has(to)) return false;
+            pendingHandoff = { to, reason };
+            return true;
+          },
+        });
+        s.active = id;
+        this.save(sceneId);
+        const h = pendingHandoff as { to: string; reason: string } | null;
+        if (h) {
+          handoffs++;
+          handoffFrom = { name: me.name, reason: h.reason };
+          queue.unshift(h.to);
+          emit({ type: "trace", turnId, characterId: id, stage: "handoff", detail: `${me.name} → ${castMap.get(h.to)!.name}: ${h.reason}` });
+        } else handoffFrom = undefined;
+      }
+
+      if (!ctrl.signal.aborted && cfg.memory.enabled) void this.reflect(sceneId, turnId, castMap, emit).catch((e) => log.warn("reflect:", e.message));
+    } catch (err) {
+      if (!ctrl.signal.aborted) {
+        log.error(err);
+        emit({ type: "error", turnId, message: (err as Error).message });
+      }
+    } finally {
+      if (this.running.get(sceneId) === ctrl) this.running.delete(sceneId);
+      emit({ type: "done", turnId });
+    }
+  }
+
+  private async speak(a: {
+    sceneId?: string;
+    /** set for background work (tasks, loops, delegated jobs): a label for the job */
+    headless?: string;
+    turnId: string;
+    utterance: string;
+    session: Session;
+    me: Character;
+    cast: Character[];
+    emit: Emit;
+    signal: AbortSignal;
+    handoffFrom?: { name: string; reason: string };
+    onHandoff: (to: string, reason: string) => boolean;
+  }) {
+    const { turnId, session: s, me, cast, emit, signal } = a;
+    const cfg = this.config.get();
+    const chain = this.brain(me);
+    const others = cast.filter((c) => c.id !== me.id);
+    const memOn = cfg.memory.enabled && me.memory.enabled;
+    const scopes = this.scopesFor(me);
+    const castMap = new Map(cast.map((c) => [c.id, c]));
+
+    emit({ type: "speaking", turnId, characterId: me.id });
+    await chain.preflight();
+    emit({ type: "trace", turnId, characterId: me.id, stage: "perceive", detail: `${me.name} is listening · next brain: ${chain.next()?.label ?? "offline"}` });
+
+    // Recall
+    const recentContext = s.turns.slice(-3).map((t) => t.text).join(" ");
+    let memories: string[] = [];
+    if (memOn) {
+      const found = await this.memory.recall(`${a.utterance} ${recentContext}`, { scopes, k: cfg.memory.recallK, minRelevance: 0.08 });
+      memories = found.map((m) => m.text);
+      emit({
+        type: "trace",
+        turnId,
+        characterId: me.id,
+        stage: "recall",
+        detail: found.length ? `${found.length} memories · top: "${truncate(found[0].text, 70)}"` : "nothing relevant in memory",
+      });
+    }
+
+    const hands: HandContext = {
+      config: cfg,
+      approve: (title, detail) => this.requestApproval(emit, me.id, signal, title, detail),
+    };
+    const ctx: ToolContext = {
+      me,
+      scopes,
+      myScope: scopeOf(me.id),
+      sharedScope: SHARED,
+      onStage: cast,
+      memory: this.memory,
+      memoryEnabled: memOn,
+      remembered: (items) => emit({ type: "memory", added: items.map(pickMem) }),
+      handoff: (to, reason) => a.onHandoff(to, reason),
+      consult: (to, q) => this.consult(castMap.get(to)!, me, q, s, castMap, signal),
+      hands,
+    };
+    const tools = [...toolsFor(me, cast, memOn, cfg.hands.enabled), ...this.platformTools(cfg, !!a.headless)].filter((t) => this.permission(t.name, {}, cfg) !== "deny");
+
+    // Reflexes: when the next brain can't call tools, act on clear requests first.
+    const reflexResults: { name: string; result: string }[] = [];
+    if (!chain.supportsTools || chain.offline) {
+      const allowed = new Set(tools.map((t) => t.name));
+      for (const r of reflexes(a.utterance, cfg.hands.apps).filter((r) => allowed.has(r.name))) {
+        emit({ type: "trace", turnId, characterId: me.id, stage: "reflex", detail: `${r.name} ${JSON.stringify(r.args)}` });
+        const result = stripImages(await runHand(r.name, r.args, hands));
+        this.platform?.audit.record({ kind: "tool", actor: me.id, name: r.name, args: r.args, result, ok: !/^(failed|error|couldn)/i.test(result) });
+        emit({ type: "tool", turnId, characterId: me.id, name: r.name, args: r.args, result: truncate(result, 300) });
+        reflexResults.push({ name: r.name, result });
+      }
+    }
+
+    let system = systemPrompt({ me, others, memories, summary: s.summary, turns: s.turns, now: new Date(), handoffFrom: a.handoffFrom });
+    system += await this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
+    if (a.headless) system += `\n\nYou are working in the background (${a.headless}); the user is not watching. Use tools as needed, then reply in plain prose for their inbox: what you did and what you found. No expression tags.`;
+    if (reflexResults.length)
+      system += `\n\nYou already did this for the user's latest message. Tell them the result naturally and briefly (summarise lists, don't read paths aloud unless asked):\n${reflexResults.map((r) => `[${r.name}] ${truncate(r.result, 2500)}`).join("\n")}`;
+    const messages: ChatMessage[] = [{ role: "system", content: system }, ...transcript(s.turns.slice(-cfg.memory.workingTurns), me, castMap)];
+    const hint: OfflineHint = {
+      name: me.name,
+      greeting: me.persona.greeting,
+      traits: me.persona.traits,
+      others: others.map((o) => ({ id: o.id, name: o.name, expertise: o.persona.expertise })),
+      memories,
+      firstTurn: !s.turns.some((t) => t.speaker === me.id),
+      reflex: reflexResults,
+    };
+
+    emit({ type: "trace", turnId, characterId: me.id, stage: "deliberate", detail: `thinking with ${reflexResults.length ? "reflex results" : `${tools.length} tools`}` });
+    let spoken = "";
+    let announced = "";
+    for (let round = 0; round < MAX_TOOL_ROUNDS && !signal.aborted; round++) {
+      const parser = new ExpressionParser(
+        (t) => {
+          spoken += t;
+          emit({ type: "token", turnId, characterId: me.id, text: t });
+        },
+        (kind, value) => emit({ type: "expression", turnId, characterId: me.id, kind, value }),
+      );
+      const res = await chain.stream(
+        messages,
+        {
+          temperature: me.model?.temperature ?? cfg.brain.temperature,
+          tools: round < MAX_TOOL_ROUNDS - 1 && !reflexResults.length ? tools : undefined,
+          maxTokens: 700,
+          signal,
+          onBrain: (spec, label) => {
+            if (label !== announced) emit({ type: "brain", turnId, characterId: me.id, label });
+            announced = label;
+          },
+          onFallback: (from, reason) => emit({ type: "trace", turnId, characterId: me.id, stage: "fallback", detail: `${from} unavailable (${truncate(reason, 80)}), trying the next brain` }),
+          ...({ hint } as object),
+        },
+        (d) => parser.push(d),
+      );
+      parser.end();
+      if (!res.toolCalls.length) break;
+      if (spoken && !/\s$/.test(spoken)) {
+        spoken += " ";
+        emit({ type: "token", turnId, characterId: me.id, text: " " });
+      }
+      messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
+      // only the newest screenshots go back to the brain
+      for (const m of messages) if (m.role === "tool") delete m.images;
+      for (const call of res.toolCalls) {
+        emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${call.name} ${truncate(JSON.stringify(call.args), 90)}` });
+        const raw = await this.useTool(call.name, call.args, ctx, { me, emit, signal, turnId, sceneId: a.sceneId, session: s, cast });
+        const { text: result, images } = takeImages(raw);
+        emit({ type: "tool", turnId, characterId: me.id, name: call.name, args: call.args, result: truncate(result, 300), images: images.map((i) => `/api/shot/${i.name}`) });
+        messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: truncate(result, 6000), images: images.length ? images.map(({ mime, data }) => ({ mime, data })) : undefined });
+      }
+    }
+
+    const final = stripExpressions(spoken).trim() || "…";
+    emit({ type: "reply", turnId, characterId: me.id, text: final });
+    s.turns.push({ id: turnId, speaker: me.id, text: final, ts: Date.now() });
+  }
+
+  /** Run a custom command's steps in order, then speak. */
+  private async runCommand(turnId: string, me: Character, command: import("../config.js").UserCommand, slots: Record<string, string>, s: Session, emit: Emit, signal: AbortSignal) {
+    const cfg = this.config.get();
+    emit({ type: "speaking", turnId, characterId: me.id });
+    emit({ type: "trace", turnId, characterId: me.id, stage: "command", detail: `${command.id} · ${JSON.stringify(slots)}` });
+    const hands: HandContext = { config: cfg, approve: (title, detail) => this.requestApproval(emit, me.id, signal, title, detail) };
+    const spoken: string[] = [];
+    for (const step of command.steps) {
+      if (signal.aborted) return;
+      const args = Object.fromEntries(Object.entries(step.args).map(([k, v]) => [k, fill(v, slots)]));
+      const typed: Record<string, unknown> = { ...args };
+      if ("unread" in typed) typed.unread = typed.unread === "true";
+      if ("uid" in typed) typed.uid = Number(typed.uid);
+      switch (step.action) {
+        case "say":
+          spoken.push(String(args.text ?? ""));
+          break;
+        case "wait":
+          await new Promise((r) => setTimeout(r, Math.min(30000, Number(args.ms) || 1000)));
+          break;
+        case "mood":
+        case "look":
+          emit({ type: "expression", turnId, characterId: me.id, kind: step.action, value: String(args.value ?? "calm") });
+          break;
+        case "get_time":
+          spoken.push(`It's ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`);
+          break;
+        default: {
+          emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${step.action} ${truncate(JSON.stringify(typed), 90)}` });
+          const { text: result, images } = takeImages(await runHand(step.action, typed, hands));
+          this.platform?.audit.record({ kind: "command", actor: me.id, name: step.action, args: typed, result, ok: !/^(failed|error|couldn)/i.test(result) });
+          emit({ type: "tool", turnId, characterId: me.id, name: step.action, args: typed, result: truncate(result, 300), images: images.map((i) => `/api/shot/${i.name}`) });
+          if (!command.reply) spoken.push(speakResult(step.action, result));
+        }
+      }
+    }
+    const parser = new ExpressionParser(
+      () => {},
+      (kind, value) => emit({ type: "expression", turnId, characterId: me.id, kind, value }),
+    );
+    const text = command.reply ? fill(command.reply, slots) : spoken.join(" ") || "Done.";
+    parser.push(text);
+    parser.end();
+    const final = stripExpressions(text);
+    emit({ type: "token", turnId, characterId: me.id, text: final });
+    emit({ type: "reply", turnId, characterId: me.id, text: final });
+    s.turns.push({ id: turnId, speaker: me.id, text: final, ts: Date.now() });
+  }
+
+  /* ---------------- agent platform ---------------- */
+
+  private platformTools(cfg: ReturnType<ConfigStore["get"]>, headless: boolean): ToolDef[] {
+    const p = this.platform;
+    if (!p) return [];
+    const names: string[] = ["add_to_inbox"];
+    if (p.knowledge.count) names.push("search_knowledge");
+    if (p.skills().length) names.push("use_skill");
+    if (!headless) names.push("delegate", "start_loop");
+    if (!headless && p.automation) names.push("schedule_task");
+    if (cfg.platform.shell.enabled) names.push("run_command");
+    const defs = [...names.map((n) => PLATFORM_TOOLS[n]), ...p.mcp.defs()];
+    return defs.filter((d) => this.permission(d.name, {}, cfg) !== "deny");
+  }
+
+  /** Knowledge passages and the skill list, added to the system prompt. */
+  private async platformContext(utterance: string, cfg: ReturnType<ConfigStore["get"]>, headless: boolean, trace: (d: string) => void): Promise<string> {
+    const p = this.platform;
+    if (!p) return "";
+    let out = "";
+    if (cfg.platform.knowledgeContext && p.knowledge.count && utterance.trim().length > 6) {
+      const hits = await p.knowledge.search(utterance, 3, 0.15).catch(() => []);
+      if (hits.length) {
+        trace(`${hits.length} passages · top: ${hits[0].title}`);
+        out += `\n\nFrom the user's knowledge base (use if relevant, and cite the source as [Title]):\n${hits.map((h) => `[${h.title}] ${truncate(h.text, 700)}`).join("\n---\n")}`;
+      }
+    }
+    const skills = p.skills();
+    if (skills.length) out += `\n\nSkills you can load with use_skill when a task calls for one:\n${skills.map((s) => `- ${s.name}: ${truncate(s.description, 160)}`).join("\n")}`;
+    if (!headless && p.automation) out += `\n\nYou can work on your own: schedule_task for reminders and routines, start_loop for longer goals, delegate to hand a job to someone. Results land in the user's inbox.`;
+    return out;
+  }
+
+  private permission(name: string, args: Record<string, any>, cfg: ReturnType<ConfigStore["get"]>): Permission {
+    const p = cfg.platform.permissions;
+    if (name === "run_command") return p.run_command === "deny" ? "deny" : "ask"; // the terminal always asks
+    if (name.startsWith("mcp__")) {
+      const server = this.platform?.mcp.serverOf(name);
+      return p[name] ?? (server ? p[`mcp:${server}`] : undefined) ?? "ask";
+    }
+    if (name === "open_app" && typeof args?.name === "string") {
+      const k = `app:${args.name.toLowerCase().trim()}`;
+      if (p[k]) return p[k];
+    }
+    return p[name] ?? (ASK_BY_DEFAULT.has(name) || DESKTOP_TOOLS.has(name) ? "ask" : "allow");
+  }
+
+  /** Every tool call passes through here: permissions, approval, the call, the audit trail. */
+  private async useTool(
+    name: string,
+    args: Record<string, any>,
+    ctx: ToolContext,
+    o: { me: Character; emit: Emit; signal: AbortSignal; turnId: string; sceneId?: string; session: Session; cast: Character[] },
+  ): Promise<string> {
+    const cfg = this.config.get();
+    const audit = (result: string, ok: boolean) => this.platform?.audit.record({ kind: name.startsWith("mcp__") ? "mcp" : "tool", actor: o.me.id, name, args, result, ok });
+    const perm = this.permission(name, args, cfg);
+    if (perm === "deny") {
+      audit("blocked by permissions", false);
+      return `The user has not allowed ${name}. Tell them, and suggest another way.`;
+    }
+    if (perm === "ask") {
+      const title = name === "run_command" ? "Run a terminal command" : name.startsWith("mcp__") ? `Use ${name.split("__")[1]}: ${name.split("__")[2]}` : `${o.me.name} wants to use ${name.replace(/_/g, " ")}`;
+      const detail = name === "run_command" ? `${String(args.command ?? "")}\n\n${args.why ? `Why: ${args.why}\n` : ""}In: ${cfg.platform.shell.folder}` : JSON.stringify(args, null, 2);
+      const desk = DESKTOP_TOOLS.has(name) ? describeDesktop(name, args) : null;
+      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, desk?.title ?? title, desk?.detail ?? detail, name === "run_command" ? undefined : name);
+      if (!ok) {
+        audit("declined", false);
+        return "The user said no (or didn't answer), so it was not done.";
+      }
+    }
+    let result: string;
+    let ok = true;
+    try {
+      result = await this.dispatch(name, args, ctx, o, cfg);
+    } catch (e) {
+      ok = false;
+      result = `Failed: ${(e as Error).message}`;
+    }
+    audit(result, ok && !/^(failed|error|refused)/i.test(result));
+    return result;
+  }
+
+  private async dispatch(
+    name: string,
+    args: Record<string, any>,
+    ctx: ToolContext,
+    o: { me: Character; emit: Emit; signal: AbortSignal; turnId: string; sceneId?: string; session: Session; cast: Character[] },
+    cfg: ReturnType<ConfigStore["get"]>,
+  ): Promise<string> {
+    const p = this.platform;
+    if (p && p.mcp.has(name)) return p.mcp.call(name, args);
+    if (!p || !(name in PLATFORM_TOOLS)) return runTool(name, args, ctx);
+    switch (name) {
+      case "search_knowledge": {
+        const hits = await p.knowledge.search(String(args.query ?? ""), 5, 0.1);
+        return hits.length ? hits.map((h) => `[${h.title} §${h.n + 1}] ${truncate(h.text, 900)}`).join("\n---\n") : "Nothing in the knowledge base matches.";
+      }
+      case "add_to_inbox": {
+        p.inbox.add({ source: o.me.id, title: String(args.title ?? "Note"), body: String(args.body ?? ""), characterId: o.me.id });
+        return "Added to the inbox.";
+      }
+      case "use_skill": {
+        const want = String(args.name ?? "").toLowerCase();
+        const sk = p.skills().find((s) => s.name === want) ?? p.skills().find((s) => s.name.includes(want) || want.includes(s.name));
+        return sk ? `Skill "${sk.name}":\n${truncate(sk.body, 8000)}` : `No skill called ${want}. Available: ${p.skills().map((s) => s.name).join(", ")}`;
+      }
+      case "delegate": {
+        const to = String(args.to ?? "").toLowerCase();
+        const target = this.characters.all().find((c) => c.id === to || c.name.toLowerCase() === to) ?? (to === "me" || to === "self" ? o.me : undefined);
+        if (!target) return `No character called ${to}. Characters: ${this.characters.all().map((c) => c.id).join(", ")}`;
+        const task = String(args.task ?? "").slice(0, 3000);
+        if (!task.trim()) return "No task given.";
+        const { sceneId, session, cast } = o;
+        void this.runHeadless(target.id, task, `a job from ${o.me.name}`)
+          .then((result) => this.report(sceneId, session, cast, target, o.me, `Job done: ${truncate(task, 70)}`, result || "(no result)", o.emit))
+          .catch((e) => this.report(sceneId, session, cast, target, o.me, `Job failed: ${truncate(task, 70)}`, (e as Error).message, o.emit));
+        return `${target.name} is on it in the background and will report back here and in the inbox. Tell the user that briefly.`;
+      }
+      case "schedule_task": {
+        if (!p.automation) return "Automation is switched off in Settings.";
+        const when = String(args.when ?? "once");
+        let schedule: Schedule;
+        if (when === "every") schedule = { kind: "every", minutes: Math.max(5, Number(args.minutes) || 60) };
+        else {
+          const time = /^\d{1,2}:\d{2}$/.test(String(args.time ?? "")) ? String(args.time) : "09:00";
+          if (when === "daily") schedule = { kind: "daily", time, days: [] };
+          else {
+            const [h, m] = time.split(":").map(Number);
+            const base = /^\d{4}-\d{2}-\d{2}$/.test(String(args.date ?? "")) ? new Date(`${args.date}T00:00:00`) : new Date();
+            const at = new Date(base.getFullYear(), base.getMonth(), base.getDate(), h, m).getTime();
+            schedule = { kind: "once", at: at > Date.now() ? at : at + 86_400_000 };
+          }
+        }
+        const t = p.automation.saveTask({ name: String(args.name ?? args.prompt ?? "Task").slice(0, 80), characterId: o.me.id, schedule, action: { kind: "prompt", text: String(args.prompt ?? "") }, deliver: args.speak ? "both" : "inbox" });
+        return t ? `Scheduled "${t.name}" ${describeSchedule(t.schedule)}. Results go to the inbox.` : "That schedule didn't make sense; nothing was set up.";
+      }
+      case "start_loop": {
+        if (!p.automation) return "Automation is switched off in Settings.";
+        const goal = String(args.goal ?? "").trim();
+        if (goal.length < 8) return "The goal needs to be a little more specific.";
+        const l = p.automation.startLoop({ goal, characterId: o.me.id, everyMinutes: Number(args.every_minutes) || 20, maxRuns: Number(args.max_runs) || 10 });
+        return `Started working on it in the background: every ${l.everyMinutes} minutes, up to ${l.maxRuns} runs. Progress and the result go to the inbox.`;
+      }
+      case "run_command": {
+        if (!cfg.platform.shell.enabled) return "The terminal is switched off in Settings.";
+        const cmd = String(args.command ?? "");
+        const verdict = screenCommand(cmd);
+        if (!verdict.ok) {
+          p.audit.record({ kind: "terminal", actor: o.me.id, name: "screen", args: { command: cmd }, result: verdict.reason, ok: false });
+          return `Refused by command screening: ${verdict.reason}.`;
+        }
+        const folder = cfg.platform.shell.folder;
+        if (!existsSync(folder)) return `The terminal folder ${folder} does not exist. Set one in Settings.`;
+        const r = await runShell(cmd, folder, cfg.platform.shell.timeoutSeconds * 1000);
+        return `${r.timedOut ? "Timed out. " : ""}Exit code ${r.code}.\n${r.out || "(no output)"}`;
+      }
+    }
+    return `Unknown tool ${name}.`;
+  }
+
+  /** A background job finished: say so on stage (if anyone is listening) and in the inbox. */
+  private report(sceneId: string | undefined, session: Session, cast: Character[], worker: Character, asker: Character, title: string, body: string, emit: Emit) {
+    this.platform?.inbox.add({ source: "delegate", title: `${worker.name}: ${title}`, body, characterId: worker.id });
+    if (!sceneId) return;
+    const speaker = cast.find((c) => c.id === worker.id) ?? cast.find((c) => c.id === asker.id) ?? cast[0];
+    if (!speaker) return;
+    const turnId = newId("t_");
+    const text = speaker.id === worker.id ? `Back with that: ${truncate(stripExpressions(body), 600)}` : `${worker.name} finished: ${truncate(stripExpressions(body), 600)}`;
+    emit({ type: "speaking", turnId, characterId: speaker.id });
+    emit({ type: "token", turnId, characterId: speaker.id, text });
+    emit({ type: "reply", turnId, characterId: speaker.id, text });
+    emit({ type: "done", turnId });
+    session.turns.push({ id: turnId, speaker: speaker.id, text, ts: Date.now() });
+    this.save(sceneId);
+  }
+
+  /** Run a character on a prompt with tools, nobody on stage: tasks, loops and delegated jobs. */
+  async runHeadless(characterId: string, prompt: string, label: string): Promise<string> {
+    const me = this.characters.get(characterId) ?? this.characters.all()[0];
+    if (!me) throw new Error("no characters");
+    const s: Session = { turns: [{ id: newId("t_"), speaker: "user", text: prompt, ts: Date.now() }], summary: "", active: null, greeted: [], lastInsightAt: {} };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6 * 60_000);
+    // approvals still reach any open window; everything else stays quiet
+    const emit: Emit = (e) => {
+      if (e.type === "approval" || e.type === "approval-closed") this.platform?.broadcastAll(e);
+    };
+    try {
+      await this.speak({ turnId: newId("t_"), utterance: prompt, session: s, me, cast: [me], emit, signal: ctrl.signal, headless: label, onHandoff: () => false });
+    } finally {
+      clearTimeout(timer);
+    }
+    const last = s.turns[s.turns.length - 1];
+    return last && last.speaker === me.id ? last.text : "";
+  }
+
+  /** Run fixed workflow steps (the same actions custom commands use), no model needed. */
+  async runWorkflow(characterId: string, steps: WorkflowStep[], label: string): Promise<string> {
+    const me = this.characters.get(characterId) ?? this.characters.all()[0];
+    const cfg = this.config.get();
+    const ctrl = new AbortController();
+    const hands: HandContext = {
+      config: cfg,
+      approve: (title, detail) => this.requestApproval((e) => this.platform?.broadcastAll(e), me?.id ?? "ada", ctrl.signal, title, detail),
+    };
+    const out: string[] = [];
+    for (const step of steps) {
+      if (step.action === "say") {
+        out.push(String(step.args.text ?? ""));
+        continue;
+      }
+      if (step.action === "wait") {
+        await new Promise((r) => setTimeout(r, Math.min(30000, Number(step.args.ms) || 1000)));
+        continue;
+      }
+      const typed: Record<string, unknown> = { ...step.args };
+      if ("unread" in typed) typed.unread = typed.unread === "true";
+      const result = stripImages(await runHand(step.action, typed, hands));
+      this.platform?.audit.record({ kind: "automation", actor: me?.id ?? "scheduler", name: step.action, args: { ...typed, job: label }, result, ok: !/^(failed|error|couldn)/i.test(result) });
+      out.push(speakResult(step.action, result));
+    }
+    return out.join(" ") || "Done.";
+  }
+
+  /** One character privately asks another a question (agent-to-agent). */
+  private async consult(target: Character, asker: Character, question: string, s: Session, castMap: Map<string, Character>, signal: AbortSignal): Promise<string> {
+    const chain = this.brain(target);
+    if (chain.offline) return `I'd need a model connected to weigh in properly on "${truncate(question, 60)}".`;
+    const cfg = this.config.get();
+    const memories =
+      cfg.memory.enabled && target.memory.enabled
+        ? (await this.memory.recall(question, { scopes: this.scopesFor(target), k: 4, minRelevance: 0.1 })).map((m) => m.text)
+        : [];
+    const system =
+      systemPrompt({ me: target, others: [], memories, summary: s.summary, turns: s.turns, now: new Date() }) +
+      `\n\n${asker.name} is asking you privately, off stage. Answer them directly and concisely in a few sentences. No tags.`;
+    const text = await chain.complete(
+      [{ role: "system", content: system }, ...transcript(s.turns.slice(-6), target, castMap), { role: "user", content: `(${asker.name}, privately): ${question}` }],
+      { temperature: 0.6, maxTokens: 350, signal },
+    );
+    return stripExpressions(text) || "(no answer)";
+  }
+
+  private async reflect(sceneId: string, turnId: string, castMap: Map<string, Character>, emit: Emit) {
+    const s = this.session(sceneId);
+    const cfg = this.config.get();
+    const names = new Map([...castMap].map(([id, c]) => [id, c.name]));
+    const brain = this.reflectBrain();
+    const live = !brain.offline;
+
+    const exchange = s.turns.filter((t) => t.id === turnId);
+    const firstSpeaker = castMap.get(exchange.find((t) => t.speaker !== "user")?.speaker ?? "");
+    if (live && exchange.length >= 2 && firstSpeaker?.memory.enabled) {
+      const scope = firstSpeaker.memory.shareWithScene ? SHARED : scopeOf(firstSpeaker.id);
+      const known = (await this.memory.recall(exchange.map((t) => t.text).join(" "), { scopes: [scope], k: 8, touch: false })).map((m) => m.text);
+      const facts = await extractFacts(brain, undefined, exchange, names, known);
+      const added: MemoryItem[] = [];
+      for (const f of facts) {
+        const { item, merged } = await this.memory.add({ text: f.text, importance: f.importance, scope, kind: "fact", source: "reflection" });
+        if (!merged) added.push(item);
+      }
+      if (added.length) emit({ type: "memory", added: added.map(pickMem) });
+    }
+
+    const budget = cfg.memory.workingTurns;
+    if (s.turns.length > budget * 1.5) {
+      const old = s.turns.slice(0, s.turns.length - budget);
+      s.summary = live
+        ? (await summarize(brain, undefined, s.summary, old, names).catch(() => "")) || naiveSummary(s.summary, old, names)
+        : naiveSummary(s.summary, old, names);
+      s.turns = s.turns.slice(-budget);
+      if (live && s.summary) await this.memory.add({ text: `Conversation episode: ${truncate(s.summary, 400)}`, kind: "episode", scope: SHARED, importance: 4, source: "summary" });
+      this.save(sceneId);
+    }
+
+    if (live) {
+      for (const scope of [SHARED, ...[...castMap.keys()].map(scopeOf)]) {
+        const since = s.lastInsightAt[scope] ?? 0;
+        if (this.memory.countSince(since, scope) < cfg.memory.reflectEvery) continue;
+        s.lastInsightAt[scope] = Date.now();
+        const recent = this.memory.list({ scope }).slice(0, 25).map((m) => m.text);
+        const who = scope === SHARED ? "the team" : castMap.get(scope.slice(10))?.name ?? "the character";
+        const found = await insights(brain, undefined, who, recent);
+        const added: MemoryItem[] = [];
+        for (const f of found) {
+          const { item, merged } = await this.memory.add({ text: f.text, importance: f.importance, scope, kind: "insight", source: "insight" });
+          if (!merged) added.push(item);
+        }
+        if (added.length) emit({ type: "memory", added: added.map(pickMem) });
+        this.save(sceneId);
+      }
+    }
+  }
+}
+
+const pickMem = (m: MemoryItem) => ({ id: m.id, text: m.text, kind: m.kind, scope: m.scope, importance: m.importance });
+
+/** Plain-language approval cards for acting on the screen. */
+function describeDesktop(name: string, args: Record<string, any>): { title: string; detail: string } {
+  switch (name) {
+    case "look_at_screen":
+      return { title: "Look at your screen", detail: "Takes a picture of your screen so I can see what is there. It is not saved." };
+    case "take_screenshot":
+      return { title: "Take a screenshot", detail: "Saved to Pictures › ADA Screenshots." };
+    case "click":
+      return { title: `${args.double ? "Double-click" : args.button === "right" ? "Right-click" : "Click"} on your screen`, detail: `At ${Math.round(Number(args.x))}, ${Math.round(Number(args.y))} on the last look at your screen.` };
+    case "click_on":
+      return { title: `Click "${truncate(String(args.name ?? ""), 60)}"`, detail: "In the window in front." };
+    case "type_text":
+      return { title: "Type into the window in front", detail: `${truncate(String(args.text ?? ""), 1500)}${args.enter ? "\n\n…then press Enter." : ""}` };
+    case "press_keys":
+      return { title: `Press ${String(args.keys ?? "")}`, detail: "In the window in front." };
+    default:
+      return { title: `Scroll ${String(args.direction ?? "down")}`, detail: "In the window under the pointer." };
+  }
+}

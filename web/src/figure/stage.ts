@@ -49,7 +49,7 @@ export class Stage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.toneMapping = THREE.NeutralToneMapping; // keeps saturated light saturated (ACES bleaches it toward white)
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.4;
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.OrthographicCamera(-1, 1, WORLD_H / 2, -WORLD_H / 2, -10, 10);
     this.camera.position.z = 5;
@@ -97,7 +97,7 @@ export class Stage {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 1.0, 0.3, 0.3);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.2, 0.34);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
@@ -150,7 +150,7 @@ export class Stage {
     if (!n) return;
     const aspect = this.camera.right / (WORLD_H / 2);
     const worldW = WORLD_H * aspect;
-    const scale = n === 1 ? (aspect < 0.8 ? 0.85 : 1.2) : Math.min(0.9, ((worldW / n) * 0.92) / 1.75);
+    const scale = n === 1 ? (aspect < 0.8 ? 0.85 : 1.2) : Math.min(0.9, ((worldW / n) * 0.96) / 1.95);
     const spacing = Math.min(worldW / n, 1.6 * scale + 0.15);
     this.order.forEach((id, i) => {
       const f = this.figures.get(id);

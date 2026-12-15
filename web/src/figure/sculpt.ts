@@ -1,172 +1,166 @@
+import * as THREE from "three";
 import type { Appearance } from "../../../src/types";
+import { BUST_FEMALE, BUST_INDEX, BUST_MALE, BUST_VERTS } from "./bust-data";
 
 /**
- * The sculpted body: a smooth mannequin bust defined as a signed distance
- * field (blended ellipsoids and capsules, mirrored, so it is always exactly
- * symmetric). The GPU raymarches it; rim light draws the silhouette and light
- * contours wrap the forms. The same field is mirrored in TypeScript below so
- * particles can be scattered on the real surface.
+ * The body: a real human bust. The mesh comes from the MakeHuman base mesh (CC0),
+ * shaped as a young adult with ideal proportions, arms lowered to hang naturally and
+ * the eyes, nose and mouth smoothed away into a mannequin face (see tools/bust).
+ * Two builds share one topology, so any character can sit anywhere between them.
  *
- * Units are figure space: y up, the crown near 0.9, the chin near 0.16, the
+ * Units are figure space: y up, the crown near 0.92, the chin at 0.12, the
  * collarbone notch near -0.2, z towards the viewer.
  */
 
 export interface SculptParams {
   shoulders: number; // x scale of shoulders, arms and torso
   head: number; // head scale
-  bust: number; // 0 none .. 1 full
-  neck: number; // neck thickness scale
-  masc: number; // 0..1 broader chest and pecs
+  bust: number; // 1 feminine .. 0 masculine (used by the line drawing)
+  neck: number; // kept for compatibility
+  masc: number; // 0 feminine .. 1 masculine: blend between the two builds
+  key: string;
 }
 
 export function sculptParams(a: Appearance): SculptParams {
-  const masc = a.build === "masculine" ? 1 : 0;
-  return {
-    shoulders: 0.8 + a.shoulderWidth * 0.22 + masc * 0.08,
-    head: 1.0 + a.headSize * 0.2,
-    bust: a.build === "feminine" ? 1 : a.build === "neutral" ? 0.45 : 0,
-    neck: a.build === "masculine" ? 1.25 : a.build === "neutral" ? 1.1 : 1,
-    masc,
-  };
+  const masc = a.build === "masculine" ? 1 : a.build === "neutral" ? 0.45 : 0;
+  const shoulders = 0.9 + a.shoulderWidth * 0.2;
+  const head = 1.0 + a.headSize * 0.2;
+  return { shoulders, head, bust: 1 - masc, neck: 1, masc, key: `${masc}|${shoulders.toFixed(3)}|${head.toFixed(3)}` };
 }
 
-export const HEAD_C: [number, number, number] = [0, 0.525, 0];
-export const HEART: [number, number, number] = [0, -0.3, 0.2];
+export const HEAD_C: [number, number, number] = [0, 0.525, 0.12];
+export const HEART: [number, number, number] = [0, -0.36, 0.3];
 
-export const sdfGlsl = /* glsl */ `
-uniform vec4 uShape;   // shoulders, head, bust, neck
-uniform float uMasc;
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
-float sdE(vec3 p, vec3 r) {
-  float k0 = length(p / r);
-  float k1 = length(p / (r * r));
-  return k0 * (k0 - 1.0) / max(k1, 1e-5);
+function bytes(b64: string): ArrayBuffer {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
 }
-float sdC(vec3 p, vec3 a, vec3 b, float ra, float rb) {
-  vec3 pa = p - a, ba = b - a;
-  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-  return length(pa - ba * h) - mix(ra, rb, h);
-}
-float smin(float a, float b, float k) {
-  float h = max(k - abs(a - b), 0.0) / k;
-  return min(a, b) - h * h * k * 0.25;
-}
+let base: { f: Float32Array; m: Float32Array; idx: Uint16Array } | null = null;
+const raw = () => (base ??= { f: new Float32Array(bytes(BUST_FEMALE)), m: new Float32Array(bytes(BUST_MALE)), idx: new Uint16Array(bytes(BUST_INDEX)) });
 
-float headSDF(vec3 p) {
-  vec3 q = vec3(abs(p.x), p.y, p.z);
-  float cranium = sdE(p - vec3(0.0, 0.6, -0.01), vec3(0.258, 0.3, 0.275));
-  // the face narrows from the cheekbones to a small, pointed chin
-  // a tapered cone from the cheekbones to the chin gives the face its almond shape
-  float jaw = sdC(p, vec3(0.0, 0.44, 0.02), vec3(0.0, 0.205, 0.085), 0.17, 0.045);
-  jaw = smin(jaw, sdE(p - vec3(0.0, 0.4, 0.03), vec3(0.15, 0.13, 0.16)), 0.05);
-  float d = smin(cranium, jaw, 0.2);
-  float cheek = sdE(q - vec3(0.12, 0.43, 0.12), vec3(0.09, 0.08, 0.08));
-  d = smin(d, cheek, 0.08);
-  float ear = sdE(q - vec3(0.252, 0.512, -0.035), vec3(0.03, 0.064, 0.042));
-  return smin(d, ear, 0.025);
+/** A depth map of the front surface, so lines and particles can sit on the skin. */
+export interface DepthMap {
+  x0: number;
+  y0: number;
+  cell: number;
+  w: number;
+  h: number;
+  z: Float32Array;
 }
 
-float bodySDF(vec3 p) {
-  vec3 q = vec3(abs(p.x), p.y, p.z);
-  float ss = uShape.x, nw = uShape.w;
-  // a long, slender neck
-  float neck = sdC(p, vec3(0.0, 0.34, -0.035), vec3(0.0, -0.12, -0.015), 0.104 * nw, 0.12 * nw);
-  // the two long neck muscles that meet at the collarbone notch
-  float scm = sdC(q, vec3(0.085, 0.27, -0.02), vec3(0.018, -0.12, 0.085), 0.028 * nw, 0.02 * nw);
-  neck = smin(neck, scm, 0.05);
-  // trapezius: a long concave slope from the neck out to high, rounded shoulders
-  float trap = sdC(q, vec3(0.05, 0.07, -0.07), vec3(0.44 * ss, -0.075, -0.04), 0.074 * nw, 0.066);
-  float delt = sdE(q - vec3(0.49 * ss, -0.17, 0.0), vec3(0.135, 0.16, 0.14));
-  float chest = sdE(p - vec3(0.0, -0.42, -0.01), vec3(0.4 * ss, 0.43, 0.23 + 0.03 * uMasc));
-  float waist = sdE(p - vec3(0.0, -1.1, -0.02), vec3(0.33 * ss * (1.0 - 0.08 * (1.0 - uMasc)), 0.75, 0.21));
-  float clav = sdC(q, vec3(0.03, -0.15, 0.15), vec3(0.36 * ss, -0.1, 0.06), 0.012, 0.01);
-  float torso = smin(chest, waist, 0.3);
-  torso = smin(torso, trap, 0.2);
-  torso = smin(torso, clav, 0.06);
-  torso = smin(torso, delt, 0.16);
-  if (uShape.z > 0.02) {
-    float bust = sdE(q - vec3(0.19, -0.45, 0.12), vec3(0.16, 0.145, 0.145) * (0.65 + 0.35 * uShape.z));
-    torso = smin(torso, bust, 0.16);
+interface Built {
+  positions: Float32Array;
+  index: Uint16Array;
+  depth: DepthMap;
+}
+const cache = new Map<string, Built>();
+
+function build(s: SculptParams): Built {
+  const hit = cache.get(s.key);
+  if (hit) return hit;
+  const { f, m, idx } = raw();
+  const pos = new Float32Array(BUST_VERTS * 3);
+  for (let i = 0; i < BUST_VERTS; i++) {
+    let x = f[i * 3] + (m[i * 3] - f[i * 3]) * s.masc;
+    let y = f[i * 3 + 1] + (m[i * 3 + 1] - f[i * 3 + 1]) * s.masc;
+    let z = f[i * 3 + 2] + (m[i * 3 + 2] - f[i * 3 + 2]) * s.masc;
+    // tuck the ears in close to the skull (a mannequin's ears are quiet)
+    const earBand = smooth(0.3, 0.38, y) * (1 - smooth(0.6, 0.68, y));
+    const ax = Math.abs(x);
+    if (earBand > 0 && ax > 0.235) x = Math.sign(x) * (ax - (ax - 0.235) * 0.65 * earBand);
+    // shoulders and torso widen below the neck
+    x *= 1 + (s.shoulders - 1) * (1 - smooth(-0.12, 0.08, y));
+    // the head scales about its centre
+    const k = 1 + (s.head - 1) * smooth(0.04, 0.2, y);
+    x = HEAD_C[0] + (x - HEAD_C[0]) * k;
+    y = HEAD_C[1] + (y - HEAD_C[1]) * k;
+    z = HEAD_C[2] + (z - HEAD_C[2]) * k;
+    pos[i * 3] = x;
+    pos[i * 3 + 1] = y;
+    pos[i * 3 + 2] = z;
   }
-  if (uMasc > 0.02) {
-    float pec = sdE(q - vec3(0.19, -0.33, 0.12), vec3(0.2, 0.12, 0.1));
-    torso = smin(torso, pec, 0.1);
+  const built = { positions: pos, index: idx, depth: depthMap(pos, idx) };
+  cache.set(s.key, built);
+  return built;
+}
+
+/** Rasterise the triangles into a grid of front-most depths (orthographic, looking down -z). */
+function depthMap(pos: Float32Array, idx: Uint16Array): DepthMap {
+  const cell = 0.006,
+    x0 = -1.3,
+    y0 = -2.05;
+  const w = Math.ceil(2.6 / cell),
+    h = Math.ceil(3.15 / cell);
+  const z = new Float32Array(w * h).fill(-Infinity);
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3,
+      b = idx[t + 1] * 3,
+      c = idx[t + 2] * 3;
+    const ax = (pos[a] - x0) / cell,
+      ay = (pos[a + 1] - y0) / cell,
+      az = pos[a + 2];
+    const bx = (pos[b] - x0) / cell,
+      by = (pos[b + 1] - y0) / cell,
+      bz = pos[b + 2];
+    const cx = (pos[c] - x0) / cell,
+      cy = (pos[c + 1] - y0) / cell,
+      cz = pos[c + 2];
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (Math.abs(area) < 1e-9) continue;
+    const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
+      maxX = Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx)));
+    const minY = Math.max(0, Math.floor(Math.min(ay, by, cy))),
+      maxY = Math.min(h - 1, Math.ceil(Math.max(ay, by, cy)));
+    for (let j = minY; j <= maxY; j++) {
+      for (let i = minX; i <= maxX; i++) {
+        const px = i + 0.5,
+          py = j + 0.5;
+        const w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area;
+        const w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area;
+        const w2 = 1 - w0 - w1;
+        if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+        const d = w0 * az + w1 * bz + w2 * cz;
+        const k = j * w + i;
+        if (d > z[k]) z[k] = d;
+      }
+    }
   }
-  // upper arm with a soft bicep, a narrower elbow, then the forearm swelling slightly again
-  float arm = sdC(q, vec3(0.51 * ss, -0.24, 0.0), vec3(0.55 * ss, -1.1, -0.02), 0.106, 0.08);
-  arm = smin(arm, sdE(q - vec3(0.53 * ss, -0.6, 0.02), vec3(0.11, 0.27, 0.105)), 0.08);
-  arm = smin(arm, sdC(q, vec3(0.55 * ss, -1.1, -0.02), vec3(0.59 * ss, -1.75, 0.03), 0.084, 0.066), 0.05);
-  arm = smin(arm, delt, 0.12);
-  float d = smin(torso, arm, 0.035); // keep a crease where the arm meets the body
-  return smin(d, neck, 0.13);
-}
-`;
-
-/* ------------- the same field on the CPU, for placing particles ------------- */
-
-type V3 = [number, number, number];
-const len = (x: number, y: number, z: number) => Math.hypot(x, y, z);
-function sdE(p: V3, r: V3) {
-  const k0 = len(p[0] / r[0], p[1] / r[1], p[2] / r[2]);
-  const k1 = len(p[0] / (r[0] * r[0]), p[1] / (r[1] * r[1]), p[2] / (r[2] * r[2]));
-  return (k0 * (k0 - 1)) / Math.max(k1, 1e-5);
-}
-function sdC(p: V3, a: V3, b: V3, ra: number, rb: number) {
-  const pa: V3 = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
-  const ba: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-  const h = Math.max(0, Math.min(1, (pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2]) / (ba[0] * ba[0] + ba[1] * ba[1] + ba[2] * ba[2])));
-  return len(pa[0] - ba[0] * h, pa[1] - ba[1] * h, pa[2] - ba[2] * h) - (ra + (rb - ra) * h);
-}
-function smin(a: number, b: number, k: number) {
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.min(a, b) - h * h * k * 0.25;
-}
-const sub = (p: V3, c: V3): V3 => [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
-
-export function sculptSDF(p: V3, s: SculptParams): number {
-  // head, scaled about its centre
-  const hp: V3 = [(p[0] - HEAD_C[0]) / s.head + HEAD_C[0], (p[1] - HEAD_C[1]) / s.head + HEAD_C[1], p[2] / s.head];
-  const hq: V3 = [Math.abs(hp[0]), hp[1], hp[2]];
-  const jaw = smin(sdC(hp, [0, 0.44, 0.02], [0, 0.205, 0.085], 0.17, 0.045), sdE(sub(hp, [0, 0.4, 0.03]), [0.15, 0.13, 0.16]), 0.05);
-  let dh = smin(sdE(sub(hp, [0, 0.6, -0.01]), [0.258, 0.3, 0.275]), jaw, 0.2);
-  dh = smin(dh, sdE(sub(hq, [0.12, 0.43, 0.12]), [0.09, 0.08, 0.08]), 0.08);
-  dh = smin(dh, sdE(sub(hq, [0.252, 0.512, -0.035]), [0.03, 0.064, 0.042]), 0.025) * s.head;
-
-  const q: V3 = [Math.abs(p[0]), p[1], p[2]];
-  const ss = s.shoulders,
-    nw = s.neck;
-  let neck = sdC(p, [0, 0.34, -0.035], [0, -0.12, -0.015], 0.104 * nw, 0.12 * nw);
-  neck = smin(neck, sdC(q, [0.085, 0.27, -0.02], [0.018, -0.12, 0.085], 0.028 * nw, 0.02 * nw), 0.05);
-  const trap = sdC(q, [0.05, 0.07, -0.07], [0.44 * ss, -0.075, -0.04], 0.074 * nw, 0.066);
-  const delt = sdE(sub(q, [0.49 * ss, -0.17, 0]), [0.135, 0.16, 0.14]);
-  const chest = sdE(sub(p, [0, -0.42, -0.01]), [0.4 * ss, 0.43, 0.23 + 0.03 * s.masc]);
-  const waist = sdE(sub(p, [0, -1.1, -0.02]), [0.33 * ss * (1 - 0.08 * (1 - s.masc)), 0.75, 0.21]);
-  const clav = sdC(q, [0.03, -0.15, 0.15], [0.36 * ss, -0.1, 0.06], 0.012, 0.01);
-  let torso = smin(chest, waist, 0.3);
-  torso = smin(torso, trap, 0.2);
-  torso = smin(torso, clav, 0.06);
-  torso = smin(torso, delt, 0.16);
-  if (s.bust > 0.02) {
-    const k = 0.65 + 0.35 * s.bust;
-    torso = smin(torso, sdE(sub(q, [0.19, -0.45, 0.12]), [0.16 * k, 0.145 * k, 0.145 * k]), 0.16);
-  }
-  if (s.masc > 0.02) torso = smin(torso, sdE(sub(q, [0.19, -0.33, 0.12]), [0.2, 0.12, 0.1]), 0.1);
-  let arm = sdC(q, [0.51 * ss, -0.24, 0], [0.55 * ss, -1.1, -0.02], 0.106, 0.08);
-  arm = smin(arm, sdE(sub(q, [0.53 * ss, -0.6, 0.02]), [0.11, 0.27, 0.105]), 0.08);
-  arm = smin(arm, sdC(q, [0.55 * ss, -1.1, -0.02], [0.59 * ss, -1.75, 0.03], 0.084, 0.066), 0.05);
-  arm = smin(arm, delt, 0.12);
-  const body = smin(smin(torso, arm, 0.035), neck, 0.13);
-  return smin(body, dh, 0.06);
+  return { x0, y0, cell, w, h, z };
 }
 
-/** March a ray straight into the screen at (x, y); returns the front surface depth or null. */
+/** Depth of the front surface at (x, y), or null where (x, y) is off the body. */
 export function surfaceZ(x: number, y: number, s: SculptParams): number | null {
-  let z = 1.2;
-  for (let i = 0; i < 64; i++) {
-    const d = sculptSDF([x, y, z], s);
-    if (d < 0.002) return z;
-    z -= d * 0.85;
-    if (z < -1.2) return null;
-  }
-  return null;
+  const d = build(s).depth;
+  const i = Math.floor((x - d.x0) / d.cell),
+    j = Math.floor((y - d.y0) / d.cell);
+  if (i < 0 || j < 0 || i >= d.w || j >= d.h) return null;
+  const v = d.z[j * d.w + i];
+  return Number.isFinite(v) ? v : null;
+}
+
+/** Half-width of the silhouette at height y. */
+export function silhouetteHalfWidth(y: number, s: SculptParams): number {
+  const d = build(s).depth;
+  const j = Math.floor((y - d.y0) / d.cell);
+  if (j < 0 || j >= d.h) return 0;
+  let best = 0;
+  for (let i = 0; i < d.w; i++) if (Number.isFinite(d.z[j * d.w + i])) best = Math.max(best, Math.abs(d.x0 + (i + 0.5) * d.cell));
+  return best;
+}
+
+/** The bust as renderable geometry, with smooth normals facing outward. */
+export function bustGeometry(s: SculptParams): THREE.BufferGeometry {
+  const b = build(s);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(b.positions.slice(), 3));
+  g.setIndex(new THREE.BufferAttribute(b.index, 1));
+  g.computeVertexNormals();
+  return g;
 }

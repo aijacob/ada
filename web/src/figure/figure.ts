@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Appearance, Mood } from "../../../src/types";
 import { generateFigure, rng, type FigureGeometry, type Vec2 } from "./genome";
-import { sculptParams, surfaceZ } from "./sculpt";
+import { bustGeometry, sculptParams, surfaceZ } from "./sculpt";
 import { bodyFrag, bodyVert, dustFrag, dustVert, strokeFrag, strokeVert } from "./shaders";
 import { linesFromSvg } from "./svg";
 
@@ -93,7 +93,7 @@ export class LightFigure extends THREE.Group {
   geo!: FigureGeometry;
   private strokes?: THREE.Mesh;
   private dust?: THREE.Points;
-  private fill?: THREE.Mesh;
+  private fill?: THREE.Group;
   private uniforms: Record<string, THREE.IUniform>;
   private born = -1; // seconds since summon; -1 = still an orb
   private summoned = false;
@@ -160,7 +160,8 @@ export class LightFigure extends THREE.Group {
   /** (Re)generate geometry. Cheap enough to call on every Studio slider change. */
   build(appearance: Appearance) {
     this.appearance = appearance;
-    for (const o of [this.strokes, this.dust, this.fill]) if (o) (this.remove(o), o.geometry.dispose());
+    for (const o of [this.strokes, this.dust]) if (o) (this.remove(o), o.geometry.dispose());
+    if (this.fill) (this.remove(this.fill), this.disposeGroup(this.fill));
     this.geo = appearance.svgPaths?.length ? linesFromSvg(appearance.svgPaths) : generateFigure(appearance, this.charId);
     const p = appearance.palette;
     this.uniforms.uCore.value = color(p.core);
@@ -178,11 +179,11 @@ export class LightFigure extends THREE.Group {
     this.uniforms.uShape.value.set(sp.shoulders, sp.head, sp.bust, sp.neck);
     this.uniforms.uMasc.value = sp.masc;
 
-    this.fill = this.buildBody();
+    this.fill = this.buildBody(sp);
     this.fill.visible = !appearance.svgPaths?.length; // a custom silhouette replaces the sculpted body
     this.strokes = this.buildStrokes();
     this.dust = this.buildDust(appearance);
-    this.fill.renderOrder = 1;
+    this.fill.children.forEach((c) => (c.renderOrder = 1));
     this.strokes.renderOrder = 2;
     this.dust.renderOrder = 3;
     this.add(this.fill, this.strokes, this.dust);
@@ -201,24 +202,39 @@ export class LightFigure extends THREE.Group {
     });
   }
 
-  /** A quad over the figure's bounds; its shader raymarches the sculpted bust. */
-  private buildBody() {
-    const geo = new THREE.PlaneGeometry(2.3, 3.0, 1, 1);
-    geo.translate(0, -0.35, 0);
+  /** The human bust, plus a slightly inflated back-face shell that glows just past its edge. */
+  private buildBody(sp: ReturnType<typeof sculptParams>) {
+    const geo = bustGeometry(sp);
     const mat = new THREE.ShaderMaterial({
-      uniforms: this.uniforms,
+      uniforms: { ...this.uniforms, uInflate: { value: 0 }, uShell: { value: 0 } },
       vertexShader: bodyVert,
       fragmentShader: bodyFrag,
       transparent: true,
-      depthWrite: false,
-      depthTest: false,
+      depthWrite: true,
+      depthTest: true,
+      side: THREE.FrontSide,
       blending: THREE.CustomBlending,
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
     });
-    const m = new THREE.Mesh(geo, mat);
-    m.frustumCulled = false;
-    return m;
+    const body = new THREE.Mesh(geo, mat);
+    body.frustumCulled = false;
+    const shellMat = new THREE.ShaderMaterial({
+      uniforms: { ...this.uniforms, uInflate: { value: 0.012 }, uShell: { value: 1 } },
+      vertexShader: bodyVert,
+      fragmentShader: bodyFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const shell = new THREE.Mesh(geo, shellMat);
+    shell.frustumCulled = false;
+    shell.renderOrder = 0;
+    const g = new THREE.Group();
+    g.add(shell, body);
+    return g;
   }
 
   private buildStrokes() {
@@ -232,7 +248,7 @@ export class LightFigure extends THREE.Group {
   private buildDust(a: Appearance) {
     const r = rng(this.charId + "dust");
     const lines = this.geo.lines;
-    const total = Math.round(2600 + a.dust * 6500);
+    const total = Math.round(4000 + a.dust * 10000);
     const target: number[] = [],
       zs: number[] = [],
       seed: number[] = [],
@@ -344,8 +360,8 @@ export class LightFigure extends THREE.Group {
   /** Look somewhere. yaw/pitch in radians; positive yaw = the figure's left (screen right). */
   look(where: string | { yaw: number; pitch: number }, holdSeconds = 4) {
     const map: Record<string, { yaw: number; pitch: number }> = {
-      left: { yaw: -0.55, pitch: 0 },
-      right: { yaw: 0.55, pitch: 0 },
+      left: { yaw: -0.36, pitch: 0 },
+      right: { yaw: 0.36, pitch: 0 },
       up: { yaw: 0, pitch: -0.35 },
       down: { yaw: 0, pitch: 0.35 },
       user: { yaw: 0, pitch: 0 },
@@ -458,10 +474,20 @@ export class LightFigure extends THREE.Group {
 
   }
 
+  private disposeGroup(g: THREE.Group) {
+    g.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      }
+    });
+  }
+
   dispose() {
-    for (const o of [this.strokes, this.dust, this.fill]) {
+    for (const o of [this.strokes, this.dust]) {
       o?.geometry.dispose();
       (o?.material as THREE.Material | undefined)?.dispose();
     }
+    if (this.fill) this.disposeGroup(this.fill);
   }
 }

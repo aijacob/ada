@@ -277,7 +277,7 @@ app.link.on("expression", (e) => {
   if (!f) return;
   if (e.kind === "look") {
     const other = app.stage.get(e.value);
-    if (other) f.look({ yaw: other.position.x > f.position.x ? 0.55 : -0.55, pitch: 0 }, 3);
+    if (other) f.look({ yaw: other.position.x > f.position.x ? 0.36 : -0.36, pitch: 0 }, 3);
     else f.look(e.value);
   } else if (e.kind === "mood") f.setMood(e.value);
   else if (e.kind === "gesture") f.doGesture(e.value);

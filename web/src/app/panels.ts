@@ -171,10 +171,9 @@ function studio(tab = "characters") {
           range("Hair volume", a.hairVolume, (v) => ((a.hairVolume = v), preview())),
           range("Shoulders", a.shoulderWidth, (v) => ((a.shoulderWidth = v), preview())),
           range("Head size", a.headSize, (v) => ((a.headSize = v), preview())),
-          range("Energy lines", a.innerLines, (v) => ((a.innerLines = v), preview())),
           range("Glow", a.glow, (v) => ((a.glow = v), preview())),
           range("Particles", a.dust, (v) => ((a.dust = v), preview())),
-          h("div", { class: "rowx" }, toggle("Halo", a.halo, (v) => ((a.halo = v), preview())), toggle("Visor", a.visor, (v) => ((a.visor = v), preview()))),
+          h("div", { class: "rowx" }, toggle("Halo", a.halo, (v) => ((a.halo = v), preview()))),
           h(
             "div",
             { class: "swatches" },

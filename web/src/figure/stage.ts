@@ -88,8 +88,6 @@ export class Stage {
       uPulse: { value: 0 },
       uMoodBright: { value: 1 },
       uGlow: { value: 0.3 },
-      uBlink: { value: 0 },
-      uMouth: { value: 0 },
     };
 
     this.composer = new EffectComposer(this.renderer);

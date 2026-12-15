@@ -39,20 +39,10 @@ ${deform}
 attribute vec4 aGeom;   // centre.xy, tangent.xy
 attribute vec4 aLine;   // side, t, width, tint
 attribute vec4 aMotion; // sway, head, delay, brightness
-attribute vec4 aMeta;   // dist, group, feature, unused
-attribute vec2 aAnchor;
+attribute vec4 aMeta;   // dist, group, unused, unused
 uniform float uThick;
 uniform float uBorn;
-uniform float uBlink;
-uniform float uMouth;
 
-float aFeature;
-vec2 feature(vec2 p) {
-  if (aFeature > 0.5 && aFeature < 1.5) p.y = aAnchor.y + (p.y - aAnchor.y) * (1.0 - 0.92 * uBlink);
-  else if (aFeature > 1.5 && aFeature < 2.5) p.y += uMouth * uHeadR * 0.025;
-  else if (aFeature > 2.5) p.y -= uMouth * uHeadR * 0.11 * (1.0 - pow(abs(p.x - aAnchor.x) / (uHeadR * 0.26), 2.0));
-  return p;
-}
 varying float vSide;
 varying float vT;
 varying float vTint;
@@ -61,18 +51,19 @@ varying float vBright;
 varying float vDist;
 varying float vGroup;
 varying float vSeed;
+varying float vY;
 
 void main() {
   vec2 aCenter = aGeom.xy, aTangent = aGeom.zw;
   float aSide = aLine.x, aT = aLine.y, aWidth = aLine.z, aTint = aLine.w;
   float aSway = aMotion.x, aHead = aMotion.y, aDelay = aMotion.z, aBright = aMotion.w;
   float aDist = aMeta.x, aGroup = aMeta.y;
-  aFeature = aMeta.z;
-  vec2 c = deform(feature(aCenter), aHead, aSway, aDelay, aT);
-  vec2 c2 = deform(feature(aCenter + aTangent * 0.006), aHead, aSway, aDelay, aT);
+  vec2 c = deform(aCenter, aHead, aSway, aDelay, aT);
+  vec2 c2 = deform(aCenter + aTangent * 0.006, aHead, aSway, aDelay, aT);
   vec2 dir = normalize(c2 - c + vec2(1e-6, 0.0));
   vec2 n = vec2(-dir.y, dir.x);
   vec2 pos = c + n * aSide * aWidth * uThick;
+  vY = c.y;
   vSide = aSide;
   vT = aT;
   vTint = aTint;
@@ -105,6 +96,7 @@ varying float vBright;
 varying float vDist;
 varying float vGroup;
 varying float vSeed;
+varying float vY;
 
 void main() {
   if (vReveal < 0.0) discard;
@@ -117,7 +109,7 @@ void main() {
   float tip = smoothstep(0.35, 0.0, vReveal);
   col += uCore * core * tip * 2.5;
   // thinking: sparks run along the inner lines
-  float run = smoothstep(0.93, 1.0, fract(vT * 1.6 - uTime * 0.85 + vSeed)) * step(2.5, vGroup) * step(vGroup, 3.5);
+  float run = smoothstep(0.93, 1.0, fract(vT * 1.6 - uTime * 0.85 + vSeed)) * step(vGroup, 4.5);
   // speaking: light pulses out from the heart
   float heart = exp(-vDist * 2.8);
   float wave = exp(-pow((vDist - uPulse) * 9.0, 2.0)) * step(0.001, uPulse);
@@ -128,7 +120,9 @@ void main() {
   float bead = 0.45 + 1.1 * pow(h, 2.5) * (0.6 + 0.4 * sin(uTime * (2.0 + h * 4.0) + h * 30.0));
   shimmer *= mix(1.0, bead, step(vGroup, 4.5));
   float energy = (1.0 + uTalk * 1.1 * heart + uListen * 0.3 + uThink * run * 3.0 + wave * 2.2) * uMoodBright * shimmer;
-  gl_FragColor = vec4(col * vBright * energy * uDim * 0.62, 1.0);
+  // the body dissolves toward the bottom instead of ending in a hard edge
+  float fade = vGroup > 4.5 ? 1.0 : smoothstep(-1.32, -0.7, vY);
+  gl_FragColor = vec4(col * vBright * energy * uDim * 0.62 * fade, 1.0);
 }
 `;
 
@@ -217,7 +211,8 @@ void main() {
   float show = smoothstep(1.2, 3.6, uBorn);
   float glow = exp(-length(vPos - uHeart) * 3.2);
   vec3 col = uBg * 0.35 + uPrimary * glow * (0.12 + uTalk * 0.18);
-  gl_FragColor = vec4(col, 0.93 * show * mix(0.6, 1.0, uDim));
+  float fade = smoothstep(-1.4, -0.75, vPos.y);
+  gl_FragColor = vec4(col, 0.93 * show * mix(0.6, 1.0, uDim) * fade);
 }
 `;
 

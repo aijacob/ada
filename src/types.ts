@@ -14,9 +14,7 @@ export interface Appearance {
   hairVolume: number; // 0..1
   shoulderWidth: number; // 0..1
   headSize: number; // 0..1
-  innerLines: number; // 0..1, density of energy lines inside the body
   halo: boolean;
-  visor: boolean;
   palette: {
     core: string; // the hottest line colour, usually near white
     primary: string;

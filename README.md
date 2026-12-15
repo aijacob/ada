@@ -21,11 +21,11 @@ Many characters, one cortex, long-term memory, open models with automatic backup
 
 ---
 
-You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her body out of her own heart, line by line and grain by grain, until a face looks back at you. She blinks, her lips move with her voice, her hair drifts, and she turns her head when you ask.
+You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you. Her hair drifts, light pulses from her heart as she speaks, and she turns her head when you ask.
 
-Behind the face is a real assistant. ADA hears you, decides which character should answer, recalls what she knows about you, thinks with whichever model is available, acts on your computer when you ask (with your permission), and remembers what mattered afterwards.
+Behind the light is a real assistant. ADA hears you, decides which character should answer, recalls what she knows about you, thinks with whichever model is available, acts on your computer when you ask (with your permission), and remembers what mattered afterwards.
 
-<p align="center"><img src="docs/screenshots/weave.webp" width="900" alt="Four frames: the intro orb, the orb opening, the body weaving outward from the heart, and the finished figure with a face"></p>
+<p align="center"><img src="docs/screenshots/weave.webp" width="900" alt="Four frames: the intro orb, the orb opening, the body weaving outward from the heart, and the finished silhouette"></p>
 
 ## Quick start
 
@@ -70,13 +70,13 @@ Every character has a persona (role, traits, speaking style, expertise, boundari
 | | Role | Look |
 |---|---|---|
 | **ADA** | your calm, steady everyday ally | violet and gold, long hair |
-| **Orion** | strategist: plans, numbers, pricing, marketing | cyan, short hair, visor |
+| **Orion** | strategist: plans, numbers, pricing, marketing | cyan, short hair |
 | **Juno** | creative partner: ideas, names, design, stories | pink and amber, a bun |
 | **Sage** | patient teacher: science, history, habits | green, flowing hair, halo |
 
 Put up to four on stage together. A scene decides who answers: whoever you're talking to, whoever fits the question best, or everyone in turn. Say a name ("Juno, what do you think?") to pick someone, or "everyone" to hear them all. Characters on stage hear each other, turn to look at whoever is speaking, hand the floor over when someone else knows better, and can quietly consult each other before they answer.
 
-Everything is editable in **Studio** with a live preview: body build, hair style, length and volume, shoulders, head size, energy lines, glow, particle density, halo, visor and four colours. Paste SVG path data to give a character any silhouette you can draw.
+Everything is editable in **Studio** with a live preview: body build, hair style, length and volume, shoulders, head size, glow, particle density, halo and four colours. Paste SVG path data to give a character any silhouette you can draw.
 
 ### The cortex
 
@@ -158,7 +158,7 @@ Use `{slots}` to capture parts of what you say. Steps can open apps, sites and f
 ### Voice
 
 - **Listening**: the browser's speech recognition, Whisper through Groq or OpenAI, or Whisper running privately in the window. Hands-free mode keeps listening; start talking and ADA stops to listen.
-- **Speaking**: free browser voices per character, or OpenAI and ElevenLabs voices. The loudness of the voice drives the glow at the heart and the movement of the lips.
+- **Speaking**: free browser voices per character, or OpenAI and ElevenLabs voices. The loudness of the voice drives the glow that pulses from the heart.
 - **Shortcuts**: <kbd>Space</kbd> talk · <kbd>Esc</kbd> stop · <kbd>Ctrl</kbd> <kbd>K</kbd> type · <kbd>Z</kbd> zen mode · <kbd>F11</kbd> full screen.
 
 ## Security
@@ -197,7 +197,7 @@ Characters are plain JSON. Drop a file into `characters/`, or design one in Stud
   "model": { "provider": "groq" },
   "appearance": {
     "build": "neutral", "hair": "bob", "hairLength": 0.4, "hairVolume": 0.5,
-    "shoulderWidth": 0.55, "headSize": 0.5, "innerLines": 0.6, "halo": false, "visor": false,
+    "shoulderWidth": 0.55, "headSize": 0.5, "halo": false,
     "palette": { "core": "#f5fbff", "primary": "#3d7bff", "accent": "#7dffd2", "background": "#030814" },
     "glow": 0.7, "dust": 0.6
   },

@@ -40,9 +40,7 @@
     "hairVolume": 0.4,
     "shoulderWidth": 0.6,
     "headSize": 0.48,
-    "innerLines": 0.5,
     "halo": true,
-    "visor": false,
     "palette": {
       "core": "#f4fff8",
       "primary": "#2ee39a",

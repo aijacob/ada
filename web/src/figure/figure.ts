@@ -13,8 +13,6 @@ export interface StrokeItem {
   delay: number;
   brightness: number;
   group: number;
-  feature?: number;
-  anchor?: Vec2;
 }
 
 /** Build ribbon geometry for lines of light (packed into a few vec4 attributes). */
@@ -24,7 +22,6 @@ export function strokeGeometry(items: StrokeItem[], dist: (p: Vec2) => number, b
     line: number[] = [],
     motion: number[] = [],
     meta: number[] = [],
-    anchor: number[] = [],
     index: number[] = [];
   let base = 0;
   for (const ln of items) {
@@ -44,8 +41,7 @@ export function strokeGeometry(items: StrokeItem[], dist: (p: Vec2) => number, b
         geom.push(ln.pts[i][0], ln.pts[i][1], tx / len, ty / len);
         line.push(s, t, baseWidth * ln.width * taper, ln.tint);
         motion.push(ln.sway, ln.head[i] ?? 0, ln.delay, ln.brightness);
-        meta.push(d, ln.group, ln.feature ?? 0, 0);
-        anchor.push(ln.anchor?.[0] ?? 0, ln.anchor?.[1] ?? 0);
+        meta.push(d, ln.group, 0, 0);
       }
       if (i < n - 1) {
         const k = base + i * 2;
@@ -60,7 +56,6 @@ export function strokeGeometry(items: StrokeItem[], dist: (p: Vec2) => number, b
   g.setAttribute("aLine", new THREE.Float32BufferAttribute(line, 4));
   g.setAttribute("aMotion", new THREE.Float32BufferAttribute(motion, 4));
   g.setAttribute("aMeta", new THREE.Float32BufferAttribute(meta, 4));
-  g.setAttribute("aAnchor", new THREE.Float32BufferAttribute(anchor, 2));
   g.setIndex(index);
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 5);
   return g;
@@ -109,8 +104,6 @@ export class LightFigure extends THREE.Group {
   private talkTarget = 0;
   focus = 1;
   private focusTarget = 1;
-  private nextBlink = 2 + Math.random() * 3;
-  private blinkT = -1;
 
   constructor(id: string, appearance: Appearance) {
     super();
@@ -143,8 +136,6 @@ export class LightFigure extends THREE.Group {
       uMoodBright: { value: 1 },
       uGlow: { value: appearance.glow },
       uPx: { value: 300 },
-      uBlink: { value: 0 },
-      uMouth: { value: 0 },
     };
     this.build(appearance);
   }
@@ -382,20 +373,6 @@ export class LightFigure extends THREE.Group {
     this.focus = approach(this.focus, this.focusTarget, 3, dt);
     u.uDim.value = this.focus;
 
-    // blink every few seconds, sometimes twice
-    this.nextBlink -= dt;
-    if (this.nextBlink <= 0 && this.blinkT < 0) {
-      this.blinkT = 0;
-      this.nextBlink = 2.5 + Math.random() * 4 + (Math.random() < 0.2 ? -2.2 : 0);
-    }
-    if (this.blinkT >= 0) {
-      this.blinkT += dt;
-      u.uBlink.value = Math.sin(Math.min(1, this.blinkT / 0.16) * Math.PI);
-      if (this.blinkT > 0.16) (this.blinkT = -1), (u.uBlink.value = 0);
-    }
-    // the mouth follows the voice, with a little jitter so it doesn't look mechanical
-    const open = this.state === "talking" ? this.talk * (0.75 + 0.25 * Math.sin(time * 23)) : 0;
-    u.uMouth.value = approach(u.uMouth.value, open, 25, dt);
   }
 
   dispose() {

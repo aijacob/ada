@@ -30,10 +30,6 @@ export interface Line {
   /** Seconds after summoning when this line starts to appear. */
   delay: number;
   brightness: number;
-  /** Face features animate: 1 = eye (blinks), 2 = upper lip, 3 = lower lip (opens when talking). */
-  feature?: number;
-  /** Pivot for the feature: an eye's centre line or the mouth's centre. */
-  anchor?: Vec2;
 }
 
 export interface FigureGeometry {
@@ -119,7 +115,7 @@ export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
 /* ---------- the generator ---------- */
 
 export function generateFigure(a: Appearance, seed: string): FigureGeometry {
-  const r = rng(seed + JSON.stringify([a.build, a.hair, a.innerLines]));
+  const r = rng(seed + JSON.stringify([a.build, a.hair]));
   const lines: Line[] = [];
   const fem = a.build === "feminine",
     masc = a.build === "masculine";
@@ -174,62 +170,6 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
   };
   for (const s of [-1, 1]) add(halfFace(s), { group: "outline", tint: Tint.Core, width: 1.1 });
 
-  // Face: eyes that blink, brows, a nose and lips that move with the voice.
-  const eyeY = hc[1] - rh * 0.02;
-  const eyeIn = rw * 0.17,
-    eyeOut = rw * (fem ? 0.6 : 0.56);
-  const lid = rh * (fem ? 0.085 : 0.065);
-  for (const s of [-1, 1]) {
-    const ec: Vec2 = [s * (eyeIn + eyeOut) / 2, eyeY];
-    const inner: Vec2 = [s * eyeIn, eyeY - rh * 0.005];
-    const outer: Vec2 = [s * eyeOut, eyeY + rh * (fem ? 0.02 : 0.01)];
-    // upper and lower lids
-    add(cubic(inner, [s * lerp(eyeIn, eyeOut, 0.25), eyeY + lid], [s * lerp(eyeIn, eyeOut, 0.75), eyeY + lid * 0.95], outer, 16), {
-      group: "face", tint: Tint.Core, width: 0.55, brightness: 0.95, feature: 1, anchor: ec,
-    });
-    add(cubic(inner, [s * lerp(eyeIn, eyeOut, 0.3), eyeY - lid * 0.55], [s * lerp(eyeIn, eyeOut, 0.75), eyeY - lid * 0.5], outer, 14), {
-      group: "face", tint: Tint.Primary, width: 0.35, brightness: 0.6, feature: 1, anchor: ec,
-    });
-    // iris: a small ring and a bright pupil
-    const ir = rw * 0.075;
-    const ring: Vec2[] = [];
-    for (let i = 0; i <= 24; i++) {
-      const t = (i / 24) * Math.PI * 2;
-      ring.push([ec[0] + Math.cos(t) * ir, ec[1] + rh * 0.012 + Math.sin(t) * ir]);
-    }
-    add(ring, { group: "face", tint: Tint.Accent, width: 0.4, brightness: 1.1, feature: 1, anchor: ec });
-    add([[ec[0] - ir * 0.2, ec[1] + rh * 0.012], [ec[0] + ir * 0.2, ec[1] + rh * 0.012]], { group: "face", tint: Tint.Core, width: 1.3, brightness: 1.6, feature: 1, anchor: ec });
-    // lashes flick at the outer corner
-    if (fem) add(quad(outer, [s * (eyeOut + rw * 0.06), eyeY + lid * 0.9], [s * (eyeOut + rw * 0.1), eyeY + lid * 1.5], 6), { group: "face", tint: Tint.Core, width: 0.35, brightness: 0.7, feature: 1, anchor: ec });
-    // brows
-    const bY = eyeY + rh * (fem ? 0.17 : 0.15);
-    add(cubic([s * rw * 0.14, bY - rh * 0.01], [s * rw * 0.3, bY + rh * 0.05], [s * rw * 0.52, bY + rh * 0.055], [s * rw * 0.7, bY + rh * 0.0], 14), {
-      group: "face", tint: Tint.Core, width: masc ? 0.7 : 0.5, brightness: 0.8,
-    });
-  }
-  // nose: a soft bridge and the base
-  add(cubic([rw * 0.06, eyeY - rh * 0.02], [rw * 0.09, eyeY - rh * 0.18], [rw * 0.1, eyeY - rh * 0.3], [rw * 0.04, eyeY - rh * 0.37], 14), { group: "face", tint: Tint.Primary, width: 0.4, brightness: 0.6 });
-  add(cubic([-rw * 0.12, eyeY - rh * 0.36], [-rw * 0.05, eyeY - rh * 0.42], [rw * 0.05, eyeY - rh * 0.42], [rw * 0.12, eyeY - rh * 0.36], 12), { group: "face", tint: Tint.Core, width: 0.45, brightness: 0.75 });
-  // lips
-  const my = hc[1] - rh * 0.6;
-  const mw = rw * (fem ? 0.3 : 0.32);
-  const mouth: Vec2 = [0, my];
-  add(
-    [
-      ...cubic([-mw, my], [-mw * 0.6, my + rh * 0.03], [-mw * 0.3, my + rh * (fem ? 0.075 : 0.045)], [0, my + rh * 0.035], 12),
-      ...cubic([0, my + rh * 0.035], [mw * 0.3, my + rh * (fem ? 0.075 : 0.045)], [mw * 0.6, my + rh * 0.03], [mw, my], 12).slice(1),
-    ],
-    { group: "face", tint: fem ? Tint.Accent : Tint.Primary, width: 0.5, brightness: 0.85, feature: 2, anchor: mouth },
-  );
-  add(cubic([-mw * 0.92, my - rh * 0.003], [-mw * 0.3, my - rh * 0.02], [mw * 0.3, my - rh * 0.02], [mw * 0.92, my - rh * 0.003], 16), { group: "face", tint: Tint.Core, width: 0.45, brightness: 0.9, feature: 2, anchor: mouth });
-  add(cubic([-mw, my], [-mw * 0.55, my - rh * (fem ? 0.11 : 0.07)], [mw * 0.55, my - rh * (fem ? 0.11 : 0.07)], [mw, my], 18), {
-    group: "face", tint: fem ? Tint.Accent : Tint.Primary, width: 0.5, brightness: 0.75, feature: 3, anchor: mouth,
-  });
-  if (a.visor) {
-    add(quad([-rw * 0.95, eyeY + rh * 0.1], [0, eyeY + rh * 0.16], [rw * 0.95, eyeY + rh * 0.1], 24), { group: "face", tint: Tint.Primary, width: 0.8, brightness: 0.9 });
-    add(quad([-rw * 0.95, eyeY - rh * 0.1], [0, eyeY - rh * 0.14], [rw * 0.95, eyeY - rh * 0.1], 24), { group: "face", tint: Tint.Primary, width: 0.5, brightness: 0.6 });
-  }
-
   // Neck, shoulders and arms
   const jaw = (s: number): Vec2 => {
     const p = facePoint(0.42);
@@ -249,77 +189,6 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
     const shoulder = cubic(nb, [s * (nw + 0.15), neckBase - 0.035], [s * (sw - 0.07), shoulderY + 0.055], sh, 22);
     const arm = cubic(sh, [s * (sw + 0.075), shoulderY - 0.1], [s * (armX + 0.035), -0.55], [s * (armX - 0.03), bottom], 30);
     add([...shoulder, ...arm.slice(1)], { group: "outline", tint: Tint.Core, width: 1.15 });
-    // inner arm line (the edge of the torso against the arm)
-    add(cubic([s * (sw - 0.07), shoulderY - 0.2], [s * (sw - 0.1), -0.45], [s * (sw - 0.13), -0.8], [s * (sw - 0.12), bottom], 24), {
-      group: "inner",
-      tint: Tint.Primary,
-      width: 0.7,
-      brightness: 0.8,
-    });
-    // collarbone
-    add(cubic([s * nw * 0.7, neckBase - 0.05], [s * (nw + 0.08), neckBase - 0.1], [s * (sw * 0.6), shoulderY + 0.02], [s * sw * 0.86, shoulderY + 0.03], 16), {
-      group: "inner",
-      tint: Tint.Core,
-      width: 0.6,
-      brightness: 0.8,
-    });
-  }
-
-  // Chest
-  for (const s of [-1, 1]) {
-    if (fem) {
-      add(cubic([0, -0.06], [s * 0.04, -0.46], [s * 0.3, -0.52], [s * sw * 0.8, -0.22], 26), { group: "inner", tint: Tint.Primary, width: 0.7, brightness: 0.7 });
-      add(cubic([s * 0.02, -0.2], [s * 0.12, -0.36], [s * 0.22, -0.4], [s * sw * 0.62, -0.32], 18), {
-        group: "inner",
-        tint: Tint.Accent,
-        width: 0.55,
-        brightness: 0.8,
-      });
-    } else if (masc) {
-      add(cubic([0, 0.0], [s * 0.1, -0.24], [s * 0.3, -0.27], [s * sw * 0.86, -0.1], 24), { group: "inner", tint: Tint.Primary, width: 0.7, brightness: 0.75 });
-    } else {
-      add(cubic([0, -0.02], [s * 0.08, -0.32], [s * 0.28, -0.38], [s * sw * 0.82, -0.16], 24), { group: "inner", tint: Tint.Primary, width: 0.65, brightness: 0.65 });
-    }
-  }
-  // The heart line: neckline V down to the heart, then the sternum.
-  add(
-    [
-      [-nw * 0.9, neckBase - 0.06],
-      [0, heart[1] + 0.12],
-      [nw * 0.9, neckBase - 0.06],
-    ],
-    { group: "inner", tint: Tint.Primary, width: 0.7 },
-  );
-  add(
-    [
-      [0, heart[1] + 0.12],
-      [0, -0.95],
-    ],
-    { group: "inner", tint: Tint.Primary, width: 0.6, brightness: 0.8 },
-  );
-
-  // Energy lines: veins that rise from the heart toward the collarbones and curl out along the ribs.
-  const energyCount = Math.round(4 + a.innerLines * 16);
-  for (let i = 0; i < energyCount; i++) {
-    const s = i % 2 ? 1 : -1;
-    const up = i % 3 !== 2;
-    const start: Vec2 = [s * r() * 0.03, heart[1] + (r() - 0.3) * 0.06];
-    let pts: Vec2[];
-    if (up) {
-      const ex = s * (0.08 + r() * (sw * 0.75));
-      const ey = lerp(heart[1] + 0.1, shoulderY - 0.02, 0.35 + r() * 0.65);
-      pts = cubic(start, [s * (0.02 + r() * 0.06), heart[1] + 0.12 + r() * 0.1], [ex - s * (0.05 + r() * 0.1), ey - 0.06], [ex, ey], 24);
-    } else {
-      const ex = s * (0.12 + r() * (sw * 0.55));
-      const ey = heart[1] - 0.18 - r() * 0.32;
-      pts = cubic(start, [s * (0.04 + r() * 0.05), heart[1] - 0.1], [ex * 0.7, ey + 0.12], [ex, ey + (r() - 0.5) * 0.05], 22);
-    }
-    add(pts, {
-      group: "inner",
-      tint: r() < 0.5 ? Tint.Accent : Tint.Primary,
-      width: 0.3 + r() * 0.3,
-      brightness: 0.45 + r() * 0.4,
-    });
   }
 
   // Hair

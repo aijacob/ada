@@ -367,9 +367,9 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
   const wide = 1 + 0.3 * sp.masc;
   const W = (pts: Vec2[]): Vec2[] => pts.map(([x, y]) => [x * wide, y]);
   // face: crescents of light from the hairline over the cheekbones toward the chin
-  hatch([[0.19, 0.66], [0.215, 0.55], [0.2, 0.42], [0.14, 0.3], [0.06, 0.19]], [[0.14, 0.64], [0.17, 0.55], [0.16, 0.45], [0.12, 0.37]], 2, { tint: Tint.Primary, width: 0.34, brightness: 0.85, head: true, accent: 0 });
+  flow([[0.19, 0.64], [0.21, 0.54], [0.195, 0.43], [0.15, 0.33]], { tint: Tint.Primary, width: 0.26, brightness: 0.45, head: true });
   // the jawline, from under the ear to the chin: it keeps the face readable when the head turns
-  flow([[0.205, 0.42], [0.18, 0.31], [0.14, 0.22], [0.085, 0.16], [0.02, 0.13]], { tint: Tint.Core, width: 0.36, brightness: 0.8, head: true });
+  flow([[0.205, 0.42], [0.18, 0.31], [0.14, 0.22], [0.085, 0.16], [0.02, 0.13]], { tint: Tint.Core, width: 0.3, brightness: 0.6, head: true });
   // neck: the long muscles from behind the ear converge into a V at the collarbone notch
   hatch([[0.14, 0.28], [0.11, 0.15], [0.07, 0.02], [0.03, -0.1], [0.005, -0.16]], W([[0.125, 0.3], [0.13, 0.16], [0.16, 0.04], [0.22, -0.04], [0.3, -0.08]]), 4, { tint: Tint.Primary, width: 0.4, brightness: 0.75 });
   // collarbones, running out and up, then over the top of the shoulder and down the arm
@@ -380,23 +380,15 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
   hatch(W([[0.745, -0.66], [0.77, -0.9], [0.8, -1.15]]), W([[0.57, -0.5], [0.59, -0.76], [0.63, -1.05]]), 3, { tint: Tint.Primary, width: 0.38, brightness: 0.62 });
   if (curvy) {
     // chest: nested chevrons, each sweeping from the collarbone down to a point on the sternum
-    hatch([[0.5, -0.13], [0.43, -0.25], [0.32, -0.36], [0.18, -0.44], [0.06, -0.51], [0.004, -0.57]], [[0.08, -0.18], [0.07, -0.24], [0.05, -0.31], [0.025, -0.38], [0.004, -0.45]], 6, { tint: Tint.Primary, width: 0.5, brightness: 1.0, accent: 0.2 });
-    // the bust: contour arcs that wrap each breast over the top, round the outside and underneath
-    for (const [rad, br] of [[0.19, 1.0], [0.15, 0.8], [0.11, 0.65]] as const) {
-      const pts: Vec2[] = [];
-      for (let d = 125; d >= -140; d -= 16) {
-        const t = (d * Math.PI) / 180;
-        pts.push([0.37 + Math.cos(t) * rad, -0.655 + Math.sin(t) * rad * 0.9]);
-      }
-      flow(pts, { tint: rad > 0.18 ? Tint.Core : Tint.Primary, width: rad > 0.18 ? 0.62 : 0.4, brightness: br });
-    }
+    hatch([[0.5, -0.13], [0.43, -0.25], [0.32, -0.36], [0.18, -0.44], [0.06, -0.51], [0.004, -0.57]], [[0.08, -0.18], [0.07, -0.24], [0.05, -0.31], [0.025, -0.38], [0.004, -0.45]], 4, { tint: Tint.Primary, width: 0.48, brightness: 0.95, accent: 0.2 });
+    // one soft curve under each breast, from the centre out to the side
+    flow([[0.03, -0.6], [0.12, -0.69], [0.24, -0.72], [0.34, -0.68], [0.4, -0.58]], { tint: Tint.Primary, width: 0.42, brightness: 0.7, echo: 1 });
     // below: lines converge down the torso towards the waist
-    hatch([[0.5, -0.55], [0.48, -0.78], [0.43, -0.98], [0.42, -1.2]], [[0.06, -0.85], [0.1, -0.96], [0.13, -1.08], [0.15, -1.25]], 4, { tint: Tint.Primary, width: 0.42, brightness: 0.7 });
+    hatch([[0.5, -0.55], [0.48, -0.78], [0.43, -0.98], [0.42, -1.2]], [[0.06, -0.85], [0.1, -0.96], [0.13, -1.08], [0.15, -1.25]], 3, { tint: Tint.Primary, width: 0.4, brightness: 0.6 });
   } else {
     // pectorals: nested curves under each pec, and the chest above them
-    hatch(W([[0.015, -0.24], [0.07, -0.5], [0.2, -0.6], [0.34, -0.58], [0.46, -0.48], [0.52, -0.36]]), W([[0.04, -0.26], [0.09, -0.42], [0.2, -0.5], [0.32, -0.48], [0.42, -0.4], [0.46, -0.32]]), 5, { tint: Tint.Primary, width: 0.5, brightness: 0.95 });
-    hatch(W([[0.015, -0.2], [0.15, -0.21], [0.3, -0.22], [0.45, -0.25]]), W([[0.03, -0.18], [0.15, -0.17], [0.28, -0.16], [0.4, -0.17]]), 2, { tint: Tint.Primary, width: 0.4, brightness: 0.65 });
-    hatch(W([[0.5, -0.55], [0.47, -0.78], [0.43, -1.0], [0.42, -1.2]]), W([[0.06, -0.66], [0.1, -0.82], [0.12, -1.0], [0.13, -1.2]]), 6, { tint: Tint.Primary, width: 0.42, brightness: 0.7 });
+    hatch(W([[0.015, -0.24], [0.07, -0.5], [0.2, -0.6], [0.34, -0.58], [0.46, -0.48], [0.52, -0.36]]), W([[0.04, -0.26], [0.09, -0.42], [0.2, -0.5], [0.32, -0.48], [0.42, -0.4], [0.46, -0.32]]), 2, { tint: Tint.Primary, width: 0.46, brightness: 0.8 });
+    hatch(W([[0.5, -0.55], [0.47, -0.78], [0.43, -1.0], [0.42, -1.2]]), W([[0.06, -0.66], [0.1, -0.82], [0.12, -1.0], [0.13, -1.2]]), 3, { tint: Tint.Primary, width: 0.4, brightness: 0.6 });
   }
   // the sternum seam
   flow([[0.0, -0.17], [0.003, -0.35], [0.004, -0.58]], { tint: Tint.Core, width: 0.55, brightness: 1.1 });

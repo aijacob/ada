@@ -212,7 +212,7 @@ void main() {
   pos -= e * (pos - uHeart) * uListen * 0.012;
   vTint = aTint;
   float tw = 0.55 + 0.45 * sin(uTime * (1.5 + fract(aSeed * 9.1) * 3.0) + aSeed * 60.0);
-  vAlpha = tw * mix(0.9, 0.7, e) * smoothstep(-1.55, -1.0, target.y);
+  vAlpha = tw * mix(0.9, 0.7, e) * smoothstep(-1.3, -0.95, target.y);
   gl_PointSize = aSize * uPx * (1.0 + (1.0 - e) * 0.6);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, mix(0.6, target3.z, e), 1.0);
 }
@@ -296,7 +296,7 @@ void main() {
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   vec3 lp = vLocal;
-  float fadeB = smoothstep(-1.42, -0.98, lp.y);
+  float fadeB = smoothstep(-1.3, -0.95, lp.y);
 
   // weaving: the surface grows outward from the heart with a burning front
   float hd = length(lp - HEART);
@@ -318,7 +318,7 @@ void main() {
   col += uPrimary * max(dot(n, normalize(vec3(0.3, 0.5, 0.8))), 0.0) * 0.01;
   // rim: coloured glow turning into a near-white edge right at the silhouette.
   // brightest along the jaw and cheeks; the crown is under the hair, so it stays quieter
-  float faceRim = (1.0 + 0.8 * smoothstep(0.1, 0.22, lp.y) * (1.0 - smoothstep(0.42, 0.55, lp.y))) * (1.0 - 0.75 * smoothstep(0.58, 0.74, lp.y) * smoothstep(0.05, 0.25, -lp.z + 0.35));
+  float faceRim = (1.0 + 0.8 * smoothstep(0.1, 0.22, lp.y) * (1.0 - smoothstep(0.42, 0.55, lp.y))) * (1.0 - 0.85 * smoothstep(0.56, 0.72, lp.y) * smoothstep(0.05, 0.25, -lp.z + 0.35));
   col += uPrimary * pow(rim, 4.0) * (0.7 + 0.4 * uGlow) * (1.0 + uListen * 0.5) * faceRim;
   col += mix(uPrimary, uCore, 0.7) * pow(rim, 12.0) * 2.0 * faceRim;
   // glitter on the skin, like dust caught in light
@@ -335,7 +335,7 @@ void main() {
   col += uCore * burn * 2.2;
   float alpha = reveal * fadeB;
   vec3 outc = col * alpha + uCore * burn * fadeB * (1.0 - reveal);
-  if (alpha < 0.02 && burn * fadeB < 0.02) discard;
+  if (alpha < 0.08 && burn * fadeB < 0.02) discard;
   gl_FragColor = vec4(clamp(outc, 0.0, 40.0), clamp(alpha, 0.0, 1.0));
 }
 `;

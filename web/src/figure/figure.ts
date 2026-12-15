@@ -374,8 +374,8 @@ export class LightFigure extends THREE.Group {
   /** Look somewhere. yaw/pitch in radians; positive yaw = the figure's left (screen right). */
   look(where: string | { yaw: number; pitch: number }, holdSeconds = 4) {
     const map: Record<string, { yaw: number; pitch: number }> = {
-      left: { yaw: -0.36, pitch: 0 },
-      right: { yaw: 0.36, pitch: 0 },
+      left: { yaw: -0.26, pitch: 0 },
+      right: { yaw: 0.26, pitch: 0 },
       up: { yaw: 0, pitch: -0.35 },
       down: { yaw: 0, pitch: 0.35 },
       user: { yaw: 0, pitch: 0 },

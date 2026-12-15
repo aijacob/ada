@@ -66,6 +66,10 @@ test("expression tags are stripped from speech even when split across chunks", (
 test("body commands are instant; questions are not commands", () => {
   assert.equal(parseBodyCommand("Turn your head to the right")?.value, "right");
   assert.equal(parseBodyCommand("look at me")?.value, "user");
+  assert.equal(parseBodyCommand("turn around")?.value, "spin");
+  assert.equal(parseBodyCommand("show me your profile")?.value, "profile");
+  assert.equal(parseBodyCommand("Juno, show me your back")?.value, "back");
+  assert.equal(parseBodyCommand("turn to the side")?.value, "profile");
   assert.equal(parseBodyCommand("Orion, look left")?.value, "left");
   assert.equal(parseBodyCommand("what's on the left?"), null);
   assert.equal(parseBodyCommand("lean to the right")?.value, "lean-right");

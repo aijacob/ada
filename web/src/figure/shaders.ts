@@ -55,8 +55,8 @@ vec3 unposeHead(vec3 b, float head) {
 // layered sines: cheap, smooth, never visibly repeating
 float wave(float x) { return sin(x) * 0.6 + sin(x * 2.17 + 1.3) * 0.3 + sin(x * 4.41 + 2.1) * 0.1; }
 
-/** Hair wind and inertia (strongest at the tips), breathing, then the pose. Returns screen xy. */
-vec2 deform(vec3 p, float head, float sway, float seed, float t) {
+/** Hair wind and inertia (strongest at the tips), breathing, then the pose. Returns the posed 3D point. */
+vec3 deform(vec3 p, float head, float sway, float seed, float t) {
   vec3 rest = p;
   if (sway > 0.001) {
     float s = sway * uSwayAmt;
@@ -68,7 +68,7 @@ vec2 deform(vec3 p, float head, float sway, float seed, float t) {
     p.xy += s * tip * uSwing;
   }
   p.y += (1.0 - head) * uBreath * 0.006 * (p.y + 1.35);
-  return posed(p, head).xy;
+  return posed(p, head);
 }
 `;
 
@@ -77,7 +77,7 @@ ${pose}
 attribute vec4 aGeom;   // centre.xy, tangent.xy
 attribute vec4 aLine;   // side, t, width, tint
 attribute vec4 aMotion; // sway, head, delay, brightness
-attribute vec4 aMeta;   // dist, group, visibility, z
+attribute vec4 aMeta;   // dist, group, tangent.z, z
 uniform float uThick;
 uniform float uBorn;
 
@@ -90,19 +90,21 @@ varying float vDist;
 varying float vGroup;
 varying float vSeed;
 varying float vY;
-varying float vVis;
 
 void main() {
   vec3 aCenter = vec3(aGeom.xy, aMeta.w);
-  vec2 aTangent = aGeom.zw;
+  vec3 aTangent = vec3(aGeom.zw, aMeta.z);
   float aSide = aLine.x, aT = aLine.y, aWidth = aLine.z, aTint = aLine.w;
   float aSway = aMotion.x, aHead = aMotion.y, aDelay = aMotion.z, aBright = aMotion.w;
   float aDist = aMeta.x, aGroup = aMeta.y;
-  vec2 c = deform(aCenter, aHead, aSway, aDelay, aT);
-  vec2 c2 = deform(aCenter + vec3(aTangent * 0.006, 0.0), aHead, aSway, aDelay, aT);
-  vec2 dir = normalize(c2 - c + vec2(1e-6, 0.0));
+  vec3 c3 = deform(aCenter, aHead, aSway, aDelay, aT);
+  vec3 c4 = deform(aCenter + aTangent * 0.006, aHead, aSway, aDelay, aT);
+  vec2 c = c3.xy;
+  // the ribbon always faces the viewer; a strand pointing straight at us keeps a sane width
+  vec2 dd = c4.xy - c;
+  vec2 dir = length(dd) > 1e-5 ? normalize(dd) : vec2(0.0, 1.0);
   vec2 n = vec2(-dir.y, dir.x);
-  vec2 pos = c + n * aSide * aWidth * uThick;
+  vec3 pos = vec3(c + n * aSide * aWidth * uThick, c3.z);
   vY = c.y;
   vSide = aSide;
   vT = aT;
@@ -110,10 +112,9 @@ void main() {
   vBright = aBright;
   vDist = aDist;
   vGroup = aGroup;
-  vVis = aMeta.z;
   vSeed = fract(aDelay * 17.13);
   vReveal = uBorn - aDelay - aT * 0.9;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 0.0, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
 }
 `;
 
@@ -138,10 +139,9 @@ varying float vDist;
 varying float vGroup;
 varying float vSeed;
 varying float vY;
-varying float vVis;
 
 void main() {
-  if (vReveal < 0.0 || vVis < 0.02) discard;
+  if (vReveal < 0.0) discard;
   float d = abs(vSide);
   float core = exp(-d * d * 70.0);
   // hair is hundreds of overlapping strands: give it a tighter glow so it stays crisp, not foggy
@@ -171,7 +171,7 @@ void main() {
   float energy = (1.0 + uTalk * 1.1 * heart + uListen * 0.3 + uThink * run * 3.0 + wave * 2.2) * uMoodBright * shimmer;
   // the body dissolves toward the bottom instead of ending in a hard edge
   float fade = vGroup > 4.5 ? 1.0 : smoothstep(-1.32, -0.7, vY);
-  gl_FragColor = vec4(col * vBright * energy * uDim * 0.7 * fade * vVis, 1.0);
+  gl_FragColor = vec4(col * vBright * energy * uDim * 0.7 * fade, 1.0);
 }
 `;
 
@@ -202,7 +202,8 @@ void main() {
   float delay = 0.25 + aDist * 1.5 + fract(aSeed * 5.7) * 0.45;
   float p = clamp((uBorn - delay) / 1.5, 0.0, 1.0);
   float e = p * p * (3.0 - 2.0 * p);
-  vec2 target = deform(vec3(aTarget, aZ), aHead, aSway, aSeed, 0.5);
+  vec3 target3 = deform(vec3(aTarget, aZ), aHead, aSway, aSeed, 0.5);
+  vec2 target = target3.xy;
   vec2 dir = target - orb;
   vec2 perp = vec2(-dir.y, dir.x);
   vec2 pos = mix(orb, target, e) + perp * sin(e * 3.14159) * (fract(aSeed * 3.3) - 0.5) * 0.9;
@@ -213,7 +214,7 @@ void main() {
   float tw = 0.55 + 0.45 * sin(uTime * (1.5 + fract(aSeed * 9.1) * 3.0) + aSeed * 60.0);
   vAlpha = tw * mix(0.9, 0.7, e) * smoothstep(-1.55, -1.0, target.y);
   gl_PointSize = aSize * uPx * (1.0 + (1.0 - e) * 0.6);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 0.0, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, mix(0.6, target3.z, e), 1.0);
 }
 `;
 
@@ -317,7 +318,7 @@ void main() {
   col += uPrimary * max(dot(n, normalize(vec3(0.3, 0.5, 0.8))), 0.0) * 0.01;
   // rim: coloured glow turning into a near-white edge right at the silhouette.
   // brightest along the jaw and cheeks; the crown is under the hair, so it stays quieter
-  float faceRim = (1.0 + 0.8 * smoothstep(0.1, 0.22, lp.y) * (1.0 - smoothstep(0.42, 0.55, lp.y))) * (1.0 - 0.45 * smoothstep(0.55, 0.75, lp.y));
+  float faceRim = (1.0 + 0.8 * smoothstep(0.1, 0.22, lp.y) * (1.0 - smoothstep(0.42, 0.55, lp.y))) * (1.0 - 0.75 * smoothstep(0.58, 0.74, lp.y) * smoothstep(0.05, 0.25, -lp.z + 0.35));
   col += uPrimary * pow(rim, 4.0) * (0.7 + 0.4 * uGlow) * (1.0 + uListen * 0.5) * faceRim;
   col += mix(uPrimary, uCore, 0.7) * pow(rim, 12.0) * 2.0 * faceRim;
   // glitter on the skin, like dust caught in light
@@ -334,6 +335,7 @@ void main() {
   col += uCore * burn * 2.2;
   float alpha = reveal * fadeB;
   vec3 outc = col * alpha + uCore * burn * fadeB * (1.0 - reveal);
+  if (alpha < 0.02 && burn * fadeB < 0.02) discard;
   gl_FragColor = vec4(clamp(outc, 0.0, 40.0), clamp(alpha, 0.0, 1.0));
 }
 `;

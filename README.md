@@ -177,7 +177,9 @@ ADA is also an agent platform. Everything below lives in the **Console** (the te
 
 ### A body that moves
 
-Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow" or "toss your hair" and the figure does it at once, with no model involved. The torso follows the head, the hair lags and swings with real momentum, and a gusty breeze keeps it moving even at rest. Characters choose these moves themselves while they talk, and moods change the posture: playful sways, curious tilts, focused stills the wind.
+Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow", "toss your hair", "show me your profile", "show me your back" or "turn around" and the figure does it at once, with no model involved. Everything is real 3D: the body is a human mesh, the hair is grown from the scalp and falls over the shoulders and down the back, and every line of light sits on the surface, so the figure holds up from any side. The torso follows the head, the hair lags and swings with real momentum, and a gusty breeze keeps it moving even at rest. Characters choose these moves themselves while they talk, and moods change the posture: playful sways, curious tilts, focused stills the wind.
+
+<p align="center"><img src="docs/screenshots/turntable.webp" width="900" alt="ADA from the front, three-quarter, in profile and from behind, with her hair falling down her back"></p>
 
 <p align="center"><img src="docs/screenshots/motion.webp" width="900" alt="Four frames of ADA: at rest, hair streaming out after a toss, head and shoulders turned with the hair swinging behind, and leaning to one side"></p>
 

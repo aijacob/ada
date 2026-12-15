@@ -16,6 +16,9 @@ const LOOK: [RegExp, string, string][] = [
   [/\blook (?:at me|here|straight|forward)\b|\bface me\b|\beyes on me\b/, "user", "I'm looking at you."],
 ];
 const GESTURE: [RegExp, string, string][] = [
+  [/\b(?:turn|spin) (?:all the way )?(?:a)?round\b|^(?:please )?(?:spin|twirl)\b|\bdo a (?:spin|twirl|turn)\b/, "spin", "Here I go."],
+  [/\b(?:show me your|turn to show your|let me see your) back\b|\bturn your back\b/, "back", "Like this."],
+  [/\b(?:show me your |your )?(?:side )?profile\b|\bturn (?:to the side|sideways)\b|\bside view\b/, "profile", "From the side."],
   [/\blean (?:to (?:the|your) )?left\b/, "lean-left", "Like this."],
   [/\blean (?:to (?:the|your) )?right\b/, "lean-right", "Like this."],
   [/\b(?:toss|flip|shake|swish|let down) (?:your |the )?hair\b|\bhair flip\b/, "hair", "There."],

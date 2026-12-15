@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Appearance, Mood } from "../../../src/types";
 import { generateFigure, rng, type FigureGeometry, type Vec2 } from "./genome";
-import { bustGeometry, sculptParams, surfaceZ } from "./sculpt";
+import { bodyColumn, bustGeometry, sculptParams, surfaceZ } from "./sculpt";
 import { bodyFrag, bodyVert, dustFrag, dustVert, strokeFrag, strokeVert } from "./shaders";
 import { linesFromSvg } from "./svg";
 
@@ -32,11 +32,14 @@ export function strokeGeometry(items: StrokeItem[], dist: (p: Vec2) => number, b
     const n = ln.pts.length;
     if (n < 2) continue;
     for (let i = 0; i < n; i++) {
-      const a = ln.pts[Math.max(0, i - 1)],
-        b = ln.pts[Math.min(n - 1, i + 1)];
+      const ia = Math.max(0, i - 1),
+        ib = Math.min(n - 1, i + 1);
+      const a = ln.pts[ia],
+        b = ln.pts[ib];
       const tx = b[0] - a[0],
-        ty = b[1] - a[1];
-      const len = Math.hypot(tx, ty) || 1;
+        ty = b[1] - a[1],
+        tz = (ln.z?.[ib] ?? 0) - (ln.z?.[ia] ?? 0);
+      const len = Math.hypot(tx, ty, tz) || 1;
       const t = i / (n - 1);
       const taper = Math.min(1, t * 8, (1 - t) * 8) * 0.6 + 0.4;
       const d = dist(ln.pts[i]);
@@ -45,7 +48,7 @@ export function strokeGeometry(items: StrokeItem[], dist: (p: Vec2) => number, b
         geom.push(ln.pts[i][0], ln.pts[i][1], tx / len, ty / len);
         line.push(s, t, baseWidth * ln.width * taper, ln.tint);
         motion.push(ln.sway, ln.head[i] ?? 0, ln.delay, ln.brightness);
-        meta.push(d, ln.group, ln.vis?.[i] ?? 1, ln.z?.[i] ?? 0);
+        meta.push(d, ln.group, tz / len, ln.z?.[i] ?? 0);
       }
       if (i < n - 1) {
         const k = base + i * 2;
@@ -66,6 +69,12 @@ export function strokeGeometry(items: StrokeItem[], dist: (p: Vec2) => number, b
 }
 
 export type FigureState = "idle" | "listening" | "thinking" | "talking";
+
+const GESTURE_SECONDS: Record<string, number> = { bow: 2.2, spin: 3.2, profile: 4.2, back: 4.2 };
+const smooth01 = (x: number) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
 
 const GROUP_ID = { outline: 0, face: 1, hair: 2, inner: 3, halo: 4 } as const;
 
@@ -101,6 +110,8 @@ export class LightFigure extends THREE.Group {
   private mood: Mood = "calm";
   private moodUntil = 0;
   private gesture: { kind: string; t: number } | null = null;
+  /** Extra body turn in radians (Studio's turntable, screenshots). */
+  turn = 0;
   private lookTarget = { yaw: 0, pitch: 0 };
   private lookHold = 0;
   private gaze = { yaw: 0, pitch: 0 };
@@ -196,7 +207,8 @@ export class LightFigure extends THREE.Group {
       fragmentShader,
       transparent: true,
       depthWrite: false,
-      depthTest: false,
+      // real depth: strands and lines that pass behind the body are hidden by it
+      depthTest: true,
       side: THREE.DoubleSide,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
@@ -297,7 +309,9 @@ export class LightFigure extends THREE.Group {
       if (z === null) continue;
       const edgeBias = Math.min(1, Math.abs(x) / (0.75 * sp.shoulders)) ** 2;
       if (r() > 0.35 + 0.65 * edgeBias && y < 0.1) continue;
-      push(x, y, r() < 0.3 ? 2 : r() < 0.65 ? 1 : 0, hw(y), 0, 0.35 + r() * 0.9, z);
+      // most grains on the front, some on the back so the figure is whole from every side
+      const col = r() < 0.72 ? z : bodyColumn(x, y, sp)?.back ?? z;
+      push(x, y, r() < 0.3 ? 2 : r() < 0.65 ? 1 : 0, hw(y), 0, 0.35 + r() * 0.9, col);
       i++;
     }
     for (let i = 0; i < total * 0.05; i++) {
@@ -416,19 +430,27 @@ export class LightFigure extends THREE.Group {
       else if (g.kind === "shake") yaw += Math.sin(g.t * Math.PI * 4) * 0.28 * env;
       else if (g.kind === "bow") pitch += 0.32 * env;
       else if (g.kind === "glow" || g.kind === "pulse") pulse = g.t * 0.9;
-      if (g.t > (g.kind === "bow" ? 2.2 : 1.6)) this.gesture = null;
+      if (g.t > (GESTURE_SECONDS[g.kind] ?? 1.6)) {
+        // a full spin ends where it started: drop the extra turn so it doesn't unwind
+        if (g.kind === "spin") u.uBodyYaw.value -= Math.PI * 2;
+        this.gesture = null;
+      }
     }
 
     // body: turns after the head, leans with mood, bows on command
     const g = this.gesture;
-    const env = g ? Math.sin(Math.min(1, g.t / (g.kind === "bow" ? 2.2 : 1.6)) * Math.PI) : 0;
-    const bodyWant = yaw * 0.45;
+    const env = g ? Math.sin(Math.min(1, g.t / (GESTURE_SECONDS[g.kind] ?? 1.6)) * Math.PI) : 0;
+    // turning the whole body: a held profile, the back, or a full spin
+    const hold = g ? smooth01(g.t / 0.7) * (1 - smooth01((g.t - (GESTURE_SECONDS[g.kind] ?? 1.6) + 0.8) / 0.8)) : 0;
+    const turnWant =
+      g?.kind === "profile" ? 1.45 * hold : g?.kind === "back" ? Math.PI * hold : g?.kind === "spin" ? Math.PI * 2 * smooth01(g.t / (GESTURE_SECONDS.spin - 0.3)) : 0;
+    const bodyWant = yaw * 0.45 + turnWant + this.turn;
     const leanWant =
       (this.mood === "curious" ? 0.02 : this.mood === "playful" ? Math.sin(time * 1.1) * 0.035 : 0) +
       (g?.kind === "lean-left" ? 0.11 * env : g?.kind === "lean-right" ? -0.11 * env : 0) +
       (this.state === "talking" ? Math.sin(time * 1.6) * 0.008 * (0.5 + this.talk) : Math.sin(time * 0.45) * 0.006);
     const bowWant = g?.kind === "bow" ? env : g?.kind === "nod" ? 0.18 * env : 0;
-    u.uBodyYaw.value = approach(u.uBodyYaw.value, bodyWant, 2.6, dt);
+    u.uBodyYaw.value = g?.kind === "spin" ? bodyWant : approach(u.uBodyYaw.value, bodyWant, 2.6, dt);
     u.uLean.value = approach(u.uLean.value, leanWant, 3, dt);
     u.uBow.value = approach(u.uBow.value, bowWant, 5, dt);
 

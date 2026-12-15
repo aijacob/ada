@@ -1,5 +1,6 @@
 import type { Appearance } from "../../../src/types";
-import { sculptParams, silhouetteHalfWidth, surfaceZ } from "./sculpt";
+import { hair3D } from "./hair";
+import { sculptParams, surfaceZ } from "./sculpt";
 
 /**
  * The figure genome: turns a handful of appearance sliders into the lines of
@@ -300,7 +301,7 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
       let run: Vec2[] = [];
       const flush = () => {
         if (run.length > 3) {
-          const z = (p: Vec2) => (surfaceZ(p[0], p[1], sp) ?? 0) + 0.006;
+          const z = (p: Vec2) => (surfaceZ(p[0], p[1], sp) ?? 0) + 0.014;
           const line = run.slice();
           push(line, line.map((p) => (o.head ? 1 : hwFig(p[1]))), { group: "inner", tint: o.tint, width: o.width * 1.2, brightness: o.brightness * 1.4 }, z);
           for (let e = 0; e < (o.echo ?? 0); e++) {
@@ -402,247 +403,31 @@ export function generateFigure(a: Appearance, seed: string): FigureGeometry {
 
   // the genome also draws the hair and halo.
 
-  /* ---- hair: hundreds of fine strands that catch the wind ---- */
-  const vol = a.hairVolume;
-  const len = a.hairLength;
-  // hair lies on a shell just outside the skull, and in front of the shoulders below it
+  /* ---- hair: hundreds of strands grown in 3D (see hair.ts) ---- */
   const hs = headScale;
-  // hair lies just over the skin where it crosses the head or shoulders, else level with the skull
-  const hairDepth = ([x, y]: Vec2) => {
-    const z = surfaceZ(x, y, sp);
-    if (z !== null) return z + 0.025;
-    return y > 0.12 ? 0.12 * hs : 0.1;
+  /** Add a 3D polyline: resampled evenly along its length, depth kept per point. */
+  const push3 = (pts: [number, number, number][], headWeights: number[], o: Opts) => {
+    if (pts.length < 2) return;
+    const acc = [0];
+    for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
+    const total = acc[acc.length - 1];
+    const n = Math.max(2, Math.ceil(total / 0.009) + 1);
+    const xy: Vec2[] = [],
+      zs: number[] = [],
+      hw: number[] = [];
+    for (let k = 0, j = 0; k < n; k++) {
+      const want = (total * k) / (n - 1);
+      while (j < acc.length - 2 && acc[j + 1] < want) j++;
+      const f = (want - acc[j]) / (acc[j + 1] - acc[j] || 1);
+      xy.push([lerp(pts[j][0], pts[j + 1][0], f), lerp(pts[j][1], pts[j + 1][1], f)]);
+      zs.push(lerp(pts[j][2], pts[j + 1][2], f));
+      hw.push(lerp(headWeights[j] ?? 0, headWeights[j + 1] ?? 0, f));
+    }
+    const d0 = Math.min(...xy.map(dist));
+    lines.push({ pts: xy, z: zs, head: hw, sway: 0, brightness: 1, delay: 0.45 + d0 * 1.5 + r() * 0.2, ...o });
   };
-  // hair behind the body only shows where it clears the silhouette (above the shoulders, beside the arms)
-  const behindBody = (p: Vec2) => (p[1] < 0.12 && surfaceZ(p[0], p[1], sp) !== null ? 0 : 1);
-  const hairStrand = (pts: Vec2[], o: { tint: Tint; width: number; brightness: number; root?: number; behind?: boolean; zk?: number; z?: number }) => {
-    const curve = spline(pts, 10);
-    const fig = curve.map((p) => shape(p, p[1] < 470 ? "head" : "body"));
-    // the root follows the head fully; the further down the strand, the more it hangs free
-    const hw = curve.map((p, i) => Math.max(headW(p[1]), 0.85 * (1 - i / curve.length) + 0.15));
-    const { behind, zk, z: fixedZ, ...rest } = o;
-    // outer locks wrap the side of the skull, so they sit deeper than the face: this keeps the
-    // hair on the head (not plastered on the face) when the head turns
-    const skullZ = 0.12 * hs;
-    const depth = (p: Vec2) => {
-      if (fixedZ !== undefined) return fixedZ;
-      const front = hairDepth(p);
-      const z = p[1] > 0.12 ? lerp(front, Math.min(front, skullZ), Math.min(1, (zk ?? 0) * 1.3)) : front;
-      return behind && p[1] < 0.2 ? Math.min(z, -0.12) : z;
-    };
-    push(fig, hw, { group: "hair", sway: 1, ...rest }, depth, behind ? behindBody : undefined);
-  };
-
-  const strands = Math.round(110 + vol * 110);
-  // half-width of the real head at a canvas height (unscaled; shape() applies the head size),
-  // measured from the mesh silhouette so the hair hugs it
-  const sp1 = sculptParams({ ...a, headSize: 0 });
-  const headHalf = (y: number) => silhouetteHalfWidth((500 - y) / 400, sp1) * 400 + 3;
-  /**
-   * Hair is drawn in locks, not single strands: each lock is a shared path that a
-   * handful of strands follow with small, growing offsets. One strand in every lock
-   * catches the light. That clumping is what makes it read as hair rather than rain.
-   */
-  const lock = (base: Vec2[], s: number, o: { k: number; n: number; spread: number; bright: number; accent?: boolean; tipJitter?: number; behind?: boolean }) => {
-    const ph = r() * Math.PI * 2;
-    const amp = 5 + r() * 9;
-    const waved = base.map((p, i) => {
-      const t = smooth(300, 640, p[1]);
-      return [p[0] + s * Math.sin(ph + p[1] * 0.011) * amp * t, p[1]] as Vec2;
-    });
-    for (let m = 0; m < o.n; m++) {
-      const o0 = (r() - 0.5) * 3,
-        o1 = (r() - 0.5) * o.spread;
-      const pts = waved.map((p, i) => [p[0] + s * (o0 + (o1 * i) / waved.length), p[1]] as Vec2);
-      // tips end at slightly different lengths
-      const lastI = pts.length - 1;
-      pts[lastI] = [pts[lastI][0], pts[lastI][1] + (r() - 0.5) * (o.tipJitter ?? 60)];
-      const hi = m === 0 && r() < 0.6;
-      const tint = hi ? Tint.Core : o.accent && m === 1 ? Tint.Accent : Tint.Primary;
-      hairStrand(pts, {
-        tint,
-        width: hi ? 0.28 + r() * 0.1 : 0.12 + r() * 0.1,
-        brightness: o.bright * (hi ? 2.2 : 0.7 + r() * 0.5),
-        behind: o.behind,
-        zk: o.k,
-      });
-    }
-  };
-
-  if (a.hair === "long" || a.hair === "flow" || a.hair === "bob") {
-    const bob = a.hair === "bob";
-    const endY = bob ? 455 + len * 70 : 470 + len * 560;
-    const partX = a.hair === "flow" ? CX - 26 : CX;
-    const locksPerSide = Math.round(16 + vol * 16);
-    const strandsPerLock = Math.max(6, Math.round((strands * 2.2) / (locksPerSide * 2 + 8)));
-    // the main mass: from the parting over the skull, past the temples, over the shoulders
-    for (let side = 0; side < 2; side++) {
-      const s = side ? 1 : -1;
-      const sideSweep = a.hair === "flow" ? (s > 0 ? 18 : -6) : 0;
-      for (let l = 0; l < locksPerSide; l++) {
-        const k = l / Math.max(1, locksPerSide - 1); // 0 = front layer by the face, 1 = outer layer
-        const u = r();
-        const gap = 3 + 20 * k + vol * 10;
-        const yT = 205 + 40 * u;
-        const xT = headHalf(yT) + gap;
-        const rootX = partX + s * (1 + r() * 6) - CX;
-        // front locks trace the hairline (a soft widow's peak, the forehead corners covered);
-        // outer locks run over the curve of the skull
-        const f = Math.pow(k, 0.6);
-        const skull = (deg: number): Vec2 => {
-          const t = (deg * Math.PI) / 180;
-          return [CX + s * Math.sin(t) * (97 + gap), 245 - Math.cos(t) * (113 + gap)];
-        };
-        const s1 = skull(22),
-          s2 = skull(50);
-        const pts: Vec2[] = [
-          [CX + rootX, 133 + r() * 5],
-          [lerp(CX + s * (7 + u * 6), s1[0], f) + rootX * 0.3, lerp(184 + u * 6, s1[1], f)],
-          [lerp(CX + s * (46 + u * 10), s2[0], f), lerp(214 + u * 10, s2[1], f)],
-          [CX + s * xT, Math.max(yT, lerp(250, yT, f))],
-        ];
-        const fallTo = (y: number, extra: number) => {
-          if (y < endY) pts.push([CX + s * extra, y]);
-        };
-        const drop = (y: number) => xT + ((y - yT) / (420 - yT)) * (5 + k * 12);
-        fallTo(300, drop(300));
-        fallTo(370, drop(370));
-        fallTo(430, drop(430) + 4);
-        const back = k > 0.28 && !bob;
-        if (back) {
-          // behind the body: the hair spreads over the back and shows beside the arms
-          fallTo(500, xT + 26 + 60 * k + vol * 10 + sideSweep * 0.3);
-          fallTo(580, 150 + 110 * k + vol * 14 + sideSweep * 0.6);
-          fallTo(680, 170 + 128 * k + vol * 16 + sideSweep);
-          fallTo(790, 178 + 134 * k + vol * 16 + sideSweep * 1.2);
-        } else {
-          // the front layer drapes over the shoulders
-          fallTo(500, xT + 16 + 28 * k + vol * 10 + sideSweep * 0.3);
-          fallTo(580, xT + 30 + 42 * k + vol * 14 + sideSweep * 0.6);
-          fallTo(680, xT + 38 + 52 * k + vol * 16 + sideSweep);
-          fallTo(790, xT + 40 + 58 * k + vol * 16 + sideSweep * 1.2);
-        }
-        const last = pts[pts.length - 1];
-        const tipY = endY - k * 30;
-        if (bob) {
-          // a bob turns under at the ends
-          pts.push([last[0] + s * 4, tipY], [last[0] - s * (10 + 8 * k), tipY + 10]);
-        } else if (tipY > last[1] + 15) {
-          pts.push([last[0] + s * (6 + r() * 10), tipY]);
-        }
-        lock(pts, s, { k, n: strandsPerLock, spread: 14 + 22 * k, bright: 0.27 + (1 - k) * 0.1, accent: r() < 0.5, behind: back });
-      }
-      // face-framing locks: from the parting, across the forehead and down over the cheek
-      const framing = Math.round(3 + vol * 3);
-      for (let l = 0; l < framing; l++) {
-        const t = l / Math.max(1, framing - 1);
-        const inset = 7 - t * 6; // how far onto the face the lock lies: just over its edge
-        const pts: Vec2[] = [
-          [partX + s * (2 + r() * 4), 135 + r() * 4],
-          [CX + s * (26 + t * 12) + (partX - CX) * 0.4, 163 + t * 8],
-          [CX + s * (56 + t * 14), 204 + t * 12],
-          [CX + s * (headHalf(272) - inset), 272],
-          [CX + s * (headHalf(320) - inset * 0.6 + 2), 320],
-          // below the cheekbones the hair falls straight, leaving the jaw and neck clear
-          [CX + s * (headHalf(320) + 4 + t * 6), 380],
-        ];
-        if (!bob || endY > 445) pts.push([CX + s * (headHalf(320) + 10 + t * 10), 445]);
-        if (!bob) {
-          if (endY > 520) pts.push([CX + s * (104 + t * 12 + sideSweep * 0.3), 520]);
-          if (endY > 610) pts.push([CX + s * (110 + t * 12 + sideSweep * 0.6), 610]);
-          if (endY > 720) pts.push([CX + s * (118 + t * 12 + sideSweep), Math.min(endY - 20, 740)]);
-        } else pts.push([CX + s * (70 + t * 6), endY - 6]);
-        lock(pts, s, { k: 0, n: strandsPerLock, spread: 9, bright: 0.34, accent: true, tipJitter: 40 });
-      }
-      // a couple of loose wisps that drift across the face itself
-      for (let l = 0; l < (a.hair === "flow" ? 0 : 1); l++) {
-        const d = 26;
-        hairStrand(
-          [
-            [partX + s * (2 + l * 3), 137],
-            [CX + s * (20 + d), 176],
-            [CX + s * (38 + d), 232],
-            [CX + s * (48 + d * 0.8), 292],
-            [CX + s * (46 + d * 0.6), 340 + r() * 30],
-          ],
-          { tint: Tint.Accent, width: 0.1, brightness: 0.32 },
-        );
-      }
-    }
-    // the parting catches the most light
-    hairStrand([[partX, 132], [partX - 1, 150], [partX - 2, 168]], { tint: Tint.Core, width: 0.4, brightness: 0.65 });
-  } else if (a.hair === "short" || a.hair === "bun") {
-    // close-cropped (or pulled back into a bun): locks from the parting follow the skull
-    const bun = a.hair === "bun";
-    const perSide = Math.round(14 + vol * 8);
-    for (const s of [-1, 1]) {
-      for (let l = 0; l < perSide; l++) {
-        const k = l / (perSide - 1);
-        const gap = (bun ? 2 : 4) + (bun ? 4 : 10) * k + vol * (bun ? 3 : 8);
-        const sk = (deg: number): Vec2 => {
-          const t = (deg * Math.PI) / 180;
-          return [CX + s * Math.sin(t) * (97 + gap), 245 - Math.cos(t) * (113 + gap)];
-        };
-        const tipY = bun ? 236 + 20 * k : 250 + len * 90 + (r() - 0.5) * 16;
-        // front locks run down over the scalp to a clean hairline across the forehead and
-        // temples; the outer locks follow the curve of the skull
-        const f = Math.pow(k, 0.7);
-        const h1: Vec2 = [CX + s * (14 + 10 * (l % 3)), 168 + 6 * (l % 2)];
-        const h2: Vec2 = [CX + s * (58 + 6 * (l % 3)), 188];
-        const mix2 = (p: Vec2, q: Vec2): Vec2 => [lerp(p[0], q[0], f), lerp(p[1], q[1], f)];
-        const pts: Vec2[] = [[CX + s * (1 + r() * 5), 129 - vol * 4], mix2(h1, sk(24 + 10 * k)), mix2(h2, sk(52 + 8 * k)), sk(78)];
-        if (tipY > 255) pts.push([CX + s * (headHalf(Math.min(tipY, 300)) + gap * 0.6), tipY]);
-        lock(pts, s, { k, n: bun ? 4 : 5, spread: 5 + 6 * k, bright: 0.24 + (1 - k) * 0.08, accent: r() < 0.3, tipJitter: 12 });
-      }
-    }
-    // a crisp hairline frames the face, temple to temple, with the sideburns running to the ears
-    for (const s of [-1, 1]) {
-      const line: Vec2[] = [[CX + s * 2, 171], [CX + s * 24, 173], [CX + s * 50, 182], [CX + s * 72, 200], [CX + s * 86, 228], [CX + s * 90, 262], [CX + s * 92, 292]];
-      hairStrand(line, { tint: Tint.Core, width: 0.42, brightness: 0.85 });
-      hairStrand(line.map(([x, y]) => [x + s * 3, y - 3] as Vec2), { tint: Tint.Primary, width: 0.22, brightness: 0.5 });
-    }
-    if (a.hair === "short") {
-      // a light fringe swept to one side across the forehead
-      for (let l = 0; l < 4; l++) {
-        const t = l / 3;
-        lock(
-          [[CX - 10 + l * 6, 132], [CX + 8 + t * 18, 154], [CX + 34 + t * 24, 180 + t * 6], [CX + 58 + t * 26, 200 + t * 10]],
-          1,
-          { k: 0, n: 3, spread: 6, bright: 0.26, tipJitter: 10 },
-        );
-      }
-    }
-    if (a.hair === "bun") {
-      // loose tendrils escape the bun and fall past the cheeks
-      for (const s of [-1, 1]) {
-        for (let l = 0; l < 2; l++) {
-          const inset = 12 - l * 8;
-          lock(
-            [
-              [CX + s * (40 + l * 14), 160],
-              [CX + s * (headHalf(220) - inset - 4), 220],
-              [CX + s * (headHalf(285) - inset), 285],
-              [CX + s * (headHalf(345) - inset * 0.6), 345],
-              [CX + s * (headHalf(395) + 4), 400 + l * 20],
-            ],
-            s,
-            { k: 0, n: 3, spread: 5, bright: 0.3, accent: true, tipJitter: 20 },
-          );
-        }
-      }
-      const c: Vec2 = [CX, 116 - vol * 8]; // high on the back of the head
-      const R = 26 + vol * 18;
-      for (let j = 0; j < 4; j++) {
-        const loop: Vec2[] = [];
-        for (let i = 0; i <= 28; i++) {
-          const t = i / 28;
-          const ang = t * Math.PI * 2 + j * 0.8;
-          const rr = R * (0.55 + 0.45 * t) * (0.85 + j * 0.05);
-          loop.push([c[0] + Math.cos(ang) * rr, c[1] + Math.sin(ang) * rr * 0.8]);
-        }
-        hairStrand(loop, { tint: j % 2 ? Tint.Accent : Tint.Core, width: 0.35, brightness: 0.6, z: -0.05 * hs });
-      }
-    }
+  for (const st of hair3D(a, sp, r)) {
+    push3(st.pts, st.head, { group: "hair", sway: 1, tint: st.tint as Tint, width: st.width, brightness: st.brightness });
   }
 
   /* ---- halo ---- */

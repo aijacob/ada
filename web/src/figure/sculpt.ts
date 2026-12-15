@@ -53,6 +53,8 @@ export interface DepthMap {
   w: number;
   h: number;
   z: Float32Array;
+  /** back-most depth per cell, so hair can lie on the back and shoulders too */
+  zb: Float32Array;
 }
 
 interface Built {
@@ -99,6 +101,7 @@ function depthMap(pos: Float32Array, idx: Uint16Array): DepthMap {
   const w = Math.ceil(2.6 / cell),
     h = Math.ceil(3.15 / cell);
   const z = new Float32Array(w * h).fill(-Infinity);
+  const zb = new Float32Array(w * h).fill(Infinity);
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t] * 3,
       b = idx[t + 1] * 3,
@@ -129,10 +132,11 @@ function depthMap(pos: Float32Array, idx: Uint16Array): DepthMap {
         const d = w0 * az + w1 * bz + w2 * cz;
         const k = j * w + i;
         if (d > z[k]) z[k] = d;
+        if (d < zb[k]) zb[k] = d;
       }
     }
   }
-  return { x0, y0, cell, w, h, z };
+  return { x0, y0, cell, w, h, z, zb };
 }
 
 /** Depth of the front surface at (x, y), or null where (x, y) is off the body. */
@@ -143,6 +147,26 @@ export function surfaceZ(x: number, y: number, s: SculptParams): number | null {
   if (i < 0 || j < 0 || i >= d.w || j >= d.h) return null;
   const v = d.z[j * d.w + i];
   return Number.isFinite(v) ? v : null;
+}
+
+/** Front and back depth of the body at (x, y), or null off the body. */
+export function bodyColumn(x: number, y: number, s: SculptParams): { front: number; back: number } | null {
+  const d = build(s).depth;
+  const i = Math.floor((x - d.x0) / d.cell),
+    j = Math.floor((y - d.y0) / d.cell);
+  if (i < 0 || j < 0 || i >= d.w || j >= d.h) return null;
+  const f = d.z[j * d.w + i];
+  return Number.isFinite(f) ? { front: f, back: d.zb[j * d.w + i] } : null;
+}
+
+/** The skull as an ellipsoid (figure space, head size applied): where hair grows. */
+export function skull(s: SculptParams): { c: [number, number, number]; r: [number, number, number] } {
+  const c: [number, number, number] = [0, 0.59, 0.16 - 0.015 * s.masc];
+  const r: [number, number, number] = [0.245 + 0.01 * s.masc, 0.335, 0.325 + 0.035 * s.masc];
+  return {
+    c: [HEAD_C[0] + (c[0] - HEAD_C[0]) * s.head, HEAD_C[1] + (c[1] - HEAD_C[1]) * s.head, HEAD_C[2] + (c[2] - HEAD_C[2]) * s.head],
+    r: [r[0] * s.head, r[1] * s.head, r[2] * s.head],
+  };
 }
 
 /** Half-width of the silhouette at height y. */

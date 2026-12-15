@@ -12,7 +12,7 @@ Many characters, one cortex, long-term memory, a knowledge base, work that runs 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
 <img alt="Node 20+" src="https://img.shields.io/badge/node-20%2B-9B5CFF?style=flat-square&labelColor=140A24">
-<img alt="Tests" src="https://img.shields.io/badge/tests-36%20passing-9B5CFF?style=flat-square&labelColor=140A24">
+<img alt="Tests" src="https://img.shields.io/badge/tests-47%20passing-9B5CFF?style=flat-square&labelColor=140A24">
 <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline%20too-FFB347?style=flat-square&labelColor=140A24">
 <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-FFB347?style=flat-square&labelColor=140A24">
 </p>
@@ -60,6 +60,26 @@ The desktop app opens full screen, lives in the system tray and starts with your
 | <img src="docs/screenshots/studio.webp" alt="Studio panel with sliders for hair, shoulders, glow and particles, and colour swatches, next to a pink figure with a bun"> | <img src="docs/screenshots/commands.webp" alt="Commands panel with a good morning routine that reads the calendar and checks email"> |
 | **Brains with automatic backups** | **Asks before it acts** |
 | <img src="docs/screenshots/brains.webp" alt="Settings listing the brain chain: Ollama, LM Studio, Groq, OpenRouter and more, each with a key, model and test button"> | <img src="docs/screenshots/approval.webp" alt="An approval card: WhatsApp Gautham Krishna, I am running 10 minutes late, with Yes and No buttons"> |
+| **Work that runs on its own** | **The console** |
+| <img src="docs/screenshots/automations.webp" alt="Automations panel with scheduled tasks and long-running loops"> | <img src="docs/screenshots/console.webp" alt="Console panel with brain health, tools, MCP servers and the audit trail"> |
+
+## Your desktop assistant
+
+| She sees your screen and asks before she acts | Always there, in the corner |
+|---|---|
+| <img src="docs/screenshots/assistant.webp" alt="ADA has looked at a Word document on screen (thumbnail top right) and asks to click Save, with Yes, Always allow and No buttons"> | <img src="docs/screenshots/corner.webp" alt="A small ADA floating in the bottom-right corner of the desktop while a Word document is open"> |
+
+Say "ADA, …" from anywhere. She can:
+
+- **talk** in a natural voice that runs on your computer, free and private
+- **open, create and organise files** anywhere you allow: notes, CSVs, Word documents, folders, moves, the Recycle Bin
+- **use the mouse and keyboard**: look at the screen, click buttons by name, type, press shortcuts, scroll and switch windows
+- **take screenshots** when you ask, saved to Pictures › ADA Screenshots
+- **draft emails** into your Drafts folder, or send them after your yes
+- **type what you say** into any app with dictation, and transcribe voice notes
+- **play, pause and skip music** and change the volume
+
+Everything that touches your screen asks first, with an **Always allow** button for the things you trust her with. Details in [Hands](#hands-your-computer-calendar-email-and-whatsapp) and [Security](#security).
 
 ## What it does
 

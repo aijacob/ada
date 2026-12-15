@@ -47,7 +47,8 @@
       "background": "#0a0414"
     },
     "glow": 0.75,
-    "dust": 0.65
+    "dust": 0.65,
+    "wind": 0.5
   },
   "memory": {
     "enabled": true,

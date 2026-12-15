@@ -19,6 +19,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   halo: false,
   palette: { core: "#fff6ff", primary: "#9b5cff", accent: "#ffb347", background: "#0a0414" },
   glow: 0.7,
+  wind: 0.5,
   dust: 0.6,
 };
 
@@ -77,6 +78,7 @@ export function normalizeCharacter(raw: any, fallbackId?: string): Character {
         background: HEX.test(p.background) ? p.background : da.palette.background,
       },
       glow: num(a.glow, da.glow),
+      wind: num(a.wind, da.wind),
       dust: num(a.dust, da.dust),
       svgPaths: Array.isArray(a.svgPaths)
         ? a.svgPaths.filter((d: unknown) => typeof d === "string" && /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,\s+-]+$/.test(d)).slice(0, 200).map((d: string) => d.slice(0, 20000))

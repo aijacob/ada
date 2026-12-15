@@ -74,7 +74,12 @@ export class Stage {
       uPitch: { value: 0 },
       uRoll: { value: 0 },
       uBreath: { value: 0 },
-      uSwayAmt: { value: 9 },
+      uSwayAmt: { value: 6 },
+      uBodyYaw: { value: 0 },
+      uLean: { value: 0 },
+      uBow: { value: 0 },
+      uWind: { value: new THREE.Vector2(0.25, 0) },
+      uSwing: { value: new THREE.Vector2(0, 0) },
       uHeadC: { value: new THREE.Vector2(0, 99) },
       uHeadR: { value: 0.01 },
       uThick: { value: 1 },
@@ -92,7 +97,7 @@ export class Stage {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.5, 0.22);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.42, 0.3);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
@@ -145,7 +150,7 @@ export class Stage {
     if (!n) return;
     const aspect = this.camera.right / (WORLD_H / 2);
     const worldW = WORLD_H * aspect;
-    const scale = n === 1 ? (aspect < 0.8 ? 0.8 : 1.0) : Math.min(0.92, (worldW / n) * 0.85 / 1.5);
+    const scale = n === 1 ? (aspect < 0.8 ? 0.8 : 1.0) : Math.min(0.9, ((worldW / n) * 0.92) / 1.75);
     const spacing = Math.min(worldW / n, 1.6 * scale + 0.15);
     this.order.forEach((id, i) => {
       const f = this.figures.get(id);

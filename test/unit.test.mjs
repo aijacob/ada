@@ -68,6 +68,8 @@ test("body commands are instant; questions are not commands", () => {
   assert.equal(parseBodyCommand("look at me")?.value, "user");
   assert.equal(parseBodyCommand("Orion, look left")?.value, "left");
   assert.equal(parseBodyCommand("what's on the left?"), null);
+  assert.equal(parseBodyCommand("lean to the right")?.value, "lean-right");
+  assert.equal(parseBodyCommand("toss your hair")?.value, "hair");
 });
 
 const cast = [

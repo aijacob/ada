@@ -10,14 +10,30 @@ uniform float uBreath;
 uniform float uSwayAmt;
 uniform vec2 uHeadC;
 uniform float uHeadR;
+uniform float uBodyYaw;  // the torso turns with the head, a little behind it
+uniform float uLean;     // side lean of the whole body
+uniform float uBow;      // forward bow, 0..1
+uniform vec2 uWind;      // x: steady wind, y: extra gust
+uniform vec2 uSwing;     // hair inertia when the body moves
+
+// layered sines: cheap, smooth, never repeats visibly
+float wave(float x) { return sin(x) * 0.6 + sin(x * 2.17 + 1.3) * 0.3 + sin(x * 4.41 + 2.1) * 0.1; }
 
 vec2 deform(vec2 p, float head, float sway, float seed, float t) {
-  // hair and loose lines drift in the air
-  float s = sway * uSwayAmt;
-  p.x += s * (0.013 * sin(uTime * 0.9 + p.y * 3.1 + seed * 6.0) + 0.006 * sin(uTime * 1.9 + p.y * 7.3 + seed)) * (0.25 + t);
-  p.y += s * 0.004 * sin(uTime * 1.3 + seed * 4.0);
+  vec2 rest = p;
+  // HAIR: wind, flutter and inertia, strongest at the tips, roots stay put
+  if (sway > 0.001) {
+    float s = sway * uSwayAmt;
+    float tip = t * t;
+    float gust = uWind.x * (0.55 + 0.45 * wave(uTime * 0.55 + seed * 3.0 - rest.y * 1.4)) + uWind.y;
+    float flutter = wave(uTime * 2.6 + rest.y * 9.0 + seed * 11.0) * 0.006 + wave(uTime * 5.3 + seed * 7.0 + t * 12.0) * 0.0025;
+    p.x += s * tip * (gust * 0.13 + flutter * (1.2 + 1.5 * uWind.x));
+    p.y += s * tip * abs(gust) * 0.03 + s * t * 0.005 * wave(uTime * 1.1 + seed * 5.0);
+    p += s * tip * uSwing;
+  }
   // breathing lifts the shoulders a touch
   p.y += (1.0 - head) * uBreath * 0.007 * (p.y + 1.35);
+  // HEAD: a 2.5D turn on its own pivot
   if (head > 0.001) {
     vec2 q = p - uHeadC;
     float r = uHeadR;
@@ -30,6 +46,17 @@ vec2 deform(vec2 p, float head, float sway, float seed, float t) {
     o = vec2(o.x * cr - o.y * sr, o.x * sr + o.y * cr);
     p = mix(p, uHeadC + o + vec2(uYaw * 0.025, -uPitch * 0.02), head);
   }
+  // BODY: the torso turns, leans and bows, carrying the head and hair with it
+  float depth = 0.28 * sqrt(max(0.0, 1.0 - p.x * p.x / 0.75));
+  p.x = p.x * cos(uBodyYaw) + sin(uBodyYaw) * depth;
+  vec2 piv = vec2(0.0, -1.7);
+  vec2 d = p - piv;
+  float cl = cos(uLean), sl = sin(uLean);
+  d = vec2(d.x * cl - d.y * sl, d.x * sl + d.y * cl);
+  p = piv + d;
+  float up = smoothstep(-0.9, 1.0, rest.y);
+  p.y -= uBow * 0.07 * up;
+  p.x *= 1.0 + uBow * 0.02 * up;
   return p;
 }
 `;
@@ -101,10 +128,10 @@ varying float vY;
 void main() {
   if (vReveal < 0.0) discard;
   float d = abs(vSide);
-  float core = exp(-d * d * 55.0);
-  float halo = exp(-d * d * 5.5) * (0.35 + 0.35 * uGlow);
-  vec3 line = vTint < 0.5 ? mix(uPrimary, uCore, 0.55) : (vTint < 1.5 ? uPrimary : uAccent);
-  vec3 col = mix(line, uCore, core * 0.85) * (core * 1.5 + halo);
+  float core = exp(-d * d * 70.0);
+  float halo = exp(-d * d * 8.0) * (0.3 + 0.3 * uGlow);
+  vec3 line = vTint < 0.5 ? mix(uPrimary, uCore, 0.3) : (vTint < 1.5 ? uPrimary : uAccent);
+  vec3 col = mix(line * 1.15, uCore, core * 0.7) * (core * 1.7 + halo);
   // the freshly drawn tip burns brighter while the figure weaves itself
   float tip = smoothstep(0.35, 0.0, vReveal);
   col += uCore * core * tip * 2.5;

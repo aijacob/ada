@@ -8,7 +8,7 @@ export const EXPRESSION_KINDS = ["look", "mood", "gesture"] as const;
 export type ExpressionKind = (typeof EXPRESSION_KINDS)[number];
 
 export const LOOK_VALUES = ["left", "right", "up", "down", "user", "center"];
-export const GESTURE_VALUES = ["nod", "shake", "bow", "glow", "pulse"];
+export const GESTURE_VALUES = ["nod", "shake", "bow", "glow", "pulse", "lean-left", "lean-right", "hair"];
 
 const TAG = /\[\[\s*(look|mood|gesture)\s*:\s*([a-z0-9-]{1,40})\s*\]\]/gi;
 

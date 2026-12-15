@@ -172,6 +172,7 @@ function studio(tab = "characters") {
           range("Shoulders", a.shoulderWidth, (v) => ((a.shoulderWidth = v), preview())),
           range("Head size", a.headSize, (v) => ((a.headSize = v), preview())),
           range("Glow", a.glow, (v) => ((a.glow = v), preview())),
+          range("Wind in the hair", a.wind ?? 0.5, (v) => { a.wind = v; const f = app.stage.get(c.id); if (f) f.wind = v; }),
           range("Particles", a.dust, (v) => ((a.dust = v), preview())),
           h("div", { class: "rowx" }, toggle("Halo", a.halo, (v) => ((a.halo = v), preview()))),
           h(
@@ -182,7 +183,7 @@ function studio(tab = "characters") {
             ),
           ),
           h("details", null, h("summary", { class: "muted" }, "Custom silhouette (SVG paths)"), field("Paste SVG path data, one path per line. Replaces the generated body.", area((a.svgPaths ?? []).join("\n"), (v) => ((a.svgPaths = v.split("\n").map((s) => s.trim()).filter(Boolean)), preview()), 4))),
-          h("div", { class: "rowx" }, h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.dismiss() || setTimeout(() => app.stage.get(c.id)?.summon(), 300) }, "Replay the weave"), h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.doGesture("nod") }, "Nod"), h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.look("left") }, "Look left"), h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.setMood("joy") }, "Joy")),
+          h("div", { class: "rowx" }, h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.dismiss() || setTimeout(() => app.stage.get(c.id)?.summon(), 300) }, "Replay the weave"), h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.doGesture("nod") }, "Nod"), h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.look("left") }, "Look left"), h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.setMood("joy") }, "Joy"), h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.doGesture("hair") }, "Toss hair"), h("button", { class: "b small", onclick: () => app.stage.get(c.id)?.doGesture("lean-right") }, "Lean")),
         ),
         sec(
           "Voice",

@@ -21,7 +21,7 @@ Many characters, one cortex, long-term memory, open models with automatic backup
 
 ---
 
-You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you. Her hair drifts, light pulses from her heart as she speaks, and she turns her head when you ask.
+You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you: a sculpted bust traced in glowing contour lines, with hair made of hundreds of fine strands. A breeze moves through her hair in gusts, light pulses from her heart as she speaks, and when you ask her to turn, lean, bow or toss her hair, her whole body moves and her hair swings after it.
 
 Behind the light is a real assistant. ADA hears you, decides which character should answer, recalls what she knows about you, thinks with whichever model is available, acts on your computer when you ask (with your permission), and remembers what mattered afterwards.
 
@@ -76,7 +76,7 @@ Every character has a persona (role, traits, speaking style, expertise, boundari
 
 Put up to four on stage together. A scene decides who answers: whoever you're talking to, whoever fits the question best, or everyone in turn. Say a name ("Juno, what do you think?") to pick someone, or "everyone" to hear them all. Characters on stage hear each other, turn to look at whoever is speaking, hand the floor over when someone else knows better, and can quietly consult each other before they answer.
 
-Everything is editable in **Studio** with a live preview: body build, hair style, length and volume, shoulders, head size, glow, particle density, halo and four colours. Paste SVG path data to give a character any silhouette you can draw.
+Everything is editable in **Studio** with a live preview: body build, hair style, length and volume, shoulders, head size, glow, particle density, how much the wind moves the hair, halo and four colours. Paste SVG path data to give a character any silhouette you can draw.
 
 ### The cortex
 
@@ -99,7 +99,7 @@ flowchart LR
 - **Recall**: memories ranked by relevance, recency and importance.
 - **Reflexes**: clear requests ("what's on my calendar tomorrow", "open my CV") are recognised without a model, so even tiny local models and the offline brain can act on them.
 - **Deliberate**: the model can call tools: memory, hand-offs, consulting other characters, and your computer.
-- **Act**: speech streams sentence by sentence while inline tags like `[[look:left]]`, `[[mood:joy]]` and `[[gesture:nod]]` move the figure.
+- **Act**: speech streams sentence by sentence while inline tags like `[[look:left]]`, `[[mood:joy]]`, `[[gesture:nod]]`, `[[gesture:lean-left]]` and `[[gesture:hair]]` move the figure.
 - **Reflect**: after the reply, ADA pulls lasting facts out of the exchange, folds old turns into a running summary and, every so often, writes higher-level insights about you.
 
 ### Memory
@@ -155,6 +155,12 @@ Reorder the chain, add any OpenAI-compatible server (vLLM, llama.cpp, a gateway)
 
 Use `{slots}` to capture parts of what you say. Steps can open apps, sites and files, send WhatsApps and emails, read the calendar and inbox, search the web, wait, speak, change mood or look somewhere. Test any phrase in the panel to see exactly what it will do.
 
+### A body that moves
+
+Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow" or "toss your hair" and the figure does it at once, with no model involved. The torso follows the head, the hair lags and swings with real momentum, and a gusty breeze keeps it moving even at rest. Characters choose these moves themselves while they talk, and moods change the posture: playful sways, curious tilts, focused stills the wind.
+
+<p align="center"><img src="docs/screenshots/motion.webp" width="900" alt="Four frames of ADA: at rest, hair streaming out after a toss, head and shoulders turned with the hair swinging behind, and leaning to one side"></p>
+
 ### Voice
 
 - **Listening**: the browser's speech recognition, Whisper through Groq or OpenAI, or Whisper running privately in the window. Hands-free mode keeps listening; start talking and ADA stops to listen.
@@ -199,7 +205,7 @@ Characters are plain JSON. Drop a file into `characters/`, or design one in Stud
     "build": "neutral", "hair": "bob", "hairLength": 0.4, "hairVolume": 0.5,
     "shoulderWidth": 0.55, "headSize": 0.5, "halo": false,
     "palette": { "core": "#f5fbff", "primary": "#3d7bff", "accent": "#7dffd2", "background": "#030814" },
-    "glow": 0.7, "dust": 0.6
+    "glow": 0.7, "dust": 0.6, "wind": 0.5
   },
   "memory": { "enabled": true, "shareWithScene": true },
   "tools": ["remember", "recall", "forget", "web_search", "read_webpage", "find_files", "read_file"]

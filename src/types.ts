@@ -22,6 +22,8 @@ export interface Appearance {
     background: string;
   };
   glow: number; // 0..1
+  /** 0..1 how strongly the wind moves the hair. */
+  wind: number;
   dust: number; // 0..1
   /** Optional custom silhouette: SVG path data, drawn instead of the generated figure. */
   svgPaths?: string[];

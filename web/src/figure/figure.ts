@@ -100,6 +100,12 @@ export class LightFigure extends THREE.Group {
   private lookTarget = { yaw: 0, pitch: 0 };
   private lookHold = 0;
   private gaze = { yaw: 0, pitch: 0 };
+  // hair inertia: a damped spring pushed by how fast the head and body move
+  private swing = { x: 0, y: 0, vx: 0, vy: 0 };
+  private prev = { yaw: 0, pitch: 0, body: 0, lean: 0, bow: 0 };
+  private gustImpulse = 0;
+  /** Wind strength 0..1, set from Studio or the scene. */
+  wind = 0.5;
   private talk = 0;
   private talkTarget = 0;
   focus = 1;
@@ -118,6 +124,11 @@ export class LightFigure extends THREE.Group {
       uRoll: { value: 0 },
       uBreath: { value: 0 },
       uSwayAmt: { value: 1 },
+      uBodyYaw: { value: 0 },
+      uLean: { value: 0 },
+      uBow: { value: 0 },
+      uWind: { value: new THREE.Vector2(0.35, 0) },
+      uSwing: { value: new THREE.Vector2(0, 0) },
       uHeadC: { value: new THREE.Vector2(0, 0.6) },
       uHeadR: { value: 0.25 },
       uHeart: { value: new THREE.Vector2(0, -0.16) },
@@ -151,6 +162,7 @@ export class LightFigure extends THREE.Group {
     this.uniforms.uAccent.value = color(p.accent);
     this.uniforms.uBg.value = color(p.background);
     this.uniforms.uGlow.value = appearance.glow;
+    this.wind = appearance.wind ?? 0.5;
     this.uniforms.uHeadC.value.set(...this.geo.headCenter);
     this.uniforms.uHeadR.value = this.geo.headRadius;
     this.uniforms.uHeart.value.set(...this.geo.heart);
@@ -355,8 +367,46 @@ export class LightFigure extends THREE.Group {
       else if (g.kind === "shake") yaw += Math.sin(g.t * Math.PI * 4) * 0.28 * env;
       else if (g.kind === "bow") pitch += 0.32 * env;
       else if (g.kind === "glow" || g.kind === "pulse") pulse = g.t * 0.9;
-      if (g.t > 1.6) this.gesture = null;
+      if (g.t > (g.kind === "bow" ? 2.2 : 1.6)) this.gesture = null;
     }
+
+    // body: turns after the head, leans with mood, bows on command
+    const g = this.gesture;
+    const env = g ? Math.sin(Math.min(1, g.t / (g.kind === "bow" ? 2.2 : 1.6)) * Math.PI) : 0;
+    const bodyWant = yaw * 0.45;
+    const leanWant =
+      (this.mood === "curious" ? 0.02 : this.mood === "playful" ? Math.sin(time * 1.1) * 0.035 : 0) +
+      (g?.kind === "lean-left" ? 0.11 * env : g?.kind === "lean-right" ? -0.11 * env : 0) +
+      (this.state === "talking" ? Math.sin(time * 1.6) * 0.008 * (0.5 + this.talk) : Math.sin(time * 0.45) * 0.006);
+    const bowWant = g?.kind === "bow" ? env : g?.kind === "nod" ? 0.18 * env : 0;
+    u.uBodyYaw.value = approach(u.uBodyYaw.value, bodyWant, 2.6, dt);
+    u.uLean.value = approach(u.uLean.value, leanWant, 3, dt);
+    u.uBow.value = approach(u.uBow.value, bowWant, 5, dt);
+
+    // hair: spring towards rest, kicked by head and body motion (it lags, then settles)
+    if (g?.kind === "hair" && g.t < dt * 1.5) {
+      this.gustImpulse = 1;
+      this.swing.vx += 1.4; // a flick that swings out, then settles
+      this.swing.vy -= 0.4;
+    }
+    const sp = this.swing;
+    const inv = 1 / Math.max(dt, 1e-3);
+    const vYaw = (yaw - this.prev.yaw) * inv + (u.uBodyYaw.value - this.prev.body) * inv * 0.8 + (u.uLean.value - this.prev.lean) * inv * -1.2;
+    const vPitch = (pitch - this.prev.pitch) * inv + (u.uBow.value - this.prev.bow) * inv * 0.6;
+    const K = 26,
+      D = 5.2;
+    sp.vx += (-K * sp.x - D * sp.vx - vYaw * 1.3) * dt;
+    sp.vy += (-K * sp.y - D * sp.vy + vPitch * 0.5) * dt;
+    sp.x = Math.max(-0.17, Math.min(0.17, sp.x + sp.vx * dt));
+    sp.y = Math.max(-0.08, Math.min(0.08, sp.y + sp.vy * dt));
+    u.uSwing.value.set(sp.x, sp.y);
+    this.prev = { yaw, pitch, body: u.uBodyYaw.value, lean: u.uLean.value, bow: u.uBow.value };
+
+    // wind: a steady breeze with slow gusts, livelier when the mood is up
+    const gusts = 0.5 + 0.5 * Math.sin(time * 0.23 + this.charId.length) * Math.sin(time * 0.61 + 1.7);
+    const moodWind = this.mood === "playful" || this.mood === "joy" ? 1.35 : this.mood === "focused" ? 0.7 : 1;
+    this.gustImpulse = Math.max(0, this.gustImpulse - dt * 0.9);
+    u.uWind.value.set(this.wind * moodWind * (0.55 + 0.7 * gusts), Math.sin(this.gustImpulse * Math.PI) * 0.9);
     u.uYaw.value = yaw;
     u.uPitch.value = pitch;
     u.uRoll.value = roll;

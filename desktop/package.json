@@ -10,8 +10,8 @@
   "scripts": {
     "start": "electron .",
     "bundle": "node scripts/bundle.mjs",
-    "dist:win": "npm run bundle && electron-builder --win nsis",
-    "dist:mac": "npm run bundle && electron-builder --mac dmg",
+    "dist:win": "npm run bundle && electron-builder --win",
+    "dist:mac": "npm run bundle && electron-builder --mac",
     "dist:linux": "npm run bundle && electron-builder --linux AppImage"
   },
   "devDependencies": {
@@ -43,8 +43,7 @@
         {
           "target": "nsis",
           "arch": [
-            "x64",
-            "arm64"
+            "x64"
           ]
         }
       ],

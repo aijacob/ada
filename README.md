@@ -44,7 +44,7 @@ ADA works straight away with her built-in offline brain. For real conversation, 
 
 ### Desktop app for Windows and Mac
 
-Download the latest installer from [Releases](https://github.com/aijacob/ada/releases): **ADA-x.y.z-win-x64.exe** (or arm64) for Windows 10 and 11, **ADA-x.y.z-mac-arm64.dmg** for Apple silicon and **mac-x64.dmg** for Intel Macs. The builds are not code-signed yet: on Windows choose *More info → Run anyway*; on a Mac right-click ADA → *Open* the first time, then allow **Microphone**, **Screen Recording** and **Accessibility** in System Settings › Privacy & Security.
+Download the latest installer from [Releases](https://github.com/aijacob/ada/releases): **ADA-x.y.z-win-x64.exe** for Windows 10 and 11, **ADA-x.y.z-mac-arm64.dmg** for Apple silicon and **mac-x64.dmg** for Intel Macs. The builds are not code-signed yet: on Windows choose *More info → Run anyway*; on a Mac right-click ADA → *Open* the first time, then allow **Microphone**, **Screen Recording** and **Accessibility** in System Settings › Privacy & Security.
 
 Or run and build it yourself:
 

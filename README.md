@@ -12,7 +12,7 @@ Many characters, one cortex, long-term memory, a knowledge base, work that runs 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
 <img alt="Node 20+" src="https://img.shields.io/badge/node-20%2B-9B5CFF?style=flat-square&labelColor=140A24">
-<img alt="Tests" src="https://img.shields.io/badge/tests-47%20passing-9B5CFF?style=flat-square&labelColor=140A24">
+<img alt="Tests" src="https://img.shields.io/badge/tests-57%20passing-9B5CFF?style=flat-square&labelColor=140A24">
 <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline%20too-FFB347?style=flat-square&labelColor=140A24">
 <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-FFB347?style=flat-square&labelColor=140A24">
 </p>
@@ -42,14 +42,27 @@ ADA works straight away with her built-in offline brain. For real conversation, 
 - paste a free [Groq](https://console.groq.com) or [OpenRouter](https://openrouter.ai) key in **Settings → Brains**
 - load an open model into the window itself in **Settings → Brains → Model in this window** (no install, no key)
 
-### Desktop app (full screen)
+### Desktop app for Windows and Mac
+
+Download the latest installer from [Releases](https://github.com/aijacob/ada/releases): **ADA-x.y.z-win-x64.exe** (or arm64) for Windows 10 and 11, **ADA-x.y.z-mac-arm64.dmg** for Apple silicon and **mac-x64.dmg** for Intel Macs. The builds are not code-signed yet: on Windows choose *More info → Run anyway*; on a Mac right-click ADA → *Open* the first time, then allow **Microphone**, **Screen Recording** and **Accessibility** in System Settings › Privacy & Security.
+
+Or run and build it yourself:
 
 ```bash
 npm run desktop          # runs ADA as a full-screen desktop app
-npm run desktop:win      # builds a Windows installer into desktop/release
+npm run desktop:win      # builds the Windows installer into desktop/release
+npm run desktop:mac      # builds the Mac disk images (run this on a Mac)
 ```
 
-The desktop app opens full screen, lives in the system tray and starts with your computer (switch that off in the tray menu). After sign-in it waits quietly in the tray, listening; say her name and she appears as a small figure in the corner of the screen. **Ctrl + Shift + Space** brings her up full size from anywhere.
+Every `v*` tag builds both on GitHub Actions and attaches them to the release.
+
+The desktop app opens full screen, lives in the system tray and starts with your computer (switch that off in the tray menu). After sign-in it waits quietly in the tray, listening; say her name and she appears as a small figure in the corner of the screen.
+
+| Shortcut | What it does |
+|---|---|
+| **Ctrl + Shift + Space** (Cmd on a Mac) | bring ADA up full size and listen |
+| **Ctrl + Alt + Space** (Ctrl + Option on a Mac) | talk: one request, without bringing her to the front |
+| **Esc twice** | stop everything she is doing on the screen |
 
 ## A look inside
 
@@ -80,6 +93,44 @@ Say "ADA, …" from anywhere. She can:
 - **play, pause and skip music** and change the volume
 
 Everything that touches your screen asks first, with an **Always allow** button for the things you trust her with. Details in [Hands](#hands-your-computer-calendar-email-and-whatsapp) and [Security](#security).
+
+## Working in your apps
+
+| A companion shows where she is about to act | Every step in a log, with a countdown before sending |
+|---|---|
+| <img src="docs/screenshots/pilot.webp" alt="A glowing orb with the note Click Save hovers over the Save button of a Word document, while the small ADA sits in the corner"> | <img src="docs/screenshots/steps.webp" alt="ADA's step log listing open Word, look at the screen, click the file, type, save, and a confirmation pill for Click Send with Cancel and Now"> |
+
+Ask for something in an app ("open my meeting notes and add the action items") and ADA works through it the way you would: look, click, type, look again.
+
+- **A companion on the screen.** A small orb of ADA's light flies to wherever she is about to click and shows what she is doing: listening, thinking, working, pointing, paused, error or done.
+- **Background or drive.** In *background* (the default) she presses the app's own buttons where she can, and puts your pointer back after a click, so you can keep working. In *drive* she moves the real mouse; touch the mouse yourself and she pauses. *Assistive* tolerance ignores small movements from head pointers or a tremor.
+- **Dry run.** She plans the steps and points at each place, but never clicks or types.
+- **Guide mode.** She points at things and explains them aloud, one step at a time, so you learn the app and do it yourself.
+- **Private mode.** She only ever sees the one app you name, never the rest of the screen.
+- **Live mode.** Always listening without her name, and she looks at the screen when you say "this" or "here".
+- **Only what changed.** A new picture of the screen goes to the brain only when something on it changed, which saves time and money.
+- **Instant commands.** "Next tab", "new tab", "close tab", "scroll down", "page down", "go back", "refresh", "copy", "paste", "undo", "save it", "zoom in", "switch app", "pause the music": done at once, no model involved.
+- **A countdown before sending or deleting.** Even for things you always allow, a pill with **Cancel** and **Now** gives you a few seconds. Anything that pays or buys always asks, and she never types into a password box.
+- **Stop.** Press **Esc twice**, press **Stop** in the step log, or say "stop". Say "carry on" to continue.
+- **Say the mode.** "Turn on guide mode", "dry run off", "switch to drive mode".
+
+All of these are in **Settings → Hands → Working on your screen**.
+
+### Let other agents use ADA's hands
+
+`ada mcp` makes ADA an [MCP](https://modelcontextprotocol.io) server, so Claude Code, Cursor or your own agent can see the screen and act through her, with ADA's permissions, approvals, countdowns, step log and audit trail. For example, in Claude Code:
+
+```bash
+claude mcp add ada -- node /path/to/ada/dist/server/cli.js mcp
+```
+
+or in any MCP client's config:
+
+```json
+{ "mcpServers": { "ada": { "command": "node", "args": ["/path/to/ada/dist/server/cli.js", "mcp"] } } }
+```
+
+It finds the ADA that is running (the desktop app or `ada start`) by itself. Tools: `ada_observe`, `ada_act`, `ada_point`, `ada_stop`, `ada_status`, `ada_set_mode`.
 
 ## What it does
 
@@ -227,6 +278,8 @@ ADA can touch your files, apps and messages, so it is built to be safe by defaul
 
 - **Ask first.** Sending email or WhatsApp messages always shows an approval card, which you can answer by voice. Opening files, apps and websites asks by default too, and so can reading files, mail and the web.
 - **Reach you choose.** ADA reaches the whole computer, your user folder, or only the folders you list (Settings → Hands). System folders are never written to, replacing a file asks, and deleting only ever moves to the Recycle Bin. Apps outside your mapped list are found among installed apps and always ask before launching. App commands containing shell characters are rejected, and nothing runs through a shell.
+- **Other agents get no more than ADA has.** `ada mcp` goes through the running ADA: the same permissions, approvals, countdowns and audit trail, and only screen tools.
+- **Never a password, never a payment on its own.** ADA refuses to type into password boxes, and clicks that pay, buy or order always ask, even when that tool is always allowed.
 - **The screen is visible.** Every time ADA looks at your screen, a thumbnail shows it. Clicking, typing and screenshots ask first unless you chose **Always allow**. Values reach the system scripts as environment variables, never pasted into script text, and ADA is told never to type passwords, card numbers or codes or to press buy, pay or send on a web page.
 - **Secrets are off limits.** `.env` files, SSH and cloud keys, key stores, wallets and anything named like a password or token are blocked even inside allowed folders.
 - **Local only by default.** The server binds to `127.0.0.1`. Listening beyond this machine requires an access token (one is generated if you don't set it), sent as a bearer token or an HttpOnly, SameSite cookie.

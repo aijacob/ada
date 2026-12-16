@@ -106,7 +106,7 @@ export type CortexEvent =
   | { type: "reply"; turnId: string; characterId: string; text: string }
   | { type: "memory"; added: Pick<MemoryItem, "id" | "text" | "kind" | "scope" | "importance">[] }
   | { type: "brain"; turnId: string; characterId: string; label: string; fallbackFrom?: string; reason?: string }
-  | { type: "approval"; id: string; characterId: string; title: string; detail: string; always?: boolean }
+  | { type: "approval"; id: string; characterId: string; title: string; detail: string; always?: boolean; countdown?: number }
   | { type: "approval-closed"; id: string; ok: boolean }
   | { type: "done"; turnId: string }
   | { type: "error"; turnId?: string; message: string };

@@ -1,7 +1,7 @@
 {
   "name": "ada-desktop",
   "productName": "ADA",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "ADA desktop: your Adaptive Digital Ally, full screen, with access to your PC.",
   "author": "Athul Iyju Jacob <aijacob@oldport.ae>",
   "license": "MIT",
@@ -21,13 +21,67 @@
   "build": {
     "appId": "ae.oldport.ada",
     "productName": "ADA",
-    "copyright": "© 2026 Athul Iyju Jacob · Old Port Solutions",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["main.cjs", "preload.cjs", "build/icon.png"],
-    "extraResources": [{ "from": "bundle", "to": "ada" }],
-    "win": { "target": "nsis", "icon": "build/icon.png" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "ADA" },
-    "mac": { "category": "public.app-category.productivity", "icon": "build/icon.png" },
-    "linux": { "target": "AppImage", "category": "Utility", "icon": "build/icon.png" }
+    "copyright": "\u00a9 2026 Athul Iyju Jacob \u00b7 Old Port Solutions",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "overlay.html",
+      "build/icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "bundle",
+        "to": "ada"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "ADA"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "ADA listens when you talk to her.",
+        "NSAppleEventsUsageDescription": "ADA uses System Events to click, type and switch apps when you ask her to.",
+        "NSScreenCaptureUsageDescription": "ADA looks at your screen when you ask her to help with something on it."
+      }
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Utility",
+      "icon": "build/icon.png"
+    },
+    "artifactName": "ADA-${version}-${os}-${arch}.${ext}",
+    "publish": null
   }
 }

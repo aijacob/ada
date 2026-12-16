@@ -2,7 +2,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { CharacterStore } from "../characters.js";
 import type { ConfigStore } from "../config.js";
-import { DESKTOP_TOOLS, runHand, type HandContext } from "../hands/index.js";
+import { DESKTOP_TOOLS, GUIDE_BLOCKED, runHand, type HandContext } from "../hands/index.js";
+import * as desk from "../hands/desktop.js";
+import { instantCommand, pilotToggle } from "./instant.js";
 import { stripImages, takeImages } from "../hands/images.js";
 import type { MemoryStore } from "../memory/store.js";
 import { BrainChain, embeddingProvider, type BrowserBridge, type ChatMessage } from "../providers/index.js";
@@ -144,18 +146,27 @@ export class Cortex {
     return true;
   }
 
-  private requestApproval(emit: Emit, characterId: string, signal: AbortSignal, title: string, detail: string, always?: string): Promise<boolean> {
+  /**
+   * Ask the user. With countdown, it is a confirmation pill instead: it goes ahead by itself
+   * after that many seconds unless the user presses Cancel (or Now to go straight away).
+   */
+  private requestApproval(emit: Emit, characterId: string, signal: AbortSignal, title: string, detail: string, always?: string, countdown = 0): Promise<boolean> {
     const id = newId("a_");
     return new Promise((resolve) => {
       const done = (ok: boolean) => this.resolveApproval(id, ok) || resolve(ok);
-      this.approvals.set(id, { resolve, emit, always });
-      emit({ type: "approval", id, characterId, title, detail: truncate(detail, 2000), always: !!always });
-      this.platform?.audit.record({ kind: "approval", actor: characterId, name: title, args: { detail: truncate(detail, 300) }, result: "asked", ok: true });
-      const timer = setTimeout(() => {
-        // nobody answered: leave it in the inbox so it is not silently lost
-        if (this.approvals.has(id)) this.platform?.inbox.add({ source: "approval", title: `Needed your OK: ${title}`, body: detail, characterId });
-        done(false);
-      }, APPROVAL_TIMEOUT);
+      this.approvals.set(id, { resolve, emit, always: countdown ? undefined : always });
+      emit({ type: "approval", id, characterId, title, detail: truncate(detail, 2000), always: !countdown && !!always, countdown: countdown || undefined });
+      this.platform?.audit.record({ kind: "approval", actor: characterId, name: title, args: { detail: truncate(detail, 300) }, result: countdown ? `countdown ${countdown}s` : "asked", ok: true });
+      if (countdown) desk.orb("paused", undefined, `${title} in ${countdown}s`);
+      const timer = setTimeout(
+        () => {
+          if (countdown) return done(true);
+          // nobody answered: leave it in the inbox so it is not silently lost
+          if (this.approvals.has(id)) this.platform?.inbox.add({ source: "approval", title: `Needed your OK: ${title}`, body: detail, characterId });
+          done(false);
+        },
+        countdown ? countdown * 1000 + 300 : APPROVAL_TIMEOUT,
+      );
       timer.unref?.();
       const a = this.approvals.get(id)!;
       a.resolve = (ok: boolean) => (clearTimeout(timer), resolve(ok));
@@ -214,6 +225,10 @@ export class Cortex {
     const ctrl = new AbortController();
     this.running.set(sceneId, ctrl);
     const turnId = newId("t_");
+    // a new request clears any earlier stop; the companion shows ADA is thinking
+    desk.setPilot(this.config.get().hands.pilot);
+    desk.beginRun();
+    desk.orb("thinking");
     const s = this.session(sceneId);
     const cast = this.cast(scene);
     const castMap = new Map(cast.map((c) => [c.id, c]));
@@ -254,6 +269,45 @@ export class Cortex {
         s.active = who[who.length - 1] ?? s.active;
         this.save(sceneId);
         return;
+      }
+
+      // Spoken mode switches: guide, dry run, live, drive, background.
+      const toggle = cfg.hands.enabled ? pilotToggle(routing.text) : null;
+      if (toggle) {
+        const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
+        if (id) {
+          this.config.update({ hands: { ...cfg.hands, pilot: { ...cfg.hands.pilot, ...toggle.patch } } });
+          emit({ type: "route", turnId, speakers: [id], reason: "mode switch" });
+          emit({ type: "speaking", turnId, characterId: id });
+          emit({ type: "token", turnId, characterId: id, text: toggle.ack });
+          emit({ type: "reply", turnId, characterId: id, text: toggle.ack });
+          s.turns.push({ id: turnId, speaker: id, text: toggle.ack, ts: Date.now() });
+          this.save(sceneId);
+          return;
+        }
+      }
+
+      // Instant commands ("next tab", "scroll down", "undo"): straight to the keyboard, no model.
+      const instant = cfg.hands.enabled ? instantCommand(routing.text) : null;
+      if (instant && this.permission(instant.tool, instant.args, cfg) !== "deny") {
+        const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
+        if (id) {
+          emit({ type: "route", turnId, speakers: [id], reason: "instant command" });
+          emit({ type: "speaking", turnId, characterId: id });
+          const started = Date.now();
+          const hands: HandContext = { config: cfg, approve: (title, detail) => this.requestApproval(emit, id, ctrl.signal, title, detail) };
+          const result = stripImages(await runHand(instant.tool, instant.args, hands));
+          const ok = !/^(failed|error|couldn|i couldn)/i.test(result) && !/stopped|paused/i.test(result);
+          this.platform?.audit.record({ kind: "command", actor: id, name: instant.tool, args: instant.args, result: `${result} (${Date.now() - started} ms)`, ok });
+          emit({ type: "tool", turnId, characterId: id, name: instant.tool, args: instant.args, result: truncate(result, 300) });
+          const say = ok ? instant.ack : result;
+          emit({ type: "token", turnId, characterId: id, text: say });
+          emit({ type: "reply", turnId, characterId: id, text: say });
+          s.turns.push({ id: turnId, speaker: id, text: say, ts: Date.now() });
+          desk.orb(ok ? "done" : "error");
+          this.save(sceneId);
+          return;
+        }
       }
 
       emit({ type: "route", turnId, speakers: routing.speakers, reason: routing.reason });
@@ -304,8 +358,55 @@ export class Cortex {
       }
     } finally {
       if (this.running.get(sceneId) === ctrl) this.running.delete(sceneId);
+      desk.orb(desk.isStopped() ? "paused" : ctrl.signal.aborted ? "idle" : "done");
       emit({ type: "done", turnId });
     }
+  }
+
+  /**
+   * A screen tool asked for by another agent (through `ada mcp`). Same permissions, same
+   * approvals (shown in ADA's window), same countdowns, same audit trail as ADA's own.
+   */
+  async externalTool(name: string, args: Record<string, unknown>, emit: Emit): Promise<{ text: string; images: { mime: string; data: string }[] }> {
+    const cfg = this.config.get();
+    if (!cfg.hands.enabled) return { text: "Access to the computer is switched off in ADA's settings.", images: [] };
+    desk.setPilot(cfg.hands.pilot);
+    const me = this.characters.get("ada") ?? this.characters.all()[0];
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 120_000);
+    timer.unref?.();
+    const audit = (result: string, ok: boolean) => this.platform?.audit.record({ kind: "tool", actor: "mcp client", name, args, result, ok });
+    try {
+      const perm = this.permission(name, args, cfg);
+      if (perm === "deny") return audit("blocked by permissions", false), { text: `ADA's user has not allowed ${name}.`, images: [] };
+      const risk = riskOf(name, args as Record<string, any>);
+      const harmless = (cfg.hands.pilot?.dryRun || cfg.hands.pilot?.guide) && GUIDE_BLOCKED.has(name);
+      if ((perm === "ask" || risk) && !harmless) {
+        const card = DESKTOP_TOOLS.has(name) ? describeDesktop(name, args as Record<string, any>) : { title: `Another app wants ADA to ${name.replace(/_/g, " ")}`, detail: JSON.stringify(args) };
+        const seconds = perm === "allow" && risk === "send" ? cfg.hands.pilot?.countdown ?? 4 : 0;
+        const ok = await this.requestApproval(emit, me?.id ?? "ada", ctrl.signal, `${card.title} (asked by another app)`, card.detail, undefined, seconds);
+        if (!ok) return audit("declined", false), { text: "The user said no, so it was not done.", images: [] };
+      }
+      desk.orb("working");
+      const hands: HandContext = { config: cfg, approve: (title, detail) => this.requestApproval(emit, me?.id ?? "ada", ctrl.signal, title, detail) };
+      const raw = await runHand(name, args as Record<string, any>, hands);
+      const { text, images } = takeImages(raw);
+      audit(text, !/^(failed|error)/i.test(text));
+      desk.orb(desk.isStopped() ? "paused" : "done");
+      return { text, images: images.map(({ mime, data }) => ({ mime, data })) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Stop everything at once: every running turn, every pending approval, every screen action. */
+  stopAll(reason = "Stopped.") {
+    desk.stop(reason);
+    for (const [sceneId, ctrl] of this.running) {
+      ctrl.abort();
+      this.running.delete(sceneId);
+    }
+    for (const id of [...this.approvals.keys()]) this.resolveApproval(id, false);
   }
 
   private async speak(a: {
@@ -366,7 +467,8 @@ export class Cortex {
       consult: (to, q) => this.consult(castMap.get(to)!, me, q, s, castMap, signal),
       hands,
     };
-    const tools = [...toolsFor(me, cast, memOn, cfg.hands.enabled), ...this.platformTools(cfg, !!a.headless)].filter((t) => this.permission(t.name, {}, cfg) !== "deny");
+    const guide = cfg.hands.pilot?.guide;
+    const tools = [...toolsFor(me, cast, memOn, cfg.hands.enabled), ...this.platformTools(cfg, !!a.headless)].filter((t) => this.permission(t.name, {}, cfg) !== "deny" && !(guide && GUIDE_BLOCKED.has(t.name)));
 
     // Reflexes: when the next brain can't call tools, act on clear requests first.
     const reflexResults: { name: string; result: string }[] = [];
@@ -383,6 +485,13 @@ export class Cortex {
 
     let system = systemPrompt({ me, others, memories, summary: s.summary, turns: s.turns, now: new Date(), handoffFrom: a.handoffFrom });
     system += await this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
+    const pl = cfg.hands.pilot;
+    if (cfg.hands.enabled && me.tools.includes("look_at_screen") && pl) {
+      if (pl.guide) system += "\n\nGuide mode is on: you never click, type or change anything. Look at the screen, then point_at each place in turn and explain aloud, one step at a time, so the user does it themselves.";
+      else if (pl.dryRun) system += "\n\nDry run is on: your clicks and typing are only shown, not done. Plan the steps and walk the user through what you would do.";
+      if (pl.privateApp) system += `\n\nPrivate mode: you can only see the ${pl.privateApp} window.`;
+      if (pl.live) system += "\n\nLive mode: when the user says this, that, here or refers to what they are looking at, look_at_screen first.";
+    }
     if (a.headless) system += `\n\nYou are working in the background (${a.headless}); the user is not watching. Use tools as needed, then reply in plain prose for their inbox: what you did and what you found. No expression tags.`;
     if (reflexResults.length)
       system += `\n\nYou already did this for the user's latest message. Tell them the result naturally and briefly (summarise lists, don't read paths aloud unless asked):\n${reflexResults.map((r) => `[${r.name}] ${truncate(r.result, 2500)}`).join("\n")}`;
@@ -431,12 +540,12 @@ export class Cortex {
         emit({ type: "token", turnId, characterId: me.id, text: " " });
       }
       messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
-      // only the newest screenshots go back to the brain
-      for (const m of messages) if (m.role === "tool") delete m.images;
       for (const call of res.toolCalls) {
         emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${call.name} ${truncate(JSON.stringify(call.args), 90)}` });
         const raw = await this.useTool(call.name, call.args, ctx, { me, emit, signal, turnId, sceneId: a.sceneId, session: s, cast });
         const { text: result, images } = takeImages(raw);
+        // only the newest picture goes back to the brain; an unchanged screen keeps the last one
+        if (images.length) for (const m of messages) if (m.role === "tool") delete m.images;
         emit({ type: "tool", turnId, characterId: me.id, name: call.name, args: call.args, result: truncate(result, 300), images: images.map((i) => `/api/shot/${i.name}`) });
         messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: truncate(result, 6000), images: images.length ? images.map(({ mime, data }) => ({ mime, data })) : undefined });
       }
@@ -557,25 +666,44 @@ export class Cortex {
       audit("blocked by permissions", false);
       return `The user has not allowed ${name}. Tell them, and suggest another way.`;
     }
-    if (perm === "ask") {
+    // dry run and guide mode never touch anything, so there is nothing to approve
+    const harmless = (cfg.hands.pilot?.dryRun || cfg.hands.pilot?.guide) && GUIDE_BLOCKED.has(name) && DESKTOP_TOOLS.has(name);
+    if (perm === "ask" && !harmless) {
       const title = name === "run_command" ? "Run a terminal command" : name.startsWith("mcp__") ? `Use ${name.split("__")[1]}: ${name.split("__")[2]}` : `${o.me.name} wants to use ${name.replace(/_/g, " ")}`;
       const detail = name === "run_command" ? `${String(args.command ?? "")}\n\n${args.why ? `Why: ${args.why}\n` : ""}In: ${cfg.platform.shell.folder}` : JSON.stringify(args, null, 2);
-      const desk = DESKTOP_TOOLS.has(name) ? describeDesktop(name, args) : null;
-      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, desk?.title ?? title, desk?.detail ?? detail, name === "run_command" ? undefined : name);
+      const card = DESKTOP_TOOLS.has(name) ? describeDesktop(name, args) : null;
+      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card?.title ?? title, card?.detail ?? detail, name === "run_command" || riskOf(name, args) === "money" ? undefined : name);
       if (!ok) {
         audit("declined", false);
         return "The user said no (or didn't answer), so it was not done.";
       }
+    } else {
+      // Always allowed, but this click sends, deletes or pays: a short countdown with Cancel and Now,
+      // or (for money, or with the countdown set to 0) a plain question.
+      const risk = riskOf(name, args);
+      const pilot = cfg.hands.pilot;
+      if (risk && !pilot?.dryRun && !pilot?.guide) {
+        const card = describeDesktop(name, args);
+        const seconds = risk === "money" ? 0 : pilot?.countdown ?? 4;
+        const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card.title, `${card.detail}\n\n${risk === "money" ? "This looks like it spends money." : "This sends, posts or deletes something."}`, undefined, seconds);
+        if (!ok) {
+          audit("cancelled", false);
+          return "The user cancelled it, so it was not done.";
+        }
+      }
     }
     let result: string;
     let ok = true;
+    const started = Date.now();
     try {
       result = await this.dispatch(name, args, ctx, o, cfg);
     } catch (e) {
       ok = false;
       result = `Failed: ${(e as Error).message}`;
     }
-    audit(result, ok && !/^(failed|error|refused)/i.test(result));
+    // screen actions are timed, so slow steps show up in the console
+    audit(DESKTOP_TOOLS.has(name) || name === "point_at" ? `${result} (${Date.now() - started} ms)` : result, ok && !/^(failed|error|refused)/i.test(result));
+    if (!ok && DESKTOP_TOOLS.has(name)) desk.orb(desk.isStopped() ? "paused" : "error");
     return result;
   }
 
@@ -812,4 +940,14 @@ function describeDesktop(name: string, args: Record<string, any>): { title: stri
     default:
       return { title: `Scroll ${String(args.direction ?? "down")}`, detail: "In the window under the pointer." };
   }
+}
+
+/** Clicks and keystrokes that send, delete or spend: these get a countdown even when always allowed. */
+export function riskOf(name: string, args: Record<string, any>): "send" | "money" | null {
+  const label = name === "click_on" ? String(args.name ?? "") : name === "type_text" && args.enter ? String(args.text ?? "") + " ⏎" : "";
+  if (!label) return null;
+  if (name === "click_on" && /\b(pay|buy|purchase|check ?out|place (the |my )?order|order now|subscribe|donate|book now|confirm (and |& )?pay|add (a )?card|transfer)\b/i.test(label)) return "money";
+  if (name === "click_on" && /\b(send|post|publish|submit|reply( all)?|forward|delete|remove|discard|erase|empty (the )?(trash|bin)|unsubscribe|share|confirm|sign out|log ?out|uninstall)\b/i.test(label)) return "send";
+  if (name === "type_text") return "send";
+  return null;
 }

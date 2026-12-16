@@ -242,6 +242,7 @@ function say(text: string) {
   capWho.textContent = "";
   capText.textContent = "";
   for (const c of app.cast()) app.stage.get(c.id)?.setState("listening");
+  (window as any).adaDesktop?.orb?.("thinking");
   app.link.send({ type: "say", text });
 }
 
@@ -295,9 +296,100 @@ app.link.on("expression", (e) => {
 app.link.on("trace", (e) => trace(e.stage, e.detail, e.stage === "fallback" ? "err" : ""));
 app.link.on("tool", (e) => {
   trace(e.name, e.result.split("\n")[0], "tool");
+  runlog.tool(e.name, e.args, e.result);
   // anything ADA looked at or captured is shown, so you always know when she sees your screen
   const img = (e as any).images?.[0];
   if (img) showShot(img, e.name === "take_screenshot" ? "Screenshot saved to Pictures › ADA Screenshots" : "ADA looked at your screen", e.name === "take_screenshot" ? 7000 : 3200);
+});
+
+/**
+ * The step log: every screen action, in order, while ADA works in your apps. It stays on screen
+ * (also in the small corner mode) with a Stop button, and fades a few seconds after she is done.
+ */
+const SCREEN_TOOLS = new Set(["look_at_screen", "inspect_screen", "take_screenshot", "click", "click_on", "type_text", "press_keys", "scroll", "drag", "point_at", "switch_to_window", "open_app", "wait", "media_control"]);
+const runlog = (() => {
+  const list = h("ol", { class: "runlog-steps" });
+  const stopBtn = h("button", { class: "b stop", title: "Stop everything (or press Esc twice)", onclick: () => stopAll() }, "Stop");
+  const box = h("aside", { class: "runlog", "aria-live": "polite" }, h("header", null, h("b", null, "Steps"), stopBtn), list);
+  document.body.append(box);
+  let hide = 0;
+  let started = 0;
+  const say = (args: any, name: string): string => {
+    switch (name) {
+      case "click_on":
+        return `Click “${args.name}”`;
+      case "click":
+        return `${args.double ? "Double-click" : "Click"} at ${Math.round(args.x)}, ${Math.round(args.y)}`;
+      case "type_text":
+        return `Type ${String(args.text ?? "").length} characters${args.enter ? " ⏎" : ""}`;
+      case "press_keys":
+        return `Press ${args.keys}`;
+      case "scroll":
+        return `Scroll ${args.direction}`;
+      case "drag":
+        return "Drag";
+      case "look_at_screen":
+        return "Look at the screen";
+      case "inspect_screen":
+        return "Look closer";
+      case "take_screenshot":
+        return "Screenshot";
+      case "point_at":
+        return `Point at ${args.label ? `“${args.label}”` : "the screen"}`;
+      case "switch_to_window":
+        return `Switch to ${args.title}`;
+      case "open_app":
+        return `Open ${args.name}`;
+      case "wait":
+        return `Wait ${args.seconds}s`;
+      default:
+        return name.replace(/_/g, " ");
+    }
+  };
+  const add = (title: string, detail: string, bad = false) => {
+    if (!box.classList.contains("on")) {
+      list.textContent = "";
+      started = performance.now();
+    }
+    clearTimeout(hide);
+    box.classList.add("on");
+    const t = ((performance.now() - started) / 1000).toFixed(1);
+    list.append(h("li", { class: bad ? "bad" : "" }, h("span", null, title), h("small", null, `${t}s · ${detail.slice(0, 90)}`)));
+    while (list.children.length > 30) list.firstElementChild?.remove();
+    list.scrollTop = list.scrollHeight;
+  };
+  return {
+    tool(name: string, args: any, result: string) {
+      if (!SCREEN_TOOLS.has(name)) return;
+      add(say(args ?? {}, name), result.split("\n")[0], /^failed|stopped|paused|couldn|can't/i.test(result));
+    },
+    step(title: string, detail: string) {
+      add(title, detail);
+    },
+    finish() {
+      clearTimeout(hide);
+      hide = window.setTimeout(() => box.classList.remove("on"), 6000);
+    },
+  };
+})();
+
+/** Stop everything: the running turn, any countdown, every screen action. */
+function stopAll() {
+  app.speaker.stop();
+  app.link.send({ type: "stop-all" });
+  runlog.step("Stopped", "by you");
+  runlog.finish();
+}
+
+// Esc twice within a second, while ADA's window has focus, stops everything (the desktop app also listens system-wide while she works)
+let lastEsc = 0;
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const now = Date.now();
+  if (now - lastEsc < 1000) {
+    lastEsc = 0;
+    stopAll();
+  } else lastEsc = now;
 });
 
 function showShot(src: string, label: string, ms: number) {
@@ -310,6 +402,7 @@ function showShot(src: string, label: string, ms: number) {
     setTimeout(() => card.remove(), 400);
   }, ms);
 }
+app.link.on("done", () => runlog.finish());
 app.link.on("brain", (e) => setBrain(e.label, !/offline/i.test(e.label)));
 app.link.on("memory", (e) => {
   for (const m of e.added) trace("memory", m.text, "tool");
@@ -336,6 +429,31 @@ app.link.on("link", (e) => {
 
 app.link.on("approval", (e) => {
   const c = app.char(e.characterId);
+  const countdown = (e as any).countdown as number | undefined;
+  if (countdown) {
+    // confirmation pill: goes ahead by itself unless you press Cancel
+    const bar = h("i", { class: "pill-bar" });
+    const pill = h(
+      "div",
+      { class: "approval pill", id: `ap-${e.id}`, role: "alertdialog", "aria-label": e.title },
+      h("div", { class: "pill-text" }, h("b", null, e.title), h("span", null, `in ${countdown}s`)),
+      h("button", { class: "b", onclick: () => app.link.send({ type: "approve", id: e.id, ok: false }) }, "Cancel"),
+      h("button", { class: "b primary", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true }) }, "Now"),
+      bar,
+    );
+    approvals.append(pill);
+    bar.style.animationDuration = `${countdown}s`;
+    let left = countdown;
+    const tick = setInterval(() => {
+      left -= 1;
+      const span = pill.querySelector(".pill-text span");
+      if (span) span.textContent = left > 0 ? `in ${left}s` : "now";
+      if (left <= 0 || !pill.isConnected) clearInterval(tick);
+    }, 1000);
+    trace("countdown", `${e.title} (${countdown}s)`, "tool");
+    runlog.step(e.title, `waiting ${countdown}s, Cancel to stop`);
+    return;
+  }
   const card = h(
     "div",
     { class: "approval", id: `ap-${e.id}`, role: "alertdialog", "aria-label": e.title },
@@ -401,6 +519,7 @@ app.listener = new Listener({
       app.link.send({ type: "interrupt" });
     }
     for (const c of app.cast()) app.stage.get(c.id)?.setState("listening");
+    (window as any).adaDesktop?.orb?.("listening");
   },
   onState: (live, busy) => {
     micBtn.classList.toggle("live", live);
@@ -567,6 +686,12 @@ async function boot() {
   (window as any).adaDesktop?.onSummon?.(() => {
     if (!app.entered) enter();
     if (!app.listener.isLive) toggleMic();
+  });
+  // push to talk (Ctrl+Alt+Space): listen for one request, from anywhere
+  (window as any).adaDesktop?.onTalk?.(() => {
+    if (!app.entered) enter();
+    if (!app.listener.isLive) toggleMic();
+    (window as any).adaDesktop?.orb?.("listening");
   });
   // compact: a small ADA in the corner of the screen while she works in other apps
   (window as any).adaDesktop?.onCompact?.((on: boolean) => {

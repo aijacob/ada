@@ -25,6 +25,7 @@ Usage
   ada [start]          start ADA and open it in your browser
   ada doctor           check your setup
   ada snapshot         back up your data folder (do this before upgrading)
+  ada mcp              let other agents (Claude Code, Cursor...) see and use the screen through ADA
 
 Options
   --port <n>           port (default 4317, or ADA_PORT)
@@ -68,7 +69,12 @@ async function doctor() {
   console.log(`${ok(!!c.elevenlabs.apiKey)} ElevenLabs voices ${c.elevenlabs.apiKey ? "available" : "not set (browser voices still work)"}`);
 }
 
-if (cmd === "version" || flag("version")) console.log("ada 1.2.0");
+if (cmd === "version" || flag("version")) console.log("ada 1.3.0");
+else if (cmd === "mcp") {
+  // ADA as an MCP server for other agents: stdout is the protocol, so nothing else is printed
+  const { serveMcp } = await import("./mcp-server.js");
+  serveMcp();
+}
 else if (cmd === "help" || flag("help")) help();
 else if (cmd === "doctor") await doctor();
 else if (cmd === "snapshot") {

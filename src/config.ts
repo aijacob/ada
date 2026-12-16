@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { McpServerSpec } from "./platform/mcp.js";
+import { DEFAULT_PILOT, type Pilot } from "./hands/desktop.js";
 import { readJson, writeJsonAtomic } from "./util/json-store.js";
 
 /**
@@ -75,6 +76,8 @@ export interface AdaConfig {
      * Secrets (keys, passwords, wallets) are off-limits at every level, and system folders are read-only.
      */
     access: "folders" | "home" | "everything";
+    /** How ADA drives the screen: background or drive, dry run, guide, private app, countdown, stop on input. */
+    pilot: Pilot;
     /** Folders ADA searches first (and, with access "folders", the only ones it may use). */
     folders: string[];
     /** Apps ADA may launch, by spoken name. */
@@ -149,6 +152,9 @@ export const DEFAULT_BRAINS: BrainSpec[] = [
   { id: "openrouter", kind: "openai", label: "OpenRouter · DeepSeek", enabled: true, baseUrl: "https://openrouter.ai/api/v1", apiKey: "", model: "deepseek/deepseek-chat", tools: true, timeout: 25 },
   { id: "together", kind: "openai", label: "Together · Qwen", enabled: false, baseUrl: "https://api.together.xyz/v1", apiKey: "", model: "Qwen/Qwen2.5-72B-Instruct-Turbo", tools: true, timeout: 20 },
   { id: "mistral", kind: "openai", label: "Mistral", enabled: false, baseUrl: "https://api.mistral.ai/v1", apiKey: "", model: "mistral-small-latest", tools: true, timeout: 20 },
+  { id: "gemini", kind: "openai", label: "Google Gemini", enabled: false, baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", apiKey: "", model: "gemini-2.5-flash", tools: true, timeout: 25 },
+  { id: "deepseek", kind: "openai", label: "DeepSeek", enabled: false, baseUrl: "https://api.deepseek.com/v1", apiKey: "", model: "deepseek-chat", tools: true, timeout: 25 },
+  { id: "vllm", kind: "openai", label: "vLLM (on this PC or your server)", enabled: false, baseUrl: "http://127.0.0.1:8000/v1", apiKey: "", model: "local-model", tools: true, timeout: 30 },
   { id: "openai", kind: "openai", label: "OpenAI", enabled: true, baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini", tools: true, timeout: 20 },
   { id: "anthropic", kind: "anthropic", label: "Anthropic · Claude", enabled: true, baseUrl: "https://api.anthropic.com/v1", apiKey: "", model: "claude-sonnet-5-5", tools: true, timeout: 25 },
   { id: "browser", kind: "browser", label: "In-window model (WebGPU)", enabled: true, baseUrl: "", apiKey: "", model: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC", tools: false, timeout: 45 },
@@ -163,6 +169,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
   hands: {
     enabled: true,
     access: "everything",
+    pilot: { ...DEFAULT_PILOT },
     folders: ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"].map((f) => join(home, f)),
     apps: defaultApps(),
     calendars: [],
@@ -215,6 +222,9 @@ const ENV_KEYS: Record<string, string> = {
   anthropic: "ANTHROPIC_API_KEY",
   groq: "GROQ_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
+  gemini: "GEMINI_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY",
+  vllm: "VLLM_API_KEY",
   together: "TOGETHER_API_KEY",
   mistral: "MISTRAL_API_KEY",
 };
@@ -369,6 +379,17 @@ export class ConfigStore {
     brains.push({ ...offline, enabled: true });
     c.brains = brains;
     if (!["folders", "home", "everything"].includes(c.hands.access as string)) c.hands.access = "everything";
+    const pl = (raw?.hands?.pilot ?? {}) as Partial<Pilot>;
+    c.hands.pilot = {
+      mode: pl.mode === "drive" ? "drive" : "background",
+      dryRun: pl.dryRun === true,
+      guide: pl.guide === true,
+      privateApp: typeof pl.privateApp === "string" ? pl.privateApp.slice(0, 80) : "",
+      countdown: Math.max(0, Math.min(15, Math.round(Number(pl.countdown ?? DEFAULT_PILOT.countdown)) || 0)),
+      stopOnInput: pl.stopOnInput === "assistive" || pl.stopOnInput === "off" ? pl.stopOnInput : "normal",
+      skipUnchanged: pl.skipUnchanged !== false,
+      live: pl.live === true,
+    };
     c.hands.folders = c.hands.folders.filter((f) => typeof f === "string" && f.length < 400).slice(0, 30);
     c.hands.calendars = (c.hands.calendars as any[])
       .filter((x) => x && typeof x.url === "string" && /^(https?|webcal):\/\//.test(x.url))

@@ -630,6 +630,7 @@ function handsTab(body: HTMLElement) {
       }),
       h("button", { class: "b small", onclick: () => (hands.mail.push({ id: `mail-${hands.mail.length + 1}`, label: "Email", address: "", imapHost: "", imapPort: 993, smtpHost: "", smtpPort: 465, user: "", password: "" }), renderMail()) }, icon("plus"), " Add email account"),
     );
+  const pilot = (hands.pilot ??= { mode: "background", dryRun: false, guide: false, privateApp: "", countdown: 4, stopOnInput: "normal", skipUnchanged: true, live: false });
   const calStatus = h("span", { class: "muted" });
   body.append(
     sec("Hands", "What ADA can reach on this computer. Anything that changes something asks you first.", toggle("Let ADA use this computer", hands.enabled, (v) => (hands.enabled = v))),
@@ -640,6 +641,36 @@ function handsTab(body: HTMLElement) {
       toggle("reading a file", hands.ask.readFiles, (v) => (hands.ask.readFiles = v)),
       toggle("searching or reading the web", hands.ask.web, (v) => (hands.ask.web = v)),
       toggle("reading my email", hands.ask.readMail, (v) => (hands.ask.readMail = v)),
+    ),
+    sec(
+      "Working on your screen",
+      "How ADA clicks and types in your apps. Press Esc twice (or Stop in the step log) to stop her at any time.",
+      field(
+        "Style",
+        select(pilot.mode, [["background", "Background: use the app's own buttons, put my pointer back"], ["drive", "Drive: move the real mouse"]], (v) => (pilot.mode = v)),
+      ),
+      toggle("Dry run: show me the steps and where she'd click, but don't click or type", pilot.dryRun, (v) => (pilot.dryRun = v)),
+      toggle("Guide mode: point at things and explain, never act (good for learning an app)", pilot.guide, (v) => (pilot.guide = v)),
+      toggle("Live: always listening without her name, and she looks at the screen when I say “this” or “here”", pilot.live, (v) => {
+        pilot.live = v;
+        if (v) store.set("wakeWord", false);
+        store.set("handsFree", v || store.get("handsFree", false));
+      }),
+      field("Private mode: only ever see this app (blank for the whole screen)", text(pilot.privateApp, (v) => (pilot.privateApp = v), { placeholder: "e.g. Word, Chrome, Excel" })),
+      h(
+        "div",
+        { class: "two" },
+        field(
+          "Before sending or deleting (when always allowed)",
+          select(String(pilot.countdown), [["0", "Ask me every time"], ["3", "3 second countdown"], ["4", "4 second countdown"], ["6", "6 second countdown"], ["10", "10 second countdown"]], (v) => (pilot.countdown = Number(v))),
+        ),
+        field(
+          "When I move the mouse (drive style)",
+          select(pilot.stopOnInput, [["normal", "Pause ADA"], ["assistive", "Pause, but ignore small movements (head pointers, tremor)"], ["off", "Keep going"]], (v) => (pilot.stopOnInput = v)),
+        ),
+      ),
+      toggle("Only send a new picture of the screen when something changed (saves time and cost)", pilot.skipUnchanged, (v) => (pilot.skipUnchanged = v)),
+      h("p", { class: "muted" }, "Instant commands need no model: next tab, new tab, close tab, scroll down, page down, go back, refresh, copy, paste, undo, save it, zoom in, switch app, pause the music. Payments and password boxes are never done for you."),
     ),
     sec(
       "How far ADA can reach",

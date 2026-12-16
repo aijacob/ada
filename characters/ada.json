@@ -93,6 +93,10 @@
     "clipboard",
     "media_control",
     "draft_email",
-    "transcribe_audio"
+    "transcribe_audio",
+    "point_at",
+    "drag",
+    "inspect_screen",
+    "wait"
   ]
 }

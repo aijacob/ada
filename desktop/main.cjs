@@ -8,6 +8,8 @@ const { pathToFileURL } = require("node:url");
 const ROOT = app.isPackaged ? path.join(process.resourcesPath, "ada") : path.resolve(__dirname, "..");
 const ICON = path.join(__dirname, "build", "icon.png");
 const SHORTCUT = "CommandOrControl+Shift+Space";
+// Push to talk: one request, without bringing ADA to the front.
+const TALK = "Control+Alt+Space";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.commandLine.appendSwitch("enable-features", "Vulkan,WebGPU");
@@ -96,49 +98,142 @@ async function stepAside() {
   await wait(200);
 }
 
-/** The primary screen, without ADA's own window in the picture. */
-async function captureScreen() {
+// ---------------------------------------------------------------- the screen pilot
+
+let overlay = null;
+let ada = null;
+let orbState = "idle";
+let escArmed = false;
+let lastEsc = 0;
+let disarmTimer = null;
+const mac = process.platform === "darwin";
+
+/** The companion layer: a transparent, click-through window over the whole screen. */
+function createOverlay() {
+  const d = screen.getPrimaryDisplay();
+  overlay = new BrowserWindow({
+    ...d.bounds,
+    transparent: true,
+    frame: false,
+    resizable: false,
+    movable: false,
+    focusable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    alwaysOnTop: true,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, "screen-saver");
+  if (mac) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlay.loadFile(path.join(__dirname, "overlay.html"));
+  overlay.once("ready-to-show", () => overlay.showInactive());
+}
+
+/** Mouse units (pixels on Windows and Linux, points on a Mac) to the overlay's own coordinates. */
+function toOverlay(x, y) {
+  const d = screen.getPrimaryDisplay();
+  const f = mac ? 1 : d.scaleFactor;
+  return [x / f - d.bounds.x, y / f - d.bounds.y];
+}
+
+/** Where the pointer is, in mouse units. */
+function pointer() {
+  const p = screen.getCursorScreenPoint();
+  const f = mac ? 1 : screen.getPrimaryDisplay().scaleFactor;
+  return { x: Math.round(p.x * f), y: Math.round(p.y * f) };
+}
+
+function setOrb(o) {
+  orbState = o.state;
+  if (overlay && !overlay.isDestroyed()) {
+    const msg = { state: o.state, label: o.label };
+    if (typeof o.x === "number" && typeof o.y === "number") [msg.x, msg.y] = toOverlay(o.x, o.y);
+    overlay.webContents.executeJavaScript(`window.setOrb && window.setOrb(${JSON.stringify(msg)})`).catch(() => {});
+  }
+  // Esc twice stops everything, but only while ADA is busy (so Esc stays yours the rest of the time)
+  const busy = ["thinking", "working", "guide", "paused"].includes(o.state);
+  clearTimeout(disarmTimer);
+  if (busy) armEsc(true);
+  else disarmTimer = setTimeout(() => armEsc(false), 2500);
+}
+
+function armEsc(on) {
+  if (on === escArmed) return;
+  escArmed = on;
+  if (on)
+    globalShortcut.register("Escape", () => {
+      const now = Date.now();
+      if (now - lastEsc < 1000) {
+        lastEsc = 0;
+        ada?.cortex.stopAll("You pressed Esc twice, so I stopped.");
+      } else lastEsc = now;
+    });
+  else globalShortcut.unregister("Escape");
+}
+
+/** The primary screen (or, in private mode, one app's window), without ADA's own windows in the picture. */
+async function captureScreen(o) {
   const d = screen.getPrimaryDisplay();
   const px = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
-  const visible = win && win.isVisible();
-  if (visible) {
-    win.setOpacity(0);
-    await wait(140);
-  }
+  const hide = [win, overlay].filter((w) => w && !w.isDestroyed() && w.isVisible());
+  for (const w of hide) w.setOpacity(0);
+  if (hide.length) await wait(140);
   try {
-    const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: px });
-    const src = sources.find((x) => x.display_id === String(d.id)) || sources[0];
-    if (!src) throw new Error("no screen to capture (on a Mac, allow Screen Recording for ADA in System Settings › Privacy)");
-    const img = src.thumbnail;
+    let img;
+    let windowOnly = false;
+    if (o && o.app) {
+      // private mode: only the named app's window is ever captured
+      const want = String(o.app).toLowerCase();
+      const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: px, fetchWindowIcons: false });
+      const src = sources.find((x) => x.name.toLowerCase().includes(want) && !/^ADA$/.test(x.name));
+      if (!src) throw new Error(`private mode: no open window matches "${o.app}"`);
+      img = src.thumbnail;
+      windowOnly = true;
+    } else {
+      const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: px });
+      const src = sources.find((x) => x.display_id === String(d.id)) || sources[0];
+      if (!src) throw new Error("no screen to capture (on a Mac, allow Screen Recording for ADA in System Settings › Privacy)");
+      img = src.thumbnail;
+    }
     const size = img.getSize();
     if (!size.width) throw new Error("the screen capture came back empty (on a Mac, allow Screen Recording for ADA)");
     const small = size.width > 1280 ? img.resize({ width: 1280, quality: "good" }) : img;
     const s = small.getSize();
-    // the mouse works in pixels on Windows and Linux, in points on a Mac
-    const mac = process.platform === "darwin";
     return {
       png: img.toPNG(),
       jpeg: small.toJPEG(80),
       width: s.width,
       height: s.height,
+      // the mouse works in pixels on Windows and Linux, in points on a Mac
       pointW: mac ? d.size.width : size.width,
       pointH: mac ? d.size.height : size.height,
+      sig: img.resize({ width: 48, quality: "good" }).toBitmap(),
+      windowOnly,
     };
   } finally {
-    if (visible) win.setOpacity(1);
+    for (const w of hide) if (!w.isDestroyed()) w.setOpacity(1);
   }
+}
+
+async function crop(png, r, maxW) {
+  const img = nativeImage.createFromBuffer(png).crop({ x: r.x, y: r.y, width: r.w, height: r.h });
+  const out = img.resize({ width: Math.min(maxW, r.w * 2), quality: "best" });
+  const s = out.getSize();
+  return { jpeg: out.toJPEG(88), width: s.width, height: s.height };
 }
 
 async function startAda() {
   const { startServer } = await import(pathToFileURL(path.join(ROOT, "dist", "server", "server.js")).href);
   const token = crypto.randomBytes(24).toString("base64url");
-  const ada = startServer({
+  ada = startServer({
     host: "127.0.0.1",
     port: 0,
     dataDir: path.join(app.getPath("userData"), "data"),
     rootDir: ROOT,
     token,
-    desktop: { capture: captureScreen, stepAside },
+    desktop: { capture: captureScreen, stepAside, pointer, orb: setOrb, crop },
   });
   await new Promise((r) => ada.server.once("listening", r));
   const port = ada.server.address().port;
@@ -212,7 +307,9 @@ function buildTray() {
       { label: "Full screen", type: "checkbox", checked: !!win?.isFullScreen(), click: () => win?.setFullScreen(!win.isFullScreen()) },
       { label: "Start with my computer", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin, click: (i) => setStartAtLogin(i.checked) },
       { type: "separator" },
-      { label: `Shortcut: ${SHORTCUT.replace("CommandOrControl", process.platform === "darwin" ? "Cmd" : "Ctrl")}`, enabled: false },
+      { label: `Show ADA: ${SHORTCUT.replace("CommandOrControl", mac ? "Cmd" : "Ctrl")}`, enabled: false },
+      { label: `Talk: ${TALK.replace("Control", "Ctrl").replace("Alt", mac ? "Option" : "Alt")}`, enabled: false },
+      { label: "Stop: press Esc twice while ADA works", enabled: false },
       { label: "Quit ADA", click: () => ((quitting = true), app.quit()) },
     ]);
   tray.setContextMenu(menu());
@@ -237,6 +334,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("hide", () => win?.hide());
   ipcMain.handle("compact", (_e, on) => setCompact(!!on));
   ipcMain.handle("step-aside", () => stepAside());
+  // the page tells the companion when ADA is listening or thinking
+  ipcMain.handle("orb", (_e, state) => {
+    if (["idle", "listening", "thinking", "done", "error"].includes(state)) setOrb({ state });
+  });
+  ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
   // her name was heard while she was tucked away: appear in the corner, without taking focus
   ipcMain.handle("wake", () => {
     if (win && !win.isVisible()) {
@@ -251,6 +353,12 @@ app.whenReady().then(async () => {
   createWindow(url);
   buildTray();
   globalShortcut.register(SHORTCUT, summon);
+  createOverlay();
+  // Push to talk: ADA listens for one request without coming to the front
+  globalShortcut.register(TALK, () => {
+    if (win && !win.isVisible()) void setCompact(true).then(() => win.showInactive());
+    win?.webContents.send("talk");
+  });
 
   // CI smoke test: ADA_SMOKE=<png path> captures the window after boot and quits.
   if (process.env.ADA_SMOKE) {

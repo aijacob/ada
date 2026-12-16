@@ -26,24 +26,119 @@ export interface Capture {
   /** The screen in the units the mouse uses (pixels on Windows and Linux, points on a Mac). */
   pointW: number;
   pointH: number;
+  /** A tiny grey thumbnail of the screen, used to tell whether anything changed. */
+  sig?: Buffer;
+  /** Only one app's window was captured (private mode): positions don't map to the screen. */
+  windowOnly?: boolean;
 }
+
+export type OrbState = "idle" | "listening" | "thinking" | "working" | "guide" | "paused" | "error" | "done";
 
 export interface DesktopHooks {
-  /** Capture the primary screen without ADA's own window in it. */
-  capture?: () => Promise<Capture>;
+  /** Capture the primary screen without ADA's own window in it; with app, only that app's window. */
+  capture?: (o?: { app?: string }) => Promise<Capture>;
   /** Step out of the way (go compact, give focus back) before acting on another app. */
   stepAside?: () => Promise<void>;
+  /** Where the pointer is now, in the mouse's units. */
+  pointer?: () => { x: number; y: number };
+  /** Move the on-screen companion (x, y in the mouse's units) and set what it is doing. */
+  orb?: (o: { state: OrbState; x?: number; y?: number; label?: string }) => void;
+  /** Cut a region out of a PNG and return a JPEG at most maxW wide. */
+  crop?: (png: Buffer, r: { x: number; y: number; w: number; h: number }, maxW: number) => Promise<{ jpeg: Buffer; width: number; height: number }>;
 }
 
-const state: { shotDir: string; hooks: DesktopHooks; last: { width: number; height: number; pointW: number; pointH: number } | null } = {
+/** How ADA drives the computer. Mirrors hands.pilot in the config. */
+export interface Pilot {
+  /** background: the pointer is put back after every click; drive: ADA moves the real mouse. */
+  mode: "background" | "drive";
+  /** Plan and point, but never click or type. */
+  dryRun: boolean;
+  /** Only point at things and explain; never act. */
+  guide: boolean;
+  /** When set, ADA only ever sees this app's window. */
+  privateApp: string;
+  /** Seconds to wait (with Cancel and Now) before risky actions that are always allowed. 0 = ask every time. */
+  countdown: number;
+  /** In drive mode, moving the mouse yourself pauses ADA. assistive tolerates head pointers and tremor. */
+  stopOnInput: "normal" | "assistive" | "off";
+  /** Send a new picture to the brain only when the screen changed. */
+  skipUnchanged: boolean;
+  /** Live: always listening (no wake word), and ADA looks at the screen when you say "this" or "here". */
+  live: boolean;
+}
+
+export const DEFAULT_PILOT: Pilot = { mode: "background", dryRun: false, guide: false, privateApp: "", countdown: 4, stopOnInput: "normal", skipUnchanged: true, live: false };
+
+const state: {
+  shotDir: string;
+  hooks: DesktopHooks;
+  last: { width: number; height: number; pointW: number; pointH: number; windowOnly?: boolean } | null;
+  lastPng: Buffer | null;
+  lastSig: Buffer | null;
+  pilot: Pilot;
+  stopped: string;
+  expect: { x: number; y: number } | null;
+} = {
   shotDir: join(tmpdir(), "ada-shots"),
   hooks: {},
   last: null,
+  lastPng: null,
+  lastSig: null,
+  pilot: { ...DEFAULT_PILOT },
+  stopped: "",
+  expect: null,
 };
 
 export function configureDesktop(o: { shotDir?: string; hooks?: DesktopHooks }) {
   if (o.shotDir) state.shotDir = o.shotDir;
   if (o.hooks) state.hooks = { ...state.hooks, ...o.hooks };
+}
+
+export function setPilot(p: Partial<Pilot> | undefined) {
+  state.pilot = { ...DEFAULT_PILOT, ...(p ?? {}) };
+}
+export const pilot = () => state.pilot;
+
+/** Show the companion. Quietly does nothing outside the desktop app. */
+export function orb(s: OrbState, at?: [number, number], label?: string) {
+  try {
+    state.hooks.orb?.({ state: s, x: at?.[0], y: at?.[1], label });
+  } catch {
+    /* the overlay is a nicety */
+  }
+}
+
+/** Stop everything ADA is doing on the screen (Esc twice, the Stop button, or your own mouse). */
+export function stop(reason = "Stopped.") {
+  state.stopped = reason;
+  orb("paused", undefined, reason);
+}
+
+/** A new request from the user: clear any stop, and remember where the pointer is. */
+export function beginRun() {
+  state.stopped = "";
+  state.expect = state.hooks.pointer?.() ?? null;
+}
+
+export const isStopped = () => !!state.stopped;
+
+/** Before every action: honour a stop, and in drive mode notice if the user moved the mouse. */
+function guard() {
+  if (state.stopped) throw new Error(`${state.stopped} Say "carry on" when you want me to continue.`);
+  const p = state.pilot;
+  if (p.mode === "drive" && p.stopOnInput !== "off" && state.expect && state.hooks.pointer) {
+    const now = state.hooks.pointer();
+    const tol = p.stopOnInput === "assistive" ? 80 : 8;
+    if (Math.abs(now.x - state.expect.x) > tol || Math.abs(now.y - state.expect.y) > tol) {
+      stop("You moved the mouse, so I paused.");
+      throw new Error(state.stopped + ' Say "carry on" when you want me to continue.');
+    }
+  }
+}
+
+/** After an action: remember where the pointer is now, so a later move can be told apart. */
+function settle() {
+  state.expect = state.hooks.pointer?.() ?? state.expect;
 }
 
 export const shotDir = () => state.shotDir;
@@ -207,9 +302,20 @@ $small.Save($env:ADA_JPG, [System.Drawing.Imaging.ImageFormat]::Jpeg)
 }
 
 async function capture(): Promise<Capture> {
-  const c = state.hooks.capture ? await state.hooks.capture() : await captureWithOs();
-  state.last = { width: c.width, height: c.height, pointW: c.pointW, pointH: c.pointH };
+  const app = state.pilot.privateApp.trim();
+  if (app && !state.hooks.capture) throw new Error("private mode needs the ADA desktop app, which can capture a single window");
+  const c = state.hooks.capture ? await state.hooks.capture(app ? { app } : undefined) : await captureWithOs();
+  state.last = { width: c.width, height: c.height, pointW: c.pointW, pointH: c.pointH, windowOnly: c.windowOnly };
+  state.lastPng = c.png;
   return c;
+}
+
+/** Mean difference between two grey thumbnails, 0-255. */
+export function sigDiff(a: Buffer, b: Buffer): number {
+  if (a.length !== b.length || !a.length) return 255;
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
 }
 
 /** Keep the private look-at-screen folder small. */
@@ -232,11 +338,18 @@ export interface Shot {
   previewName: string;
   width: number;
   height: number;
+  /** Nothing changed since the brain last looked (no new picture was made). */
+  unchanged?: boolean;
 }
 
 /** Take a screenshot. keep=true saves a full PNG to Pictures\ADA Screenshots. */
 export async function screenshot(keep: boolean): Promise<Shot> {
   const c = await capture();
+  if (!keep && c.sig) {
+    const same = state.pilot.skipUnchanged && state.lastSig && sigDiff(c.sig, state.lastSig) < 1.2;
+    state.lastSig = c.sig;
+    if (same) return { preview: "", previewName: "", width: c.width, height: c.height, unchanged: true };
+  }
   mkdirSync(state.shotDir, { recursive: true });
   prune(state.shotDir);
   const name = `shot-${Date.now().toString(36)}.${c.jpeg ? "jpg" : "png"}`;
@@ -262,6 +375,7 @@ export function toImage(x: number, y: number): [number, number] {
 /** Convert a point on the last screenshot the brain saw into screen coordinates. */
 function toScreen(x: number, y: number): [number, number] {
   const l = state.last;
+  if (l?.windowOnly) throw new Error("in private mode I only see one window, so click things by their label (click_on) instead of by position");
   if (!l) return [Math.round(x), Math.round(y)];
   return [Math.round((x * l.pointW) / l.width), Math.round((y * l.pointH) / l.height)];
 }
@@ -276,41 +390,151 @@ async function aside() {
   if (state.hooks.stepAside) await state.hooks.stepAside();
 }
 
+/** Run a mouse action; in background mode the pointer goes back where it was. */
+async function withPointer<T>(fn: () => Promise<T>): Promise<T> {
+  const before = state.pilot.mode === "background" ? state.hooks.pointer?.() : undefined;
+  try {
+    return await fn();
+  } finally {
+    if (before) await movePointer(before.x, before.y).catch(() => {});
+    settle();
+  }
+}
+
+async function movePointer(x: number, y: number) {
+  if (OS === "win32") await ps(`[AdaU]::SetCursorPos([int]$env:ADA_X, [int]$env:ADA_Y) | Out-Null`, { ADA_X: String(Math.round(x)), ADA_Y: String(Math.round(y)) });
+  else if (OS === "darwin")
+    await osa(["ObjC.import('CoreGraphics');", "function run(a) { $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, $.CGPointMake(+a[0], +a[1]), 0)); }"], [String(Math.round(x)), String(Math.round(y))], true);
+  else await exec("xdotool", ["mousemove", String(Math.round(x)), String(Math.round(y))]);
+}
+
+/** Dry run: fly the companion to the target and say what would happen. */
+function dry(what: string, at?: [number, number]): string {
+  orb("guide", at, what);
+  return `(Dry run) I would ${what}. Nothing was clicked or typed.`;
+}
+
 export async function click(xIn: unknown, yIn: unknown, button: "left" | "right" = "left", double = false): Promise<string> {
   const [x, y] = toScreen(num(xIn, "x"), num(yIn, "y"));
+  const what = `${double ? "double-click" : button === "right" ? "right-click" : "click"} at ${x}, ${y}`;
+  if (state.pilot.dryRun) return dry(what, [x, y]);
+  guard();
+  orb("working", [x, y]);
   await aside();
   const n = double ? 2 : 1;
-  if (OS === "win32") {
-    await ps(
-      `[AdaU]::SetCursorPos([int]$env:ADA_X, [int]$env:ADA_Y) | Out-Null
+  await withPointer(async () => {
+    if (OS === "win32") {
+      await ps(
+        `[AdaU]::SetCursorPos([int]$env:ADA_X, [int]$env:ADA_Y) | Out-Null
 Start-Sleep -Milliseconds 60
 $down = if ($env:ADA_BTN -eq 'right') { 0x08 } else { 0x02 }
 $up = if ($env:ADA_BTN -eq 'right') { 0x10 } else { 0x04 }
 for ($i = 0; $i -lt [int]$env:ADA_N; $i++) { [AdaU]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero); [AdaU]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70 }`,
-      { ADA_X: String(x), ADA_Y: String(y), ADA_BTN: button, ADA_N: String(n) },
-    );
-  } else if (OS === "darwin") {
-    await osa(
-      [
-        "ObjC.import('CoreGraphics');",
-        "function run(a) {",
-        "  const p = $.CGPointMake(+a[0], +a[1]); const right = a[2] === 'right'; const n = +a[3];",
-        "  $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, p, 0)); delay(0.05);",
-        "  for (let i = 1; i <= n; i++) {",
-        "    const d = $.CGEventCreateMouseEvent(null, right ? $.kCGEventRightMouseDown : $.kCGEventLeftMouseDown, p, right ? 1 : 0);",
-        "    const u = $.CGEventCreateMouseEvent(null, right ? $.kCGEventRightMouseUp : $.kCGEventLeftMouseUp, p, right ? 1 : 0);",
-        "    $.CGEventSetIntegerValueField(d, $.kCGMouseEventClickState, i); $.CGEventSetIntegerValueField(u, $.kCGMouseEventClickState, i);",
-        "    $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u); delay(0.05);",
-        "  }",
-        "}",
-      ],
-      [String(x), String(y), button, String(n)],
-      true,
-    );
-  } else {
-    await exec("xdotool", ["mousemove", String(x), String(y), "click", ...(double ? ["--repeat", "2"] : []), button === "right" ? "3" : "1"]);
-  }
+        { ADA_X: String(x), ADA_Y: String(y), ADA_BTN: button, ADA_N: String(n) },
+      );
+    } else if (OS === "darwin") {
+      await osa(
+        [
+          "ObjC.import('CoreGraphics');",
+          "function run(a) {",
+          "  const p = $.CGPointMake(+a[0], +a[1]); const right = a[2] === 'right'; const n = +a[3];",
+          "  $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, p, 0)); delay(0.05);",
+          "  for (let i = 1; i <= n; i++) {",
+          "    const d = $.CGEventCreateMouseEvent(null, right ? $.kCGEventRightMouseDown : $.kCGEventLeftMouseDown, p, right ? 1 : 0);",
+          "    const u = $.CGEventCreateMouseEvent(null, right ? $.kCGEventRightMouseUp : $.kCGEventLeftMouseUp, p, right ? 1 : 0);",
+          "    $.CGEventSetIntegerValueField(d, $.kCGMouseEventClickState, i); $.CGEventSetIntegerValueField(u, $.kCGMouseEventClickState, i);",
+          "    $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u); delay(0.05);",
+          "  }",
+          "}",
+        ],
+        [String(x), String(y), button, String(n)],
+        true,
+      );
+    } else {
+      await exec("xdotool", ["mousemove", String(x), String(y), "click", ...(double ? ["--repeat", "2"] : []), button === "right" ? "3" : "1"]);
+    }
+  });
   return `${double ? "Double-clicked" : button === "right" ? "Right-clicked" : "Clicked"} at ${x}, ${y}.`;
+}
+
+/** Press, move and release: drag a slider, a file, a selection. */
+export async function drag(x1In: unknown, y1In: unknown, x2In: unknown, y2In: unknown): Promise<string> {
+  const [x1, y1] = toScreen(num(x1In, "x1"), num(y1In, "y1"));
+  const [x2, y2] = toScreen(num(x2In, "x2"), num(y2In, "y2"));
+  const what = `drag from ${x1}, ${y1} to ${x2}, ${y2}`;
+  if (state.pilot.dryRun) return dry(what, [x2, y2]);
+  guard();
+  orb("working", [x1, y1]);
+  await aside();
+  await withPointer(async () => {
+    if (OS === "win32")
+      await ps(
+        `$x1 = [int]$env:ADA_X1; $y1 = [int]$env:ADA_Y1; $x2 = [int]$env:ADA_X2; $y2 = [int]$env:ADA_Y2
+[AdaU]::SetCursorPos($x1, $y1) | Out-Null; Start-Sleep -Milliseconds 60
+[AdaU]::mouse_event(0x02, 0, 0, 0, [UIntPtr]::Zero)
+for ($i = 1; $i -le 20; $i++) { [AdaU]::SetCursorPos([int]($x1 + ($x2 - $x1) * $i / 20), [int]($y1 + ($y2 - $y1) * $i / 20)) | Out-Null; Start-Sleep -Milliseconds 15 }
+[AdaU]::mouse_event(0x04, 0, 0, 0, [UIntPtr]::Zero)`,
+        { ADA_X1: String(x1), ADA_Y1: String(y1), ADA_X2: String(x2), ADA_Y2: String(y2) },
+      );
+    else if (OS === "darwin")
+      await osa(
+        [
+          "ObjC.import('CoreGraphics');",
+          "function run(a) {",
+          "  const [x1, y1, x2, y2] = a.map(Number); const post = (t, x, y) => $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, t, $.CGPointMake(x, y), 0));",
+          "  post($.kCGEventMouseMoved, x1, y1); delay(0.05); post($.kCGEventLeftMouseDown, x1, y1);",
+          "  for (let i = 1; i <= 20; i++) { post($.kCGEventLeftMouseDragged, x1 + ((x2 - x1) * i) / 20, y1 + ((y2 - y1) * i) / 20); delay(0.015); }",
+          "  post($.kCGEventLeftMouseUp, x2, y2);",
+          "}",
+        ],
+        [x1, y1, x2, y2].map(String),
+        true,
+      );
+    else await exec("xdotool", ["mousemove", String(x1), String(y1), "mousedown", "1", "mousemove", "--sync", String(x2), String(y2), "mouseup", "1"]);
+  });
+  orb("working", [x2, y2]);
+  return `Dragged from ${x1}, ${y1} to ${x2}, ${y2}.`;
+}
+
+/** Look closer at part of the last screenshot (coordinates in that image), for small text. */
+export async function inspect(xIn: unknown, yIn: unknown, wIn: unknown, hIn: unknown): Promise<Shot> {
+  const l = state.last;
+  if (!l || !state.lastPng) throw new Error("look at the screen first");
+  if (!state.hooks.crop) throw new Error("zooming in needs the ADA desktop app");
+  const W = state.lastPng.readUInt32BE(16),
+    H = state.lastPng.readUInt32BE(20);
+  const f = W / l.width;
+  const x = Math.max(0, Math.round(num(xIn, "x") * f)),
+    y = Math.max(0, Math.round(num(yIn, "y") * f));
+  const w = Math.min(W - x, Math.max(16, Math.round(num(wIn, "width") * f))),
+    h = Math.min(H - y, Math.max(16, Math.round(num(hIn, "height") * f)));
+  const out = await state.hooks.crop(state.lastPng, { x, y, w, h }, 1024);
+  mkdirSync(state.shotDir, { recursive: true });
+  const name = `shot-${Date.now().toString(36)}z.jpg`;
+  writeFileSync(join(state.shotDir, name), out.jpeg);
+  return { preview: join(state.shotDir, name), previewName: name, width: out.width, height: out.height };
+}
+
+/** Guide mode: point at a place on the screen (image coordinates) or a labelled control, without touching it. */
+export async function pointAt(o: { x?: unknown; y?: unknown; label?: string; note?: string }): Promise<string> {
+  let at: [number, number] | undefined;
+  if (o.x !== undefined && o.y !== undefined) at = toScreen(num(o.x, "x"), num(o.y, "y"));
+  else if (o.label && OS === "win32") {
+    const out = await ps(
+      `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$root = [System.Windows.Automation.AutomationElement]::FromHandle([AdaU]::GetForegroundWindow())
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$w = $env:ADA_NAME.ToLower()
+foreach ($e in $all) { $n = $e.Current.Name; if ($n -and $n.ToLower().Contains($w) -and -not $e.Current.IsOffscreen) { $r = $e.Current.BoundingRectangle; "$([int]($r.X + $r.Width / 2)) $([int]($r.Y + $r.Height / 2))"; exit } }
+'NOTFOUND'`,
+      { ADA_NAME: o.label },
+      30000,
+    );
+    if (out !== "NOTFOUND") at = out.split(" ").map(Number) as [number, number];
+  }
+  const label = String(o.note || o.label || "here").slice(0, 120);
+  orb("guide", at, label);
+  return at ? `Pointing at ${o.label ? `"${o.label}"` : `${at[0]}, ${at[1]}`} on the screen.` : `I couldn't find "${o.label}" to point at; describe where it is instead.`;
 }
 
 export async function moveMouse(xIn: unknown, yIn: unknown): Promise<string> {
@@ -325,6 +549,9 @@ export async function moveMouse(xIn: unknown, yIn: unknown): Promise<string> {
 export async function scroll(direction: string, amountIn: unknown): Promise<string> {
   const amount = Math.max(1, Math.min(30, Math.round(Number(amountIn) || 5)));
   const down = !/up/i.test(direction);
+  if (state.pilot.dryRun) return dry(`scroll ${down ? "down" : "up"}`);
+  guard();
+  orb("working");
   await aside();
   if (OS === "win32") await ps(`[AdaU]::mouse_event(0x0800, 0, 0, [int]$env:ADA_D, [UIntPtr]::Zero)`, { ADA_D: String((down ? -1 : 1) * amount * 120) });
   else if (OS === "darwin") {
@@ -399,6 +626,9 @@ export function parseKeys(combo: string): { mods: string[]; key: string } {
 
 export async function pressKeys(combo: string): Promise<string> {
   const { mods, key } = parseKeys(combo);
+  if (state.pilot.dryRun) return dry(`press ${[...mods, key].filter(Boolean).join("+")}`);
+  guard();
+  orb("working");
   await aside();
   if (OS === "win32") {
     const vks = [...mods.map((m) => MODS[m].vk), ...(key ? [KEYS[key]?.vk ?? key.toUpperCase().charCodeAt(0)] : [])];
@@ -435,7 +665,11 @@ export async function typeText(text: string, enter = false): Promise<string> {
   const t = String(text ?? "");
   if (!t && !enter) throw new Error("nothing to type");
   if (t.length > 8000) throw new Error("that is too much to type in one go");
+  if (state.pilot.dryRun) return dry(`type ${t.length} characters${enter ? " and press Enter" : ""}`);
+  guard();
+  orb("working");
   await aside();
+  if (await focusedIsPassword()) throw new Error("the box in front is a password field. I never type passwords; please type it yourself");
   if (OS === "win32") {
     // Long or non-ASCII text goes through the clipboard (restored afterwards); short text is typed.
     const viaClipboard = t.length > 120 || /[^\x20-\x7e\r\n\t]/.test(t);
@@ -508,6 +742,12 @@ $p.MainWindowTitle`,
 export async function clickOn(name: string): Promise<string> {
   const want = String(name ?? "").trim();
   if (!want) throw new Error("click on what?");
+  if (state.pilot.dryRun) {
+    await pointAt({ label: want }).catch(() => "");
+    return `(Dry run) I would click "${want}". Nothing was clicked.`;
+  }
+  guard();
+  orb("working", undefined, want);
   await aside();
   if (OS === "win32") {
     const out = await ps(
@@ -521,18 +761,27 @@ foreach ($e in $all) { $n = $e.Current.Name; if ($n -and $n.Trim().ToLower() -eq
 if (-not $hit) { foreach ($e in $all) { $n = $e.Current.Name; if ($n -and $n.ToLower().Contains($w) -and -not $e.Current.IsOffscreen -and $n.Length -lt 120) { $hit = $e; break } } }
 if (-not $hit) { 'NOTFOUND'; exit }
 $label = $hit.Current.Name
-try { $hit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "INVOKED $label"; exit } catch {}
-try { $hit.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); "INVOKED $label"; exit } catch {}
 $r = $hit.Current.BoundingRectangle
+$c = "$([int]($r.X + $r.Width / 2)) $([int]($r.Y + $r.Height / 2))"
+# the app's own control first: nothing moves on screen and the pointer stays put
+try { $hit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "INVOKED $c $label"; exit } catch {}
+try { $hit.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); "INVOKED $c $label"; exit } catch {}
+try { $hit.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); "INVOKED $c $label"; exit } catch {}
+Add-Type -AssemblyName System.Windows.Forms
+$p = [System.Windows.Forms.Cursor]::Position
 [AdaU]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) | Out-Null
 Start-Sleep -Milliseconds 60
 [AdaU]::mouse_event(0x02, 0, 0, 0, [UIntPtr]::Zero); [AdaU]::mouse_event(0x04, 0, 0, 0, [UIntPtr]::Zero)
-"CLICKED $label"`,
-      { ADA_NAME: want },
+if ($env:ADA_RESTORE -eq '1') { Start-Sleep -Milliseconds 60; [AdaU]::SetCursorPos($p.X, $p.Y) | Out-Null }
+"CLICKED $c $label"`,
+      { ADA_NAME: want, ADA_RESTORE: state.pilot.mode === "background" ? "1" : "0" },
       30000,
     );
+    settle();
     if (out === "NOTFOUND") throw new Error(`I can't see anything called "${want}" in the window in front. Try look_at_screen and click by position`);
-    return `Clicked "${out.replace(/^(INVOKED|CLICKED) /, "")}".`;
+    const m = /^(INVOKED|CLICKED) (-?\d+) (-?\d+) (.*)$/s.exec(out);
+    if (m) orb("working", [Number(m[2]), Number(m[3])], m[4]);
+    return `Clicked "${m ? m[4] : want}".`;
   }
   if (OS === "darwin") {
     const out = await osa(
@@ -551,6 +800,7 @@ Start-Sleep -Milliseconds 60
       ],
       [want],
     );
+    settle();
     if (out === "NOTFOUND") throw new Error(`I can't see anything called "${want}" in the window in front. Try look_at_screen and click by position`);
     return `Clicked "${want}".`;
   }
@@ -573,7 +823,7 @@ $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System
 $seen = @{}; $n = 0
 foreach ($e in $all) {
   $c = $e.Current
-  if (-not $c.Name -or $c.IsOffscreen -or $c.Name.Length -gt 60) { continue }
+  if (-not $c.Name -or $c.IsOffscreen -or $c.IsPassword -or $c.Name.Length -gt 60) { continue }
   $t = $c.ControlType.ProgrammaticName.Replace('ControlType.', '')
   if ('Button','MenuItem','Hyperlink','TabItem','ListItem','Edit','CheckBox','RadioButton','ComboBox','TreeItem' -notcontains $t) { continue }
   $k = "$t $($c.Name)"; if ($seen[$k]) { continue }; $seen[$k] = 1
@@ -592,6 +842,36 @@ foreach ($e in $all) {
   } catch {
     return [];
   }
+}
+
+/** Is the focused control a password box? ADA never types into one. */
+async function focusedIsPassword(): Promise<boolean> {
+  try {
+    if (OS === "win32") {
+      const out = await ps(
+        `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$f = [System.Windows.Automation.AutomationElement]::FocusedElement
+if ($f -and $f.Current.IsPassword) { 'YES' } else { 'NO' }`,
+      );
+      return out === "YES";
+    }
+    if (OS === "darwin") {
+      const out = await osa([
+        'tell application "System Events"',
+        "set p to first application process whose frontmost is true",
+        'try',
+        'set f to value of attribute "AXFocusedUIElement" of p',
+        'return value of attribute "AXSubrole" of f',
+        "end try",
+        'return ""',
+        "end tell",
+      ]);
+      return /AXSecureTextField/.test(out);
+    }
+  } catch {
+    /* can't tell: carry on */
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- clipboard and media

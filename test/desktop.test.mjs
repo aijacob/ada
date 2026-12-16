@@ -13,6 +13,9 @@ const { placePath, writable, accessRoots } = await import("../dist/server/hands/
 const { docx } = await import("../dist/server/hands/docx.js");
 const { takeImages } = await import("../dist/server/hands/images.js");
 const { reflexes } = await import("../dist/server/cortex/reflexes.js");
+const { instantCommand, pilotToggle } = await import("../dist/server/cortex/instant.js");
+const { riskOf } = await import("../dist/server/cortex/index.js");
+const { callTool, findAda } = await import("../dist/server/mcp-server.js");
 const root = resolve(import.meta.dirname, "..");
 let app, base, ws, data, work, mock;
 
@@ -59,7 +62,7 @@ function say(text, answer = { ok: true }) {
     const h = (raw) => {
       const e = JSON.parse(raw);
       seen.push(e);
-      if (e.type === "approval") ws.send(JSON.stringify({ type: "approve", id: e.id, ...answer }));
+      if (e.type === "approval" && answer) ws.send(JSON.stringify({ type: "approve", id: e.id, ...answer }));
       if (e.type === "done" && seen.some((x) => x.type === "reply")) {
         ws.off("message", h);
         ok(seen);
@@ -74,6 +77,8 @@ const api = async (path, method = "GET", body) => (await fetch(`${base}/api/${pa
 // a 2x2 JPEG stands in for the screen
 const JPEG = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAACAAIBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==", "base64");
 let captures = 0;
+let screenSig = Buffer.alloc(64, 10);
+const orbs = [];
 
 before(async () => {
   process.env.ADA_LOG = "error";
@@ -87,7 +92,11 @@ before(async () => {
     port: 0,
     dataDir: data,
     rootDir: root,
-    desktop: { capture: async () => (captures++, { png: JPEG, jpeg: JPEG, width: 2, height: 2, pointW: 4, pointH: 4 }), stepAside: async () => {} },
+    desktop: {
+      capture: async () => (captures++, { png: JPEG, jpeg: JPEG, width: 2, height: 2, pointW: 4, pointH: 4, sig: screenSig }),
+      stepAside: async () => {},
+      orb: (o) => orbs.push(o.state),
+    },
   });
   await new Promise((r) => app.server.once("listening", r));
   base = app.url;
@@ -238,4 +247,133 @@ test("desktop tools are offered to ADA and ask by default", async () => {
 test("dictation reports a clear error when it can't type", async () => {
   const r = await fetch(`${base}/api/dictate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "" }) });
   assert.equal(r.status, 400);
+});
+
+
+test("instant commands: whole phrases only, no model", () => {
+  assert.deepEqual(instantCommand("next tab"), { tool: "press_keys", args: { keys: "ctrl+tab" }, ack: "Next tab." });
+  assert.equal(instantCommand("ADA, scroll down please").tool, "scroll");
+  assert.equal(instantCommand("undo").args.keys.endsWith("+z"), true);
+  assert.equal(instantCommand("pause the music").tool, "media_control");
+  assert.equal(instantCommand("can you tell me about the next tab feature in chrome"), null);
+  assert.equal(instantCommand("copy the report to my desktop"), null);
+});
+
+test("spoken mode switches", () => {
+  assert.deepEqual(pilotToggle("turn on guide mode").patch, { guide: true });
+  assert.deepEqual(pilotToggle("dry run off").patch, { dryRun: false });
+  assert.deepEqual(pilotToggle("switch to drive mode").patch, { mode: "drive" });
+  assert.equal(pilotToggle("guide me through excel"), null);
+});
+
+test("risk: sending, deleting and paying are told apart", () => {
+  assert.equal(riskOf("click_on", { name: "Send" }), "send");
+  assert.equal(riskOf("click_on", { name: "Delete forever" }), "send");
+  assert.equal(riskOf("click_on", { name: "Place order" }), "money");
+  assert.equal(riskOf("click_on", { name: "Pay now" }), "money");
+  assert.equal(riskOf("click_on", { name: "Bold" }), null);
+  assert.equal(riskOf("type_text", { text: "hello", enter: true }), "send");
+  assert.equal(riskOf("type_text", { text: "hello" }), null);
+});
+
+test("an unchanged screen is not sent again", async () => {
+  script.push({ tool: "look_at_screen" }, { tool: "look_at_screen" }, { text: "Nothing new." });
+  const before = captures;
+  const seen = await say("watch my screen");
+  const looks = seen.filter((e) => e.type === "tool" && e.name === "look_at_screen");
+  assert.equal(captures - before, 2);
+  assert.match(looks[1].result, /hasn't changed/);
+  assert.equal(looks[1].images.length, 0);
+  screenSig = Buffer.alloc(64, 200); // something changed
+  script.push({ tool: "look_at_screen" }, { text: "I see it." });
+  const again = await say("and now?");
+  assert.equal(again.find((e) => e.name === "look_at_screen").images.length, 1);
+});
+
+test("dry run: steps are shown, nothing is done, nothing to approve", async () => {
+  await api("pilot", "PUT", { dryRun: true });
+  script.push({ tool: "click", args: { x: 1, y: 1 } }, { tool: "type_text", args: { text: "hi", enter: true } }, { text: "That's the plan." });
+  const seen = await say("fill in the form");
+  assert.ok(!seen.some((e) => e.type === "approval"));
+  const tools = seen.filter((e) => e.type === "tool");
+  assert.match(tools[0].result, /^\(Dry run\) I would click at 2, 2/);
+  assert.match(tools[1].result, /^\(Dry run\) I would type 2 characters and press Enter/);
+  assert.ok(orbs.includes("guide"));
+  await api("pilot", "PUT", { dryRun: false });
+});
+
+test("guide mode: clicking tools are not offered, pointing is", async () => {
+  await api("pilot", "PUT", { guide: true });
+  requests.length = 0;
+  script.push({ tool: "point_at", args: { x: 1, y: 1, note: "Click here" } }, { text: "Click the button I'm pointing at." });
+  const seen = await say("how do I change the font?");
+  const names = requests.find((r) => r.tools?.length).tools.map((t) => t.function.name);
+  assert.ok(names.includes("point_at"));
+  assert.ok(!names.includes("click") && !names.includes("type_text"));
+  assert.match(requests[0].messages[0].content, /Guide mode is on/);
+  assert.match(seen.find((e) => e.name === "point_at").result, /Pointing at 2, 2/);
+  await api("pilot", "PUT", { guide: false });
+});
+
+test("countdown: risky clicks go ahead unless cancelled; payments always ask", async () => {
+  const perms = { ...app.config.get().platform.permissions, click_on: "allow" };
+  await api("config", "PUT", { platform: { ...app.config.get().platform, permissions: perms } });
+  await api("pilot", "PUT", { countdown: 1 });
+
+  // nobody answers: it goes ahead after the countdown
+  script.push({ tool: "click_on", args: { name: "Send" } }, { text: "Sent." });
+  const t0 = Date.now();
+  const seen = await say("send it", null);
+  const pill = seen.find((e) => e.type === "approval");
+  assert.equal(pill.countdown, 1);
+  assert.ok(Date.now() - t0 >= 1000);
+  assert.ok(!/cancelled/.test(seen.find((e) => e.name === "click_on").result));
+
+  // cancelled
+  script.push({ tool: "click_on", args: { name: "Delete" } }, { text: "Left it." });
+  const no = await say("delete it", { ok: false });
+  assert.match(no.find((e) => e.name === "click_on").result, /cancelled/);
+
+  // money: a plain question, no countdown and no "always"
+  script.push({ tool: "click_on", args: { name: "Place order" } }, { text: "Okay." });
+  const pay = await say("buy it", { ok: false });
+  const ask = pay.find((e) => e.type === "approval");
+  assert.ok(!ask.countdown);
+  assert.ok(!ask.always);
+});
+
+test("stop: everything stops until the next request", async () => {
+  await api("pilot/stop", "POST", {});
+  assert.equal((await api("pilot")).stopped, true);
+  script.push({ tool: "look_at_screen" }, { text: "Looking." });
+  const seen = await say("carry on");
+  assert.equal((await api("pilot")).stopped, false); // a new request clears the stop
+  assert.ok(seen.some((e) => e.name === "look_at_screen"));
+});
+
+test("instant command runs without the brain", async () => {
+  requests.length = 0;
+  const seen = await say("next tab");
+  assert.equal(requests.length, 0);
+  assert.ok(seen.some((e) => e.type === "route" && e.reason === "instant command"));
+  assert.ok(seen.some((e) => e.type === "tool" && e.name === "press_keys"));
+});
+
+test("ada mcp: other agents see and act through ADA, with ADA's permissions", async () => {
+  const ep = JSON.parse(readFileSync(join(data, "endpoint.json"), "utf8"));
+  assert.equal(ep.url, base.replace("localhost", "127.0.0.1"));
+  assert.equal(findAda({ ADA_URL: "http://x:1/", ADA_TOKEN: "t" }).url, "http://x:1");
+  screenSig = Buffer.alloc(64, 33);
+  const look = await callTool(ep, "ada_observe", {});
+  assert.equal(look.isError, false);
+  assert.equal(look.content[1].type, "image");
+  const status = await callTool(ep, "ada_status", {});
+  assert.match(status.content[0].text, /"mode": "background"/);
+  const mode = await callTool(ep, "ada_set_mode", { dryRun: true });
+  assert.match(mode.content[0].text, /"dryRun": true/);
+  const dry = await callTool(ep, "ada_act", { tool: "click", args: { x: 1, y: 1 } });
+  assert.match(dry.content[0].text, /Dry run/);
+  const bad = await callTool(ep, "ada_act", { tool: "delete_file", args: { path: "/" } });
+  assert.equal(bad.isError, true);
+  await callTool(ep, "ada_set_mode", { dryRun: false });
 });

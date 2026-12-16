@@ -177,6 +177,27 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
     description: "Control music and volume: play_pause, next, previous, volume_up, volume_down, mute.",
     parameters: { type: "object", properties: { action: { type: "string", enum: ["play_pause", "next", "previous", "volume_up", "volume_down", "mute"] } }, required: ["action"] },
   },
+  point_at: {
+    name: "point_at",
+    description:
+      "Point at something on the screen without touching it: the companion flies there and shows a note. Give x, y from the last look_at_screen image, or a label (Windows). Use it to guide the user step by step.",
+    parameters: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, label: { type: "string" }, note: { type: "string", description: "A few words shown beside the pointer" } } },
+  },
+  drag: {
+    name: "drag",
+    description: "Press, move and release the mouse: from x1, y1 to x2, y2 on the last look_at_screen image. For sliders, moving files, selecting text.",
+    parameters: { type: "object", properties: { x1: { type: "number" }, y1: { type: "number" }, x2: { type: "number" }, y2: { type: "number" } }, required: ["x1", "y1", "x2", "y2"] },
+  },
+  inspect_screen: {
+    name: "inspect_screen",
+    description: "Zoom into part of the last look_at_screen image (x, y, width, height in its pixels) to read small text or tell icons apart.",
+    parameters: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } }, required: ["x", "y", "width", "height"] },
+  },
+  wait: {
+    name: "wait",
+    description: "Wait a moment (up to 10 seconds) for a page or app to load before looking again.",
+    parameters: { type: "object", properties: { seconds: { type: "number" } }, required: ["seconds"] },
+  },
   draft_email: {
     name: "draft_email",
     description:
@@ -191,7 +212,10 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
 };
 
 /** Tools that act on the screen or the keyboard: they ask first unless the user chose "Always allow". */
-export const DESKTOP_TOOLS = new Set(["take_screenshot", "look_at_screen", "click", "click_on", "type_text", "press_keys", "scroll"]);
+export const DESKTOP_TOOLS = new Set(["take_screenshot", "look_at_screen", "inspect_screen", "click", "click_on", "type_text", "press_keys", "scroll", "drag"]);
+
+/** What guide mode never does: anything that clicks, types or changes things. */
+export const GUIDE_BLOCKED = new Set(["click", "click_on", "type_text", "press_keys", "scroll", "drag", "create_file", "create_folder", "move_file", "delete_file", "send_email", "send_whatsapp", "draft_email", "open_app", "open_url", "run_command", "media_control"]);
 
 export const HAND_NAMES = Object.keys(HAND_TOOLS);
 
@@ -214,6 +238,8 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
   const roots = accessRoots(access, cfg.hands.folders);
   const searchIn = searchRoots(access, cfg.hands.folders);
   const ask = cfg.hands.ask;
+  desk.setPilot(cfg.hands.pilot);
+  if (cfg.hands.pilot?.guide && GUIDE_BLOCKED.has(name)) return "Guide mode is on, so I don't click or type. Use point_at to show the user where it is and explain the steps.";
   const gate = async (needed: boolean, title: string, detail: string) => {
     if (needed && !(await ctx.approve(title, detail))) throw new Error("you said no, so I left it");
   };
@@ -361,8 +387,22 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
       }
       case "look_at_screen": {
         const shot = await desk.screenshot(false);
+        if (shot.unchanged) return "The screen hasn't changed since your last look (no new picture). If you expected a change, wait a moment and look again.";
         const items = await desk.screenItems();
         return `The screen (${shot.width}×${shot.height} image; click positions use these pixels).${items.length ? `\nIn the window in front (click_on the label, or click the position):\n${items.join("\n")}` : ""} [[image:${shot.previewName}]]`;
+      }
+      case "point_at":
+        return await desk.pointAt({ x: args.x, y: args.y, label: args.label, note: args.note });
+      case "drag":
+        return await desk.drag(args.x1, args.y1, args.x2, args.y2);
+      case "inspect_screen": {
+        const shot = await desk.inspect(args.x, args.y, args.width, args.height);
+        return `A closer look at that part of the screen (${shot.width}×${shot.height}). [[image:${shot.previewName}]]`;
+      }
+      case "wait": {
+        const s = Math.max(0.2, Math.min(10, Number(args.seconds) || 1));
+        await new Promise((r) => setTimeout(r, s * 1000));
+        return `Waited ${s} seconds.`;
       }
       case "click":
         return await desk.click(args.x, args.y, args.button === "right" ? "right" : "left", !!args.double);

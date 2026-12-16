@@ -8,6 +8,12 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   compact: (on) => ipcRenderer.invoke("compact", !!on),
   stepAside: () => ipcRenderer.invoke("step-aside"),
   wake: () => ipcRenderer.invoke("wake"),
+  orb: (state) => ipcRenderer.invoke("orb", String(state)),
+  stopAll: () => ipcRenderer.invoke("stop-all"),
+  onTalk: (fn) => {
+    ipcRenderer.removeAllListeners("talk");
+    ipcRenderer.on("talk", () => fn());
+  },
   onCompact: (fn) => {
     ipcRenderer.removeAllListeners("compact");
     ipcRenderer.on("compact", (_e, on) => fn(!!on));

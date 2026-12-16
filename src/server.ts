@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -26,9 +26,9 @@ import { McpHub } from "./platform/mcp.js";
 import { runShell, screenCommand } from "./platform/screen.js";
 import { loadSkills, type Skill } from "./platform/skills.js";
 import { readText } from "./hands/files.js";
-import { configureDesktop, shotDir, typeText, type DesktopHooks } from "./hands/desktop.js";
+import { configureDesktop, isStopped, shotDir, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.3.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -78,6 +78,9 @@ const CSP = [
 ].join("; ");
 
 const isLoopback = (h: string) => ["127.0.0.1", "localhost", "::1"].includes(h);
+
+/** What other agents may ask ADA to do on the screen. */
+const PILOT_TOOLS = new Set(["look_at_screen", "inspect_screen", "take_screenshot", "click", "click_on", "type_text", "press_keys", "scroll", "drag", "point_at", "list_windows", "switch_to_window", "wait"]);
 
 export function startServer(o: ServerOptions) {
   if (!isLoopback(o.host) && !o.token) {
@@ -212,6 +215,28 @@ export function startServer(o: ServerOptions) {
       if (!existsSync(file)) return send(res, 404, { error: "not found" });
       res.writeHead(200, { "content-type": id.endsWith(".png") ? "image/png" : "image/jpeg", "cache-control": "private, max-age=3600" });
       return res.end(readFileSync(file));
+    }
+
+    // the screen pilot: modes, and a stop button for everything ADA is doing
+    if (area === "pilot") {
+      if (method === "GET" && !id) return send(res, 200, { pilot: config.get().hands.pilot, stopped: isStopped() });
+      if (method === "PUT" && !id) {
+        const body = await json(req);
+        config.update({ hands: { ...config.get().hands, pilot: { ...config.get().hands.pilot, ...(body ?? {}) } } } as any);
+        return send(res, 200, { pilot: config.get().hands.pilot });
+      }
+      if (method === "POST" && id === "stop") {
+        cortex.stopAll("Stopped.");
+        return send(res, 200, { ok: true });
+      }
+      // other agents (through `ada mcp`) use ADA's hands, with ADA's permissions and approvals
+      if (method === "POST" && id === "act") {
+        const body = await json(req);
+        const tool = String(body.tool ?? "");
+        if (!PILOT_TOOLS.has(tool)) return send(res, 400, { error: `not a screen tool: ${tool}` });
+        const out = await cortex.externalTool(tool, (body.args ?? {}) as Record<string, unknown>, broadcastAll as any);
+        return send(res, 200, out);
+      }
     }
 
     // dictation: what the user says is typed into the app in front
@@ -637,6 +662,9 @@ export function startServer(o: ServerOptions) {
         case "interrupt":
           cortex.interrupt(meta.sceneId);
           break;
+        case "stop-all":
+          cortex.stopAll("Stopped.");
+          break;
         case "approve":
           if (typeof m.id === "string") cortex.resolveApproval(m.id, m.ok === true, m.always === true);
           break;
@@ -663,6 +691,12 @@ export function startServer(o: ServerOptions) {
     const port = typeof addr === "object" && addr ? addr.port : o.port;
     const link = `http://${shown}:${port}/${o.token ? `?token=${o.token}` : ""}`;
     log.info(`ADA is awake at ${link}`);
+    // so `ada mcp` (and other local tools) can find this ADA: only readable by you
+    try {
+      writeFileSync(join(o.dataDir, "endpoint.json"), JSON.stringify({ url: `http://127.0.0.1:${port}`, token: o.token ?? "", pid: process.pid }), { mode: 0o600 });
+    } catch {
+      /* not fatal */
+    }
     log.info(`brain chain starts with: ${cortex.brain().label} · memories: ${memory.items.length} · characters: ${characters.all().length}`);
   });
 

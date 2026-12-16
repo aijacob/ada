@@ -158,6 +158,9 @@ const SYSTEM =
     ? /^[a-z]:\\(windows|program files( \(x86\))?|programdata|\$recycle\.bin|system volume information|recovery|boot)(\\|$)/i
     : /^\/(system|library|usr|bin|sbin|etc|boot|proc|sys|dev|var|lib|lib64|opt|private|cores|snap|run)(\/|$)/;
 
+/** Temporary folders inside those (a Mac keeps per-user temp files under /private/var/folders). */
+const TEMP = /^\/(private\/)?(var\/folders|tmp|var\/tmp)\//;
+
 const KNOWN = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Movies", "OneDrive"];
 
 /** Turn "notes.txt", "Desktop/plan.md" or "~/Documents/x" into a full path (bare names land in Documents). */
@@ -176,7 +179,7 @@ export function placePath(p: string): string {
 export function writable(p: string, roots: string[]): string {
   const abs = placePath(p);
   if (SECRET.test(abs)) throw new Error("that looks like a secrets file, so I won't touch it");
-  if (SYSTEM.test(abs)) throw new Error("that is a system folder, so I won't change anything there");
+  if (SYSTEM.test(abs) && !TEMP.test(abs)) throw new Error("that is a system folder, so I won't change anything there");
   // the nearest folder that already exists must be one ADA may use
   let probe = abs;
   while (!existsSync(probe)) {

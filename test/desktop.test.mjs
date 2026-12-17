@@ -167,6 +167,8 @@ test("reflexes: screenshot, music and windows without a model", () => {
 });
 
 test("look at the screen: no question (seeing isn't acting), the brain sees the picture", async () => {
+  // these screen tests count captures exactly, so the always-on look-ahead is switched off for them
+  await api("pilot", "PUT", { live: false });
   requests.length = 0;
   script.push({ tool: "look_at_screen" }, { text: "I can see your screen." });
   const seen = await say("what's on my screen?", { ok: true, always: true });

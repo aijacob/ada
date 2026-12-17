@@ -1,0 +1,76 @@
+# ADA help
+
+## What ADA can do
+
+Talk to ADA with Ctrl+Shift+Space (summon) or Ctrl+Alt+Space (push to talk, stays out of the way).
+She can: find, open, read and create files; open apps and websites; search the web; read your calendar and email; draft and send email and WhatsApp messages (always asking first); look at your screen and click, type and scroll for you; schedule reminders and background jobs; hand coding jobs to Claude Code, Codex or Gemini CLI; and remember things across days.
+Say "what did I miss" after a break, "repeat that" to hear the last reply again, and "help with <topic>" for any of the pages here.
+
+## Headset buttons
+
+Settings › Voice › Headset buttons. While it is on, your headphone (and keyboard) media keys belong to ADA; set any gesture to "Pass to music player" to keep that press for your music.
+Defaults: Play/Pause once = talk, twice = repeat the last reply, three times = play/pause music. Next once = allow what ADA is asking, Previous once = deny, Previous three times = stop everything.
+Safety: a button can approve an ordinary request. It can't approve sending something in your name (say yes twice, or click) or anything critical (money, deleting for good, terminal commands: say "confirm" and the code).
+
+## Approvals and confirm codes
+
+Three levels:
+- Normal: one yes, a click, or a headset button.
+- Risky (sends email or messages, hands a job to a coding agent, schedules things): say yes twice, or click once.
+- Critical (spends money, deletes for good, terminal commands): say "confirm" and the four digits ADA reads out (for example "confirm 4 7 2 1"), or click. A headset button never approves these.
+Unanswered requests time out after 90 seconds and land in your inbox.
+
+## What did I miss
+
+"What did I miss?" (or "catch me up") gives a short spoken round-up since you last asked: new inbox items, requests that needed your OK, background and coding-agent jobs that finished, and anything that failed. From a terminal: ada missed.
+
+## Coding agents
+
+ADA finds Claude Code (claude), Codex, Gemini CLI and Antigravity (agy) on your PATH, plus any you add in Settings › Platform › Coding agents. Name the project by folder name; ADA looks in your project folders (and your usual folders) for it.
+Every job asks first. It runs in the background with that agent's own permission settings; ADA reads you the end of its answer when it finishes, and "show me that" opens the full output. From a terminal: ada agents.
+
+## Music ducking
+
+Settings › Voice › Lower other sound. Windows lowers each app in the volume mixer (not ADA herself), macOS lowers Spotify and Music, Linux lowers every playing stream. Volumes always go back to exactly where they were, even if ADA is closed mid-way.
+
+## Language
+
+Settings › Voice › Language: English, Deutsch or العربية. ADA listens in that language, replies in it, and says her own lines (approvals, confirm codes, round-ups) in it. Spoken yes, no and confirm work in the chosen language and in English.
+
+## Desktop buddy
+
+Tray menu › Desktop buddy. Drag her anywhere; double-click opens ADA; right-click for Settings, Hide, or Import a sprite pack.
+Sprite packs: a folder of PNG frames. Shimeji-style packs (shime1.png … shime46.png) work as they are, or name frames stand, walk1, walk2, sit, climb1, climb2, sleep.
+
+## Short spoken replies
+
+Settings › Voice › Short spoken replies. On by default: about four sentences or 70 words are spoken, links become their site name, and code and tables are mentioned rather than read.
+
+## Saying file names
+
+Settings › Voice › File name hints. ADA lists recent file and folder names from your folders and project folders, gives them to the speech-to-text service as hints, and rewrites spoken forms ("auth middleware dot pie") to the real name (auth_middleware.py) when one matches.
+
+## Sound cues
+
+Settings › Voice › Sound cues. Useful when you're not looking at the screen, or using headset buttons.
+
+## Browsing
+
+Websites by name open at once: YouTube, Gmail, Google, Maps, Drive, LinkedIn, Instagram, GitHub, ChatGPT, WhatsApp Web and more, or any address ("open oldport.ae").
+Searches on a site open its results: "google …", "search YouTube for …", "play … on YouTube", "find … on the map", "directions to …", "look up … on Wikipedia".
+"Search for …" on its own answers out loud from a web search. With a brain connected, ADA can also read pages for you and click, type and scroll in the browser (see Using your screen).
+
+## Sending email
+
+Two ways to send:
+- Connected account (best): Settings › Hands › Email. Type your address and ADA fills in the servers (Gmail, Google Workspace, Microsoft 365, Zoho in any region, iCloud, Yahoo) and links to where you make an app password. Then ADA can also check, read and draft email.
+- No account: ADA opens the message filled in, in Gmail, Outlook on the web or your mail app (choose in Settings › Hands › Email), and presses Send once she can see the compose window. She never presses it anywhere else.
+Every email is shown to you first and needs two spoken yeses or a click. Add people's addresses in Settings › Contacts so "email Neha" works.
+
+## Using your screen
+
+Modes: background (your pointer stays put), drive (ADA moves the mouse; move yours and she pauses), guide (she points and explains, you click), dry run (she shows the steps without doing them). Escape twice stops everything. Password fields are never typed into.
+
+## Memory and fresh starts
+
+Long-term memory keeps facts and insights (Settings › Memory). The running conversation starts fresh after 12 hours of silence (Settings › Voice › Fresh start after), and "start over" clears it at once; what was learned stays.

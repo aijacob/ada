@@ -294,6 +294,32 @@ async function frontNote(): Promise<string> {
   return t && !/^ADA$/.test(t) ? ` Now in front: ${t.slice(0, 120)}.` : "";
 }
 
+/** The title of the window in front (on a Mac, the front app and its window). */
+export async function frontWindow(): Promise<string> {
+  try {
+    if (OS === "win32") {
+      const out = await ps(`$fb = New-Object System.Text.StringBuilder 400
+[AdaU]::GetWindowText([AdaU]::GetForegroundWindow(), $fb, 400) | Out-Null
+$fb.ToString()`);
+      return out.trim();
+    }
+    if (OS === "darwin")
+      return await osa([
+        'tell application "System Events"',
+        "set p to first application process whose frontmost is true",
+        "set n to name of p",
+        "try",
+        "return n & \" - \" & (name of front window of p)",
+        "end try",
+        "return n",
+        "end tell",
+      ]);
+    return await exec("xdotool", ["getactivewindow", "getwindowname"], { timeout: 3000 });
+  } catch {
+    return "";
+  }
+}
+
 /** Run AppleScript or JavaScript for Automation with arguments passed as argv. */
 const osa = (lines: string[], argv: string[] = [], js = false) => exec("osascript", [...(js ? ["-l", "JavaScript"] : []), ...lines.flatMap((l) => ["-e", l]), ...argv]);
 
@@ -550,6 +576,9 @@ const num = (v: unknown, name: string) => {
 async function aside() {
   if (state.hooks.stepAside) await state.hooks.stepAside();
 }
+
+/** Get ADA's window out of the way, so an app or page she opens comes to the front. */
+export const stepAside = aside;
 
 /** Run a mouse action; in background mode the pointer goes back where it was. */
 async function withPointer<T>(fn: () => Promise<T>): Promise<T> {

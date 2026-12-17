@@ -484,3 +484,52 @@ test("models and the model runtime are never answered with the app page", async 
   assert.match(src, /\(models\|ort\)/);
   assert.match(src, /cross-origin-embedder-policy/);
 });
+
+/* ---------------- 1.5: hands-free ---------------- */
+
+test("critical clicks need the spoken code; a plain yes or a headset button is not enough", async () => {
+  script.push({ tool: "click_on", args: { name: "Place order" } }, { text: "Ordered." });
+  const events = [];
+  const done = new Promise((ok) => {
+    const h = (raw) => {
+      const e = JSON.parse(raw);
+      events.push(e);
+      if (e.type === "approval") {
+        assert.equal(e.level, "critical");
+        assert.match(e.code, /^\d{4}$/);
+        // a headset button, then a plain yes: both refused, ADA says what she needs
+        ws.send(JSON.stringify({ type: "approve", id: e.id, ok: true, source: "button" }));
+        ws.send(JSON.stringify({ type: "say", sceneId: "solo", text: "yes" }));
+        // a wrong code, then the right one, spelled out in words
+        ws.send(JSON.stringify({ type: "say", sceneId: "solo", text: "confirm 0 0 0 0".replace(/0 0 0 0/, e.code === "0000" ? "1 1 1 1" : "0 0 0 0") }));
+        const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+        setTimeout(() => ws.send(JSON.stringify({ type: "say", sceneId: "solo", text: `confirm ${e.code.split("").map((d) => words[d]).join(" ")}` })), 150);
+      }
+      if (e.type === "done" && events.some((x) => x.type === "reply" && /Ordered/.test(x.text))) (ws.off("message", h), ok());
+    };
+    ws.on("message", h);
+  });
+  ws.send(JSON.stringify({ type: "say", sceneId: "solo", text: "buy it" }));
+  await done;
+  const lines = events.filter((e) => e.type === "say").map((e) => e.text);
+  assert.ok(lines.some((l) => /not a button/.test(l)), "the button was refused");
+  assert.ok(lines.some((l) => /confirm \d \d \d \d/.test(l)), "a plain yes asks for the code");
+  assert.ok(lines.some((l) => /doesn't match/.test(l)), "a wrong code is refused");
+  assert.ok(events.some((e) => e.type === "approval-closed" && e.ok === true));
+  assert.ok(!/cancelled/.test(events.find((e) => e.name === "click_on").result));
+});
+
+test("repeat, what did I miss and help answer without the brain", async () => {
+  const lineFor = (text) =>
+    new Promise((ok) => {
+      const h = (raw) => {
+        const e = JSON.parse(raw);
+        if (e.type === "say") (ws.off("message", h), ok(e.text));
+      };
+      ws.on("message", h);
+      ws.send(JSON.stringify({ type: "say", sceneId: "solo", text }));
+    });
+  assert.ok((await lineFor("repeat that")).length > 0);
+  assert.match(await lineFor("what did I miss?"), /Since|Nothing new/);
+  assert.match(await lineFor("help with headset buttons"), /play-pause/i);
+});

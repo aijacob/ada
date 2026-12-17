@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
+const buddy = require("./buddy.cjs");
 
 const ROOT = app.isPackaged ? path.join(process.resourcesPath, "ada") : path.resolve(__dirname, "..");
 const ICON = path.join(__dirname, "build", "icon.png");
@@ -143,6 +144,7 @@ async function stepAside() {
 
 let overlay = null;
 let ada = null;
+let serverMod = null;
 let orbState = "idle";
 let escArmed = false;
 let lastEsc = 0;
@@ -225,6 +227,11 @@ function caption(text, seconds) {
 
 function setOrb(o) {
   orbState = o.state;
+  try {
+    buddy.setAda(o.state);
+  } catch {
+    /* the buddy is optional */
+  }
   if (overlay && !overlay.isDestroyed()) {
     const msg = { state: o.state, label: o.label, speed: o.speed };
     if (typeof o.x === "number" && typeof o.y === "number") {
@@ -332,7 +339,8 @@ async function crop(png, r, maxW) {
 }
 
 async function startAda() {
-  const { startServer } = await import(pathToFileURL(path.join(ROOT, "dist", "server", "server.js")).href);
+  serverMod = await import(pathToFileURL(path.join(ROOT, "dist", "server", "server.js")).href);
+  const { startServer } = serverMod;
   const token = crypto.randomBytes(24).toString("base64url");
   ada = startServer({
     host: "127.0.0.1",
@@ -430,6 +438,71 @@ function summon() {
   win.webContents.send("summon");
 }
 
+/* ---------------- headset buttons and the desktop buddy ---------------- */
+
+const voice = () => {
+  try {
+    return ada?.config.get().voice;
+  } catch {
+    return null;
+  }
+};
+function setVoice(patch) {
+  const v = voice();
+  if (!v) return;
+  ada.config.update({ voice: { ...v, ...patch } });
+  syncVoice();
+}
+
+const MEDIA_KEYS = { MediaPlayPause: "playpause", MediaNextTrack: "next", MediaPreviousTrack: "previous" };
+let remoteOn = false;
+let presses = null;
+function registerMediaKeys() {
+  for (const [accel, key] of Object.entries(MEDIA_KEYS)) {
+    if (globalShortcut.isRegistered(accel)) continue;
+    if (!globalShortcut.register(accel, () => presses?.press(key))) log(`media key ${accel} is taken by another app`);
+  }
+}
+function unregisterMediaKeys() {
+  for (const accel of Object.keys(MEDIA_KEYS)) if (globalShortcut.isRegistered(accel)) globalShortcut.unregister(accel);
+}
+function onGesture(key, gesture) {
+  const settings = voice()?.remote;
+  if (!settings || !serverMod) return;
+  const action = serverMod.actionFor(settings, key, gesture);
+  log(`headset ${key} ${gesture}: ${action}`);
+  if (action === "none") return;
+  if (action === "media") {
+    // hand the press to the music player: let go of the keys for a moment and send it on
+    unregisterMediaKeys();
+    void serverMod
+      .sendMediaKey(serverMod.passThroughKey(key))
+      .catch((e) => log("media key pass-through failed:", e))
+      .finally(() => setTimeout(() => remoteOn && registerMediaKeys(), 400));
+    return;
+  }
+  if (action === "talk" && win && !win.isVisible()) void setCompact(true).then(() => win.showInactive());
+  win?.webContents.send("remote", action);
+}
+function syncVoice() {
+  const v = voice();
+  if (!v) return;
+  // headset buttons: while on, the media keys belong to ADA
+  const wantRemote = !!v.remote?.enabled;
+  if (wantRemote && serverMod) {
+    presses ??= new serverMod.PressCounter(v.remote.gapMs || 380, onGesture);
+    if (!remoteOn) registerMediaKeys();
+  } else if (remoteOn) unregisterMediaKeys();
+  remoteOn = wantRemote && !!serverMod;
+  // the desktop buddy
+  try {
+    if (v.buddy?.enabled && !buddy.isOn()) buddy.create({ pack: () => voice()?.buddy?.pack || "", open: summon, settings: summon, setPack: (n) => (setVoice({ buddy: { ...(voice()?.buddy ?? {}), pack: n } }), buddy.reloadPack()), hide: () => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: false } }) });
+    else if (!v.buddy?.enabled && buddy.isOn()) buddy.destroy();
+  } catch (e) {
+    log("desktop buddy failed:", e);
+  }
+}
+
 function buildTray() {
   const img = nativeImage.createFromPath(ICON).resize({ width: 18, height: 18 });
   tray = new Tray(img);
@@ -440,6 +513,8 @@ function buildTray() {
       { label: "Small, in the corner", type: "checkbox", checked: compact, click: (i) => (i.checked ? (win.isVisible() || win.showInactive(), setCompact(true)) : summon()) },
       { label: "Full screen", type: "checkbox", checked: !!win?.isFullScreen(), click: () => win?.setFullScreen(!win.isFullScreen()) },
       { label: "Start with my computer", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin, click: (i) => setStartAtLogin(i.checked) },
+      { label: "Desktop buddy", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
+      { label: "Headset buttons", type: "checkbox", checked: !!voice()?.remote?.enabled, click: (i) => setVoice({ remote: { ...(voice()?.remote ?? {}), enabled: i.checked } }) },
       { type: "separator" },
       { label: `Show ADA: ${SHORTCUT.replace("CommandOrControl", mac ? "Cmd" : "Ctrl")}`, enabled: false },
       { label: `Talk: ${TALK.replace("Control", "Ctrl").replace("Alt", mac ? "Option" : "Alt")}`, enabled: false },
@@ -522,6 +597,11 @@ app.whenReady().then(async () => {
   } catch (e) {
     log("companion overlay failed:", e);
   }
+  // headset buttons and the desktop buddy follow Settings (checked every few seconds)
+  buddy.wire();
+  syncVoice();
+  setInterval(syncVoice, 3000).unref?.();
+
   // Push to talk: ADA listens for one request without coming to the front
   const talkOk = globalShortcut.register(TALK, () => {
     if (win && !win.isVisible()) void setCompact(true).then(() => win.showInactive());

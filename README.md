@@ -142,6 +142,25 @@ or in any MCP client's config:
 
 It finds the ADA that is running (the desktop app or `ada start`) by itself. Tools: `ada_observe`, `ada_act`, `ada_point`, `ada_stop`, `ada_status`, `ada_set_mode`. `ada mcp --print-config` prints ready-made settings for Claude Code, Codex, Cursor and OpenCode, and [`integrations/skills/ada-desktop`](integrations/skills/ada-desktop/SKILL.md) is a skill that teaches an agent how to work through ADA safely.
 
+### Hands-free: headset, voice and the desktop buddy
+
+ADA works without the screen, from your headphones and your voice.
+
+- **Headset buttons.** Turn them on in the tray or **Settings → Voice → Hands-free**. Play/Pause once talks to ADA, twice repeats her last reply, three times plays or pauses your music. Next allows what she's asking, Previous denies it, and Previous three times stops everything. Every gesture can be remapped, or passed to your music player.
+- **Approvals by voice, with codes for what matters.** Ordinary requests take one yes. Sending something in your name (email, WhatsApp, a job for a coding agent) takes two spoken yeses or a click. Spending money, deleting for good or running a command takes "confirm" plus the four digits ADA reads out. A headset button can never approve those.
+- **What did I miss?** After a break, ask and ADA gives you a short round-up: new inbox items, requests that waited for your OK, jobs that finished, and anything that failed. From a terminal: `ada missed`.
+- **Coding agents.** "Ask Claude Code to fix the failing test in the website project." ADA finds Claude Code, Codex, Gemini CLI and Antigravity (or your own), runs the job in the background in that project, and tells you when it's done. "Show me that" opens the full output. `ada agents` lists them.
+- **Music ducking.** While ADA listens or speaks, other apps drop to 30% and come back to exactly where they were, even if ADA is closed mid-way. Windows uses each app's mixer volume, macOS lowers Spotify and Music, Linux lowers PulseAudio or PipeWire streams.
+- **Short spoken replies.** ADA reads the first few sentences and leaves the rest on screen. Code and tables are mentioned rather than read, and links become their site name.
+- **File names said right.** Nearby file and project names are given to the transcriber, and "auth middleware dot pie" becomes `auth_middleware.py`.
+- **Sound cues.** You hear a soft click on a press, a rising tone when ADA starts listening and a falling one when she stops.
+- **Language.** ADA works in English, Deutsch or العربية: she listens, replies and says her own lines (codes, round-ups) in the chosen language.
+- **Fresh starts.** The conversation starts fresh after 12 hours of quiet, or when you say "start over". What ADA has learned stays in memory.
+- **Desktop buddy.** A small ADA walks along the bottom of your screen, climbs its edges, sits, naps when nothing is happening, and stops to listen when you talk to her. Drag her anywhere, and double-click to open ADA. You can import a sprite pack: Shimeji-style `shime1.png…`, or frames named `stand`, `walk1`, `sit`, `climb1`, `sleep`.
+- **Browsing by voice.** Say "open YouTube", "go to Gmail", "google flights to Kochi", "play lofi on YouTube" or "directions to Dubai Mall", and the page opens in your browser straight away.
+- **Email by voice.** Say "Email Gautham saying the deck is ready." With your account connected (just type the address in Settings; ADA works out the servers, including Zoho and Microsoft 365 on your own domain), she sends it directly. With no account, she opens Gmail, Outlook on the web or your mail app with the email filled in, and presses Send only once she can see that compose window. Either way you see it first and approve it.
+- **Built-in help.** Say "help with headset buttons" or any topic, or run `ada help <question>`. All the pages are in [docs/HELP.md](docs/HELP.md).
+
 ### From the terminal
 
 ```bash
@@ -149,6 +168,9 @@ ada doctor               # what's ready and what to fix (screen control, permiss
 ada doctor --json        # the same for scripts and CI
 ada ask "what's on my screen?"   # talk to the running ADA and print her answer
 ada bench                # how fast this computer's screen looks and stops are
+ada missed               # what happened since you last asked
+ada agents               # the coding agents ADA can hand jobs to, and their latest jobs
+ada help headset buttons # how any feature works
 ```
 
 ## What it does

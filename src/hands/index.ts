@@ -7,6 +7,8 @@ import { existsSync, statSync } from "node:fs";
 import { extname } from "node:path";
 import { readFile } from "node:fs/promises";
 import { transcribe } from "../voice/index.js";
+import { approvalLevel, type Level } from "../cortex/confirm.js";
+import { composeLink, looksLikeCompose, sendKeys } from "./mailsetup.js";
 import * as desk from "./desktop.js";
 import { accessRoots, allowed, findFiles, human, listFolder, makeFolder, moveItem, readText, searchRoots, trashItem, writable, writeDocument } from "./files.js";
 import { listMail, readMail, saveDraft, sendMail } from "./mail.js";
@@ -73,7 +75,7 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
   },
   send_email: {
     name: "send_email",
-    description: "Send an email for the user. The user is always shown the draft and must approve it first. Read the draft back to them in your reply.",
+    description: "Send an email for the user. The user is always shown the draft and must approve it first. Works with no email account connected too (through Gmail, Outlook on the web or the mail app). Read the draft back to them in your reply.",
     parameters: {
       type: "object",
       properties: { to: { type: "string" }, subject: { type: "string" }, body: { type: "string" }, account: { type: "string" } },
@@ -256,7 +258,7 @@ export const HAND_NAMES = Object.keys(HAND_TOOLS);
 export interface HandContext {
   config: AdaConfig;
   /** Ask the user. Resolves true only on an explicit yes. */
-  approve: (title: string, detail: string) => Promise<boolean>;
+  approve: (title: string, detail: string, level?: Level) => Promise<boolean>;
 }
 
 function account(cfg: AdaConfig, id?: string) {
@@ -275,7 +277,7 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
   desk.setPilot(cfg.hands.pilot);
   if (cfg.hands.pilot?.guide && GUIDE_BLOCKED.has(name)) return "Guide mode is on, so I don't click or type. Use point_at to show the user where it is and explain the steps.";
   const gate = async (needed: boolean, title: string, detail: string) => {
-    if (needed && !(await ctx.approve(title, detail))) throw new Error("you said no, so I left it");
+    if (needed && !(await ctx.approve(title, detail, approvalLevel(name, null)))) throw new Error("you said no, so I left it");
   };
   try {
     switch (name) {
@@ -301,6 +303,7 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         }
         const real = allowed(p, roots);
         await gate(ask.open, "Open on your computer", real);
+        await desk.stepAside();
         await openWithSystem(real);
         return `Opened ${real}`;
       }
@@ -313,10 +316,12 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
           const found = access === "folders" ? null : await findInstalledApp(want);
           if (!found) return `I couldn't find an app called "${want}". Your saved apps: ${Object.keys(apps).join(", ")}.`;
           await gate(true, "Open an app", `${found.label}\n(not in your saved apps yet; add it in Settings → Apps to skip this question)`);
+          await desk.stepAside();
           await launchApp(found.command);
           return `Opened ${found.label}.`;
         }
         await gate(ask.open, "Open an app", key);
+        await desk.stepAside();
         await launchApp(apps[key]);
         return `Opened ${key}.`;
       }
@@ -324,6 +329,8 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const url = looksLikeUrl(String(args.url ?? ""));
         if (!url) return "That doesn't look like a web address.";
         await gate(ask.open, "Open a website", url);
+        // ADA steps out of the way so the browser comes to the front
+        await desk.stepAside();
         await openWithSystem(url);
         return `Opened ${url}`;
       }
@@ -358,6 +365,7 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         return `From: ${m.from}\nSubject: ${m.subject}\nDate: ${m.date}\n\n${m.text}`;
       }
       case "send_email": {
+        if (!cfg.hands.mail.length) return await sendByCompose(cfg, args, gate);
         const acc = account(cfg, args.account);
         const who = resolveContact(String(args.to ?? ""), cfg.hands.contacts, "email");
         const to = who.value,
@@ -478,11 +486,13 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
           const box = await saveDraft(acc, to, subject, body);
           return `Saved the draft in ${acc.label} → ${box}${to ? ` (to ${who!.name})` : ""}. Nothing was sent.`;
         }
-        // no account connected: open it in the default mail app as a new message
-        const link = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-        if (link.length > 1900) return "That draft is too long to hand to your mail app directly. Connect an email account in Settings → Hands → Email, or ask me to save it as a document.";
+        // no account connected: open it as a new message where the user writes email
+        const how = cfg.hands.composeWith ?? "gmail";
+        const link = composeLink(how, to, subject, body);
+        if (link.length > (how === "app" ? 1900 : 7000)) return "That draft is too long to hand over directly. Connect an email account in Settings → Hands → Email, or ask me to save it as a document.";
+        await desk.stepAside();
         await openWithSystem(link);
-        return "Opened a new message in your mail app with the draft filled in. Nothing was sent.";
+        return `Opened a new message in ${COMPOSE_LABEL[how]} with the draft filled in. Nothing was sent.`;
       }
       case "transcribe_audio": {
         const p = allowed(String(args.path ?? ""), roots);
@@ -502,4 +512,40 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
   } catch (e) {
     return `Couldn't do that: ${(e as Error).message}.`;
   }
+}
+
+
+const COMPOSE_LABEL = { gmail: "Gmail", outlook: "Outlook on the web", app: "your mail app" } as const;
+
+/**
+ * No email account connected: send through the compose window of Gmail, Outlook on the web or
+ * the mail app. After the user approves, ADA opens it filled in and presses Send, but only once
+ * she can see that compose window in front (never into a chat app or anything else).
+ */
+async function sendByCompose(cfg: AdaConfig, args: Record<string, any>, gate: (needed: boolean, title: string, detail: string) => Promise<void>): Promise<string> {
+  const how = cfg.hands.composeWith ?? "gmail";
+  const label = COMPOSE_LABEL[how];
+  const who = resolveContact(String(args.to ?? ""), cfg.hands.contacts, "email");
+  const to = who.value;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return `I don't have an email address for "${args.to}". Tell me the address, or add them in Settings › Contacts.`;
+  const subject = String(args.subject ?? "");
+  const body = String(args.body ?? "");
+  const link = composeLink(how, to, subject, body);
+  if (link.length > (how === "app" ? 1900 : 7000)) return "That email is too long to send this way. Connect your email account in Settings › Hands › Email and I'll send it directly.";
+  await gate(true, `Send email through ${label}`, `To: ${who.name === to ? to : `${who.name} <${to}>`}\nSubject: ${subject}\n\n${body}\n\n(No email account is connected, so ADA opens ${label} with this filled in and presses Send.)`);
+  await desk.stepAside();
+  await openWithSystem(link);
+  const p = cfg.hands.pilot;
+  if (p?.dryRun || p?.guide) return `Opened the message to ${who.name} in ${label}, filled in. Dry run or guide mode is on, so I didn't press Send.`;
+  let title = "";
+  for (let i = 0; i < 16; i++) {
+    await new Promise((r) => setTimeout(r, 700));
+    title = await desk.frontWindow();
+    if (looksLikeCompose(title, how)) break;
+  }
+  if (!looksLikeCompose(title, how)) return `Opened the message to ${who.name} in ${label}, filled in, but I couldn't see the compose window in front${title ? ` (${title.slice(0, 60)} is)` : ""}, so I didn't press Send. Press Send, or ask me to.`;
+  // give the page a moment to put the cursor in the message
+  await new Promise((r) => setTimeout(r, how === "app" ? 800 : 2200));
+  await desk.pressKeys(sendKeys(how));
+  return `Sent to ${who.name} through ${label}: I pressed Send in the compose window. If it's still open, the page wasn't ready; press Send there.`;
 }

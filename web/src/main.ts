@@ -6,6 +6,9 @@ import { Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
 import { localModels, resample } from "./app/localmodels";
 import { InWindowModel } from "./app/webllm";
 import { kokoro } from "./app/kokoro";
+import { cues } from "./app/cues";
+import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
+import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { Stage } from "./figure/stage";
 
 export interface Character {
@@ -47,6 +50,7 @@ export const app = {
     this.scenes = s.scenes;
     this.config = s.config;
     this.platform = s.platform;
+    if (this.listener) applyVoice();
     setBrain(s.brain, !/offline/i.test(s.brain));
     setInboxCount(s.unread ?? 0);
     renderScenes();
@@ -72,6 +76,22 @@ export const app = {
     return b.some((x: any) => (x.id === "groq" || x.id === "openai") && x.apiKey);
   },
 };
+
+/** The voice settings from ADA's config (language, short replies, cues...). */
+function voiceCfg(): { language: Lang; short: boolean; cues: boolean; duck: { enabled: boolean } } {
+  const v = app.config?.voice ?? {};
+  return { language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false } };
+}
+
+/** Apply the language and cue settings to the voice in and out. */
+function applyVoice() {
+  const v = voiceCfg();
+  const info = langInfo(v.language);
+  app.listener.language = info.id === "de" ? "german" : info.id === "ar" ? "arabic" : "english";
+  app.listener.speechLang = info.bcp47;
+  app.speaker.lang = info.id;
+  cues.enabled = v.cues;
+}
 
 /* ---------------- layout ---------------- */
 
@@ -251,7 +271,7 @@ function greetAll() {
   for (const c of app.cast()) app.link.send({ type: "greet", characterId: c.id });
 }
 
-const buffers = new Map<string, { text: string; sentences: SentenceBuffer }>();
+const buffers = new Map<string, { text: string; sentences: SentenceBuffer; gate?: SpeechGate | null }>();
 
 app.link.on("route", (e) => {
   trace("route", e.reason);
@@ -263,9 +283,16 @@ app.link.on("speaking", (e) => {
   if (c) setAccent(c);
   app.stage.get(e.characterId)?.setState("thinking");
   const c2 = app.char(e.characterId);
+  const v = voiceCfg();
+  // spoken replies are short: code, tables and long lists stay on screen
+  const gate = v.short ? new SpeechGate({ ...SPEAK_DEFAULTS, lang: v.language }) : null;
   buffers.set(e.characterId, {
     text: "",
-    sentences: new SentenceBuffer((s) => c2 && app.speaker.say(c2.id, s, c2.voice)),
+    gate,
+    sentences: new SentenceBuffer((s) => {
+      const say = gate ? gate.push(s) : s.replace(/\[\[[^\]]*\]\]/g, " ");
+      if (say && c2) app.speaker.say(c2.id, say, c2.voice);
+    }),
   });
 });
 app.link.on("token", (e) => {
@@ -279,6 +306,9 @@ app.link.on("reply", (e) => {
   const b = buffers.get(e.characterId);
   if (b) {
     b.sentences.flush();
+    const tail = b.gate?.end();
+    const c3 = app.char(e.characterId);
+    if (tail && c3) app.speaker.say(c3.id, tail, c3.voice);
     buffers.delete(e.characterId);
   }
   caption(app.char(e.characterId)?.name ?? "", e.text);
@@ -460,6 +490,15 @@ app.link.on("link", (e) => {
   else void app.refresh();
 });
 
+// a short line from ADA herself ("Say yes again", the round-up, a repeat)
+app.link.on("say", (e) => {
+  const c = app.char(e.characterId) ?? app.cast()[0];
+  caption(c?.name ?? "", e.text);
+  (window as any).adaDesktop?.caption?.(e.text);
+  if (c) app.speaker.say(c.id, e.text, c.voice);
+  wake.lastTalk = Date.now();
+});
+
 app.link.on("approval", (e) => {
   const c = app.char(e.characterId);
   const countdown = (e as any).countdown as number | undefined;
@@ -498,12 +537,15 @@ app.link.on("approval", (e) => {
       h("button", { class: "b primary", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true }) }, "Yes, go ahead"),
       (e as any).always ? h("button", { class: "b", title: "Don't ask again for this (change it in Settings › Platform)", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true, always: true }) }, "Always allow") : null,
       h("button", { class: "b", onclick: () => app.link.send({ type: "approve", id: e.id, ok: false }) }, "No"),
-      h("small", null, (e as any).always ? "or say “yes”, “always” or “no”" : "or say “yes” / “no”"),
+      h("small", null, e.code ? `or say “confirm ${String(e.code).split("").join(" ")}”` : e.level === "risky" ? "or say “yes” twice" : (e as any).always ? "or say “yes”, “always” or “no”" : "or say “yes” / “no”"),
     ),
   );
+  if (e.code) card.prepend(h("div", { class: "ap-code", title: "Say “confirm” and these digits, or click Yes" }, String(e.code).split("").join(" ")));
+  if (e.level) card.classList.add(`lvl-${e.level}`);
   approvals.append(card);
   const first = e.detail.split("\n")[0].slice(0, 160);
-  if (c) app.speaker.say(c.id, `${e.title}. ${/^(To:|\/|[A-Z]:\\)/.test(first) ? "" : `“${first}”.`} Shall I?`, c.voice);
+  const ask = e.prompt ? String(e.prompt) : phrase(voiceCfg().language, "shallI");
+  if (c) app.speaker.say(c.id, `${e.title}. ${/^(To:|\/|[A-Z]:\\)/.test(first) ? "" : `“${first}”.`} ${ask}`, c.voice);
   trace("approval", e.title, "tool");
 });
 app.link.on("approval-closed", (e) => {
@@ -512,12 +554,14 @@ app.link.on("approval-closed", (e) => {
 });
 
 app.speaker.onStart = (id) => {
+  if (voiceCfg().duck.enabled) app.link.send({ type: "duck", who: "speak", on: true });
   app.stage.get(id)?.setState("talking");
   app.listener?.setPaused(true);
 };
 app.speaker.onLevel = (id, level) => app.stage.get(id)?.setTalk(level);
 app.speaker.onEnd = (id) => app.stage.get(id)?.setState("idle");
 app.speaker.onIdle = () => {
+  app.link.send({ type: "duck", who: "speak", on: false });
   wake.lastTalk = Date.now();
   settle();
   setTimeout(() => app.listener?.setPaused(false), 350);
@@ -531,6 +575,7 @@ function settle() {
 
 /* ---------------- listening ---------------- */
 
+let listenWas = false;
 app.listener = new Listener({
   onInterim: (t) => {
     capYou.textContent = t ? `“${t}”` : "";
@@ -556,6 +601,13 @@ app.listener = new Listener({
     warmLook();
   },
   onState: (live, busy) => {
+    // a rising tone when ADA starts listening, a falling one when she stops; quieter music meanwhile
+    if (live !== listenWas) {
+      listenWas = live;
+      if (live) cues.start();
+      else cues.stop();
+    }
+    if (voiceCfg().duck.enabled) app.link.send({ type: "duck", who: "listen", on: live && !app.listener.handsFree });
     micBtn.classList.toggle("live", live);
     micBtn.classList.toggle("busy", !!busy);
     for (const c of app.cast()) if (app.stage.get(c.id)?.state !== "talking") app.stage.get(c.id)?.setState(live ? "listening" : "idle");
@@ -741,6 +793,23 @@ async function boot() {
     if (!app.listener.isLive) toggleMic();
     (window as any).adaDesktop?.orb?.("listening");
     warmLook();
+  });
+  // headset buttons and media keys, passed on by the desktop app
+  (window as any).adaDesktop?.onRemote?.((action: string) => {
+    cues.press();
+    if (!app.entered) enter();
+    if (action === "talk") {
+      if (app.speaker.busy) {
+        app.speaker.stop();
+        app.link.send({ type: "interrupt" });
+      }
+      toggleMic();
+    } else if (action === "repeat") app.link.send({ type: "say", text: "repeat that" });
+    else if (action === "allow" || action === "deny") app.link.send({ type: "remote", action });
+    else if (action === "stop") {
+      app.speaker.stop();
+      (window as any).adaDesktop?.stopAll?.();
+    }
   });
   // compact: a small ADA in the corner of the screen while she works in other apps
   (window as any).adaDesktop?.onCompact?.((on: boolean) => {

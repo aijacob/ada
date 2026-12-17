@@ -1,0 +1,177 @@
+/**
+ * Built-in help: ADA answers "how do I…" questions about herself from these pages, with no
+ * model and no internet. `ada help` prints them; `ada help <question>` finds the best one.
+ */
+
+export interface HelpTopic {
+  id: string;
+  title: string;
+  /** Words people use when they ask about this. */
+  keys: string[];
+  /** One or two sentences ADA can say out loud. */
+  say: string;
+  /** The full page, shown on screen. */
+  body: string;
+}
+
+export const HELP: HelpTopic[] = [
+  {
+    id: "start",
+    title: "What ADA can do",
+    keys: ["what can you do", "help", "features", "abilities", "commands", "capabilities", "start", "getting started"],
+    say: "I can talk with you, remember what matters, open and find files, browse, read your calendar and email, send messages when you say so, and use the mouse and keyboard on your screen. Ask how any of that works.",
+    body: `Talk to ADA with Ctrl+Shift+Space (summon) or Ctrl+Alt+Space (push to talk, stays out of the way).
+She can: find, open, read and create files; open apps and websites; search the web; read your calendar and email; draft and send email and WhatsApp messages (always asking first); look at your screen and click, type and scroll for you; schedule reminders and background jobs; hand coding jobs to Claude Code, Codex or Gemini CLI; and remember things across days.
+Say "what did I miss" after a break, "repeat that" to hear the last reply again, and "help with <topic>" for any of the pages here.`,
+  },
+  {
+    id: "remote",
+    title: "Headset buttons",
+    keys: ["headset", "headphones", "earbuds", "airpods", "media keys", "buttons", "remote", "play pause", "next button", "press"],
+    say: "Turn on Headset buttons in Settings, Voice. Then one press of play-pause talks to me, two presses repeat my last reply, next allows and previous denies. A button can never approve anything that spends money or deletes for good.",
+    body: `Settings › Voice › Headset buttons. While it is on, your headphone (and keyboard) media keys belong to ADA; set any gesture to "Pass to music player" to keep that press for your music.
+Defaults: Play/Pause once = talk, twice = repeat the last reply, three times = play/pause music. Next once = allow what ADA is asking, Previous once = deny, Previous three times = stop everything.
+Safety: a button can approve an ordinary request. It can't approve sending something in your name (say yes twice, or click) or anything critical (money, deleting for good, terminal commands: say "confirm" and the code).`,
+  },
+  {
+    id: "confirm",
+    title: "Approvals and confirm codes",
+    keys: ["approve", "approval", "confirm", "code", "yes", "permission", "allow", "deny", "safety", "ask first"],
+    say: "Ordinary things take one yes. Sending something in your name takes two spoken yeses or a click. Spending money, deleting for good or running a command takes confirm plus the four-digit code I read out.",
+    body: `Three levels:
+- Normal: one yes, a click, or a headset button.
+- Risky (sends email or messages, hands a job to a coding agent, schedules things): say yes twice, or click once.
+- Critical (spends money, deletes for good, terminal commands): say "confirm" and the four digits ADA reads out (for example "confirm 4 7 2 1"), or click. A headset button never approves these.
+Unanswered requests time out after 90 seconds and land in your inbox.`,
+  },
+  {
+    id: "missed",
+    title: "What did I miss",
+    keys: ["missed", "catch me up", "while i was away", "summary", "inbox", "what happened", "update me"],
+    say: "Say what did I miss, and I'll sum up what came in and what finished since you last asked.",
+    body: `"What did I miss?" (or "catch me up") gives a short spoken round-up since you last asked: new inbox items, requests that needed your OK, background and coding-agent jobs that finished, and anything that failed. From a terminal: ada missed.`,
+  },
+  {
+    id: "agents",
+    title: "Coding agents",
+    keys: ["claude code", "codex", "gemini", "antigravity", "coding agent", "agent", "project", "repo", "code", "fix the bug", "session"],
+    say: "Tell me what to do in which project, for example: ask Claude Code to fix the failing test in the website project. I'll run it in the background and tell you when it's done. Say show me that to open its full answer.",
+    body: `ADA finds Claude Code (claude), Codex, Gemini CLI and Antigravity (agy) on your PATH, plus any you add in Settings › Platform › Coding agents. Name the project by folder name; ADA looks in your project folders (and your usual folders) for it.
+Every job asks first. It runs in the background with that agent's own permission settings; ADA reads you the end of its answer when it finishes, and "show me that" opens the full output. From a terminal: ada agents.`,
+  },
+  {
+    id: "duck",
+    title: "Music ducking",
+    keys: ["music", "volume", "duck", "ducking", "quiet", "spotify", "lower", "loud"],
+    say: "While I listen or speak, other apps drop to thirty percent of their volume and come back afterwards. Change the level or turn it off in Settings, Voice.",
+    body: `Settings › Voice › Lower other sound. Windows lowers each app in the volume mixer (not ADA herself), macOS lowers Spotify and Music, Linux lowers every playing stream. Volumes always go back to exactly where they were, even if ADA is closed mid-way.`,
+  },
+  {
+    id: "language",
+    title: "Language",
+    keys: ["language", "german", "deutsch", "arabic", "english", "sprache", "عربي"],
+    say: "Switch my language in Settings, Voice. I listen and reply in English, German or Arabic.",
+    body: `Settings › Voice › Language: English, Deutsch or العربية. ADA listens in that language, replies in it, and says her own lines (approvals, confirm codes, round-ups) in it. Spoken yes, no and confirm work in the chosen language and in English.`,
+  },
+  {
+    id: "buddy",
+    title: "Desktop buddy",
+    keys: ["buddy", "figure", "walk", "desktop figure", "mascot", "sprite", "shimeji", "pet"],
+    say: "Turn on the desktop buddy from the tray menu. A small ADA walks along the bottom of your screen, climbs the edges, sits and naps, and lights up when I listen or speak.",
+    body: `Tray menu › Desktop buddy. Drag her anywhere; double-click opens ADA; right-click for Settings, Hide, or Import a sprite pack.
+Sprite packs: a folder of PNG frames. Shimeji-style packs (shime1.png … shime46.png) work as they are, or name frames stand, walk1, walk2, sit, climb1, climb2, sleep.`,
+  },
+  {
+    id: "short",
+    title: "Short spoken replies",
+    keys: ["too long", "talks too much", "shorter", "short replies", "read everything", "spoken summary"],
+    say: "I read out the first few sentences and leave the rest on screen. Code, tables and long lists are shown, not read. Turn it off in Settings, Voice, if you want everything read.",
+    body: `Settings › Voice › Short spoken replies. On by default: about four sentences or 70 words are spoken, links become their site name, and code and tables are mentioned rather than read.`,
+  },
+  {
+    id: "filenames",
+    title: "Saying file names",
+    keys: ["file name", "filename", "transcription", "spell", "misheard", "dot py", "whisper"],
+    say: "I tell the transcriber the names of files around you, and fix ones that still come out spelled as words, like auth middleware dot pie becoming auth underscore middleware dot py.",
+    body: `Settings › Voice › File name hints. ADA lists recent file and folder names from your folders and project folders, gives them to the speech-to-text service as hints, and rewrites spoken forms ("auth middleware dot pie") to the real name (auth_middleware.py) when one matches.`,
+  },
+  {
+    id: "cues",
+    title: "Sound cues",
+    keys: ["beep", "tone", "sound", "cue", "click", "chime"],
+    say: "A soft click when you press, a rising tone when I start listening and a falling tone when I stop. Turn them off in Settings, Voice.",
+    body: `Settings › Voice › Sound cues. Useful when you're not looking at the screen, or using headset buttons.`,
+  },
+  {
+    id: "browse",
+    title: "Browsing",
+    keys: ["browse", "browser", "website", "open youtube", "google", "search", "maps", "directions", "chrome", "internet"],
+    say: "Say open YouTube, go to Gmail, google flights to Kochi, play lofi on YouTube, or directions to Dubai Mall. I open it in your browser straight away. To read a page or click around in it, ask me and I'll use the screen.",
+    body: `Websites by name open at once: YouTube, Gmail, Google, Maps, Drive, LinkedIn, Instagram, GitHub, ChatGPT, WhatsApp Web and more, or any address ("open oldport.ae").
+Searches on a site open its results: "google …", "search YouTube for …", "play … on YouTube", "find … on the map", "directions to …", "look up … on Wikipedia".
+"Search for …" on its own answers out loud from a web search. With a brain connected, ADA can also read pages for you and click, type and scroll in the browser (see Using your screen).`,
+  },
+  {
+    id: "email",
+    title: "Sending email",
+    keys: ["email", "e-mail", "mail", "send an email", "gmail", "zoho", "outlook", "app password", "smtp", "imap", "inbox"],
+    say: "Say: email Gautham saying the deck is ready. I show you the email, and after two yeses I send it. With your account connected I send it directly; without one I open Gmail with it filled in and press Send.",
+    body: `Two ways to send:
+- Connected account (best): Settings › Hands › Email. Type your address and ADA fills in the servers (Gmail, Google Workspace, Microsoft 365, Zoho in any region, iCloud, Yahoo) and links to where you make an app password. Then ADA can also check, read and draft email.
+- No account: ADA opens the message filled in, in Gmail, Outlook on the web or your mail app (choose in Settings › Hands › Email), and presses Send once she can see the compose window. She never presses it anywhere else.
+Every email is shown to you first and needs two spoken yeses or a click. Add people's addresses in Settings › Contacts so "email Neha" works.`,
+  },
+  {
+    id: "screen",
+    title: "Using your screen",
+    keys: ["screen", "mouse", "click", "type", "drive", "guide", "dry run", "stop", "escape"],
+    say: "I can look at your screen and click, type and scroll. Press Escape twice or move your mouse to stop me. Say guide mode to have me point instead of click.",
+    body: `Modes: background (your pointer stays put), drive (ADA moves the mouse; move yours and she pauses), guide (she points and explains, you click), dry run (she shows the steps without doing them). Escape twice stops everything. Password fields are never typed into.`,
+  },
+  {
+    id: "memory",
+    title: "Memory and fresh starts",
+    keys: ["memory", "remember", "forget", "fresh", "new conversation", "reset", "start over"],
+    say: "I remember facts about you across days. The conversation itself starts fresh after twelve hours of quiet; say start over to do it now.",
+    body: `Long-term memory keeps facts and insights (Settings › Memory). The running conversation starts fresh after 12 hours of silence (Settings › Voice › Fresh start after), and "start over" clears it at once; what was learned stays.`,
+  },
+];
+
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !STOP.has(w));
+const STOP = new Set(["how", "do", "does", "can", "the", "a", "an", "to", "is", "it", "i", "my", "me", "you", "your", "what", "with", "for", "of", "on", "in", "and", "or", "about", "help", "please", "ada"]);
+
+/** The page that best answers a question, or null. */
+export function findHelp(question: string): HelpTopic | null {
+  const q = question.toLowerCase();
+  const qw = new Set(words(question));
+  let best: { t: HelpTopic; s: number } | null = null;
+  for (const t of HELP) {
+    let s = 0;
+    for (const k of t.keys) if (q.includes(k)) s += 3 + k.split(" ").length;
+    for (const w of words(`${t.title} ${t.keys.join(" ")}`)) if (qw.has(w)) s += 1;
+    if (s > 0 && (!best || s > best.s)) best = { t, s };
+  }
+  if (!best && /^(help|what can you do|what do you do)\b/i.test(question.trim())) return HELP[0];
+  return best?.t ?? null;
+}
+
+/** Is this utterance a request for ADA's own help (rather than help with something else)? */
+export function isHelpRequest(text: string): string | null {
+  const t = text.trim().replace(/[.!?]+$/, "");
+  // "help with …" or "how does … work" asks about ADA; "help me write …" is a task, not a question about her
+  const m = /^(?:(?:hey |ok )?ada[, ]+)?(?:help (?:with|on)|how do i use|how does|how do(?: the| your)?|explain(?: the| your)?)\s+(.*)$/i.exec(t);
+  if (/^(?:(?:hey |ok )?ada[, ]+)?(help|what can you do|what do you do)$/i.test(t)) return "what can you do";
+  if (!m) return null;
+  const topic = m[1].replace(/^(the |your |my )/i, "").replace(/ work$/i, "");
+  return findHelp(topic) ? topic : null;
+}
+
+/** All pages as markdown, for `ada help` and docs/HELP.md. */
+export function helpMarkdown(): string {
+  return `# ADA help\n\n${HELP.map((t) => `## ${t.title}\n\n${t.body}\n`).join("\n")}`;
+}

@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  canvas { display: block; width: 128px; height: 160px; cursor: grab; }
+</style>
+</head>
+<body>
+<canvas id="c" width="256" height="320"></canvas>
+<script>
+// A small light-figure ADA, drawn live: walking, climbing, sitting, napping, listening.
+// A sprite pack (if one is chosen) replaces the drawing with its frames.
+const cv = document.getElementById("c");
+const g = cv.getContext("2d");
+let st = { mode: "stand", dir: -1, ada: "idle" };
+let pack = null;
+const imgs = new Map();
+const img = (u) => { if (!imgs.has(u)) { const i = new Image(); i.src = u; imgs.set(u, i); } return imgs.get(u); };
+
+window.buddy.onState((s) => (st = s));
+window.buddy.onPack((p) => { pack = p; imgs.clear(); });
+
+// drag to move, double-click to open ADA, right-click for the menu
+let down = null;
+cv.addEventListener("mousedown", (e) => { if (e.button === 0) { down = { x: e.screenX, y: e.screenY, moved: false }; } });
+window.addEventListener("mousemove", (e) => {
+  if (down && !down.moved && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) { down.moved = true; window.buddy.drag("start"); }
+});
+window.addEventListener("mouseup", () => { if (down?.moved) window.buddy.drag("end"); down = null; });
+cv.addEventListener("dblclick", () => window.buddy.open());
+cv.addEventListener("contextmenu", (e) => { e.preventDefault(); window.buddy.menu(); });
+
+function frameFor(t) {
+  const list = pack[st.mode] && pack[st.mode].length ? pack[st.mode] : pack.stand;
+  const fps = st.mode === "walk" ? 6 : st.mode === "climb" ? 4 : st.mode === "drag" ? 8 : 1;
+  return list[Math.floor((t / 1000) * fps) % list.length];
+}
+
+function drawPack(t) {
+  const f = img(frameFor(t));
+  if (!f.complete || !f.naturalWidth) return;
+  const scale = Math.min(256 / f.naturalWidth, 300 / f.naturalHeight);
+  const w = f.naturalWidth * scale, h = f.naturalHeight * scale;
+  g.save();
+  // packs face one way; flip to face where she's going
+  const flip = pack.facesLeft ? st.dir > 0 : st.dir < 0;
+  if (flip) { g.translate(256, 0); g.scale(-1, 1); }
+  g.drawImage(f, (256 - w) / 2, 320 - h, w, h);
+  g.restore();
+}
+
+// the built-in figure: a few glowing strokes, in ADA's colours
+function glow(color, blur) { g.strokeStyle = color; g.fillStyle = color; g.shadowColor = color; g.shadowBlur = blur; }
+function limb(x1, y1, x2, y2, w) { g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+
+function drawFigure(t) {
+  const s = t / 1000;
+  const listening = st.ada === "listening", speaking = st.ada === "speaking", thinking = st.ada === "thinking";
+  const pulse = speaking ? 0.6 + 0.4 * Math.abs(Math.sin(s * 9)) : listening ? 0.85 + 0.15 * Math.sin(s * 3) : 0.7;
+  const core = listening ? "#9fe8ff" : thinking ? "#c7b6ff" : "#7fd6ff";
+  g.save();
+  g.translate(128, 0);
+  if (st.dir > 0) g.scale(-1, 1);
+  glow(`rgba(127,214,255,${0.55 * pulse})`, 18);
+  const ground = 300;
+  if (st.mode === "sleep") {
+    // lying down, breathing; a small z drifts up
+    const br = Math.sin(s * 1.6) * 2;
+    g.lineWidth = 7;
+    limb(-60, ground - 14, 40, ground - 18 + br, 9);
+    g.beginPath(); g.arc(-74, ground - 20, 14, 0, Math.PI * 2); g.fill();
+    limb(10, ground - 16, 60, ground - 8, 6);
+    g.shadowBlur = 0; g.fillStyle = "rgba(159,232,255,0.75)"; g.font = "bold 26px sans-serif";
+    const zt = (s * 0.6) % 1; g.globalAlpha = 1 - zt; g.fillText("z", -50 + zt * 20, ground - 50 - zt * 60); g.globalAlpha = 1;
+    g.restore(); return;
+  }
+  const walking = st.mode === "walk", climbing = st.mode === "climb", sitting = st.mode === "sit", falling = st.mode === "fall" || st.mode === "drag";
+  const ph = walking ? s * 7 : climbing ? s * 5 : 0;
+  const bob = walking ? Math.abs(Math.sin(ph)) * 4 : 0;
+  const hipY = sitting ? ground - 40 : ground - 100 - bob;
+  const neckY = hipY - 92;
+  const headY = neckY - 30 + (listening ? -2 : 0);
+  // legs
+  if (sitting) { limb(0, hipY, 34, hipY + 4, 8); limb(34, hipY + 4, 40, ground, 7); limb(0, hipY, 26, hipY + 8, 8); limb(26, hipY + 8, 28, ground, 7); }
+  else if (climbing) { const a = Math.sin(ph) * 18; limb(0, hipY, -14, hipY + 50 + a, 8); limb(-14, hipY + 50 + a, -30, ground - 10 + a, 7); limb(0, hipY, -10, hipY + 50 - a, 8); limb(-10, hipY + 50 - a, -30, ground - 10 - a, 7); }
+  else if (falling) { limb(0, hipY, -18, hipY + 60, 8); limb(-18, hipY + 60, -10, ground - 10, 7); limb(0, hipY, 18, hipY + 60, 8); limb(18, hipY + 60, 12, ground - 10, 7); }
+  else { const a = Math.sin(ph) * 22; limb(0, hipY, a * 0.7, hipY + 52, 8); limb(a * 0.7, hipY + 52, a, ground, 7); limb(0, hipY, -a * 0.7, hipY + 52, 8); limb(-a * 0.7, hipY + 52, -a, ground, 7); }
+  // body: a soft tapering column with a heart of light
+  limb(0, hipY, 0, neckY, 12);
+  g.beginPath(); g.arc(0, neckY + 34, 7 + 5 * pulse, 0, Math.PI * 2); glow(core, 30); g.fill(); glow(`rgba(127,214,255,${0.55 * pulse})`, 18);
+  // arms
+  if (climbing) { const a = Math.sin(ph) * 16; limb(0, neckY + 10, -30, neckY - 40 + a, 6); limb(0, neckY + 10, -26, neckY - 40 - a, 6); }
+  else if (listening) { limb(0, neckY + 10, 26, neckY + 54, 6); limb(0, neckY + 10, -22, neckY + 2, 6); limb(-22, neckY + 2, -16, headY + 8, 5); }
+  else if (falling) { limb(0, neckY + 10, -40, neckY - 20, 6); limb(0, neckY + 10, 40, neckY - 20, 6); }
+  else { const a = walking ? Math.sin(ph) * 20 : Math.sin(s * 1.2) * 3; limb(0, neckY + 10, -a * 0.8, neckY + 70, 6); limb(0, neckY + 10, a * 0.8, neckY + 70, 6); }
+  // head and flowing hair
+  g.beginPath(); g.arc(0, headY, 22, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 3; g.beginPath(); g.moveTo(6, headY - 18);
+  g.quadraticCurveTo(34 + Math.sin(s * 2) * 6, headY + 10, 26 + Math.sin(s * 2.4) * 8, headY + 60);
+  g.stroke();
+  g.restore();
+}
+
+function frame(t) {
+  g.clearRect(0, 0, 256, 320);
+  if (pack) drawPack(t); else drawFigure(t);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

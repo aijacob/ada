@@ -571,10 +571,10 @@ function voiceTab(body: HTMLElement) {
       "How ADA hears you.",
       field(
         "Speech recognition",
-        select(l.engine, [["auto", "Automatic"], ["browser", "Browser (Chrome/Edge, online)"], ["server", "Whisper via Groq or OpenAI (needs a key)"], ["local", "Whisper in this window (private, downloads ~150 MB once)"]], (v) => ((l.engine = v as any), store.set("stt", v), l.stop())),
+        select(l.engine, [["auto", "Automatic"], ["browser", "Browser (Chrome/Edge, online)"], ["server", "Whisper via Groq or OpenAI (needs a key)"], ["local", (window as any).adaDesktop ? "Whisper in this window (private, built in)" : "Whisper in this window (private, downloads ~80 MB once)"]], (v) => ((l.engine = v as any), store.set("stt", v), l.stop())),
         `Right now: ${l.resolved(app.serverStt())}`,
       ),
-      toggle("Start in hands-free mode", store.get("handsFree", false), (v) => store.set("handsFree", v)),
+      toggle("Start in hands-free mode", store.get("handsFree", !!(window as any).adaDesktop), (v) => store.set("handsFree", v)),
       toggle("In hands-free, only answer when I say her name (“ADA, …”)", store.get("wakeWord", !!(window as any).adaDesktop), (v) => store.set("wakeWord", v)),
       h("p", { class: "muted" }, "Dictation: say “start dictation” and everything you say is typed into the app in front, “new line” and “new paragraph” included. Say “stop dictation” to finish."),
       h("p", { class: "muted" }, "Shortcuts: ", h("span", { class: "kbd" }, "Space"), " talk · ", h("span", { class: "kbd" }, "Esc"), " stop · ", h("span", { class: "kbd" }, "Ctrl K"), " type · ", h("span", { class: "kbd" }, "Z"), " zen"),
@@ -587,6 +587,42 @@ function voiceTab(body: HTMLElement) {
       field("ElevenLabs key", h("input", { type: "password", value: el.apiKey, placeholder: "optional", oninput: (e: Event) => (el.apiKey = (e.target as HTMLInputElement).value) })),
       h("button", { class: "b primary", onclick: () => saveConfig({ elevenlabs: el }) }, "Save"),
     ),
+    handsFreeSection(),
+  );
+}
+
+/** Language, short replies, cues, ducking, file names, headset buttons, fresh starts, the buddy. */
+function handsFreeSection() {
+  const v = clone(app.config.voice ?? {});
+  v.duck ??= { enabled: true, level: 30 };
+  v.remote ??= { enabled: false, gapMs: 380, map: {} };
+  v.buddy ??= { enabled: false, pack: "" };
+  const ACTIONS: [string, string][] = [["talk", "Talk to ADA"], ["repeat", "Repeat the last reply"], ["allow", "Allow (ordinary requests only)"], ["deny", "Deny"], ["stop", "Stop everything"], ["media", "Pass to music player"], ["none", "Nothing"]];
+  const KEYS: [string, string][] = [["playpause", "Play / Pause"], ["next", "Next"], ["previous", "Previous"]];
+  const G: [string, string][] = [["single", "once"], ["double", "twice"], ["triple", "three times"]];
+  const grid = h(
+    "div",
+    { class: "remote-grid" },
+    ...KEYS.flatMap(([k, kl]) =>
+      G.map(([g, gl]) => field(`${kl}, ${gl}`, select(v.remote.map?.[k]?.[g] ?? "none", ACTIONS, (x) => ((v.remote.map[k] ??= {}), (v.remote.map[k][g] = x))))),
+    ),
+  );
+  const level = h("output", null, `${v.duck.level}%`);
+  return sec(
+    "Hands-free",
+    "For when you're not looking at the screen. Spoken yes and no, confirm codes and ADA's own lines follow the language.",
+    field("Language", select(v.language ?? "en", [["en", "English"], ["de", "Deutsch"], ["ar", "العربية"]], (x) => (v.language = x)), "ADA listens, replies and speaks her own lines in this language."),
+    toggle("Short spoken replies (code, tables and long lists stay on screen)", v.short !== false, (x) => (v.short = x)),
+    toggle("Sound cues (a click, a rising tone when listening starts, a falling one when it stops)", v.cues !== false, (x) => (v.cues = x)),
+    toggle("Lower other sound while ADA listens or speaks", v.duck.enabled !== false, (x) => (v.duck.enabled = x)),
+    h("div", { class: "range" }, h("span", null, "Other sound drops to"), h("input", { type: "range", min: 0, max: 90, step: 5, value: v.duck.level, oninput: (e: Event) => { v.duck.level = Number((e.target as HTMLInputElement).value); level.textContent = `${v.duck.level}%`; } }), level),
+    toggle("File name hints (spell nearby file names right: auth_middleware.py)", v.filenameHints !== false, (x) => (v.filenameHints = x)),
+    field("Fresh start after", select(String(v.freshAfterHours ?? 12), [["0", "never"], ["4", "4 hours of quiet"], ["12", "12 hours of quiet"], ["24", "a day of quiet"]], (x) => (v.freshAfterHours = Number(x))), "The conversation starts fresh; what ADA learned stays."),
+    toggle("Headset buttons (Play/Pause, Next, Previous drive ADA)", !!v.remote.enabled, (x) => (v.remote.enabled = x)),
+    h("p", { class: "muted" }, "While on, the media keys belong to ADA; set a gesture to “Pass to music player” to keep it for your music. A button never approves sending, spending or deleting."),
+    grid,
+    toggle("Desktop buddy (a small ADA who walks along the bottom of the screen)", !!v.buddy.enabled, (x) => (v.buddy.enabled = x)),
+    h("button", { class: "b primary", onclick: () => saveConfig({ voice: v }, "Hands-free settings saved.") }, "Save"),
   );
 }
 
@@ -613,6 +649,26 @@ function handsTab(body: HTMLElement) {
     Outlook: { imapHost: "outlook.office365.com", imapPort: 993, smtpHost: "smtp.office365.com", smtpPort: 587 },
     iCloud: { imapHost: "imap.mail.me.com", imapPort: 993, smtpHost: "smtp.mail.me.com", smtpPort: 587 },
   };
+  // from the address alone: the servers, the login, and where to make the app password
+  const detect = async (m: any, status: HTMLElement) => {
+    if (!/@/.test(m.address)) return;
+    status.textContent = "looking up your mail servers…";
+    try {
+      const { found } = await api.post("mail/detect", { address: m.address });
+      if (!found) {
+        status.textContent = "Couldn't tell your provider; pick one above or type the servers.";
+        return;
+      }
+      Object.assign(m, { imapHost: found.imapHost, imapPort: found.imapPort, smtpHost: found.smtpHost, smtpPort: found.smtpPort, user: m.user || m.address });
+      if (!m.label || m.label === "Email") m.label = found.provider;
+      renderMail();
+      const card = mailList.children[hands.mail.indexOf(m)] as HTMLElement | undefined;
+      const st = card?.querySelector(".muted.detect") as HTMLElement | null;
+      if (st) st.replaceChildren(`${found.provider}. ${found.note ?? ""} `, found.appPasswordUrl ? h("a", { href: found.appPasswordUrl, target: "_blank", rel: "noopener" }, "Make an app password") : "");
+    } catch (e) {
+      status.textContent = `Couldn't look it up: ${(e as Error).message}`;
+    }
+  };
   const renderMail = () =>
     mailList.replaceChildren(
       ...hands.mail.map((m: any, i: number) => {
@@ -621,10 +677,11 @@ function handsTab(body: HTMLElement) {
           "div",
           { class: "card" },
           h("div", { class: "rowx", style: { marginBottom: "8px" } }, ...Object.keys(PRESETS).map((p) => h("button", { class: "chip", onclick: () => (Object.assign(m, PRESETS[p]), renderMail()) }, p))),
-          h("div", { class: "two" }, field("Label", text(m.label, (v) => (m.label = v))), field("Address", text(m.address, (v) => (m.address = v), { type: "email" }))),
+          h("div", { class: "two" }, field("Label", text(m.label, (v) => (m.label = v))), field("Address", text(m.address, (v) => (m.address = v), { type: "email", onchange: () => void detect(m, status) }), "Type your address: ADA fills in the servers.")),
           h("div", { class: "two" }, field("IMAP server", text(m.imapHost, (v) => (m.imapHost = v))), field("SMTP server", text(m.smtpHost, (v) => (m.smtpHost = v)))),
           h("div", { class: "two" }, field("IMAP port", text(String(m.imapPort), (v) => (m.imapPort = Number(v)))), field("SMTP port", text(String(m.smtpPort), (v) => (m.smtpPort = Number(v))))),
           field("App password", h("input", { type: "password", value: m.password, oninput: (e: Event) => (m.password = (e.target as HTMLInputElement).value) }), "Create an app password in your mail account's security settings; never use your main password."),
+          h("p", { class: "muted detect" }),
           h("div", { class: "rowx" }, h("button", { class: "b small", onclick: async () => { await saveConfig({ hands }); status.textContent = "connecting…"; const r = await api.post("hands/test", { kind: "mail", id: m.id }); status.textContent = `${r.ok ? "✓" : "✗"} ${r.detail}`; } }, "Save & test"), status, h("button", { class: "b small danger", onclick: () => (hands.mail.splice(i, 1), renderMail()) }, "Remove")),
         );
       }),
@@ -703,7 +760,12 @@ function handsTab(body: HTMLElement) {
       h("form", { class: "rowx", style: { marginTop: "8px" }, onsubmit: (e: Event) => { e.preventDefault(); if (newFolder.value.trim()) { hands.folders.push(newFolder.value.trim()); newFolder.value = ""; renderFolders(); } } }, newFolder, h("button", { class: "b" }, "Add")),
     ),
     sec("Calendar", "Paste a private iCal link. Google Calendar: Settings → your calendar → “Secret address in iCal format”. Outlook: Settings → Calendar → Shared calendars → Publish → ICS.", calList, h("div", { class: "rowx" }, h("button", { class: "b small", onclick: async () => { await saveConfig({ hands }); calStatus.textContent = "reading…"; const r = await api.post("hands/test", { kind: "calendar" }); calStatus.textContent = `${r.ok ? "✓" : "✗"} ${r.detail}`; } }, "Save & test"), calStatus)),
-    sec("Email", "Read over IMAP, send over SMTP.", mailList),
+    sec(
+      "Email",
+      "Connect an account to read, draft and send directly (type the address; ADA fills in the rest). With none connected, ADA still sends: she opens the message filled in, and presses Send once you've said yes.",
+      field("With no account, send through", select(hands.composeWith ?? "gmail", [["gmail", "Gmail in the browser"], ["outlook", "Outlook on the web"], ["app", "My mail app"]], (v) => (hands.composeWith = v))),
+      mailList,
+    ),
     sec("WhatsApp", "Messages open in the WhatsApp app with your text typed in, after you approve.", toggle("Press send for me (Windows and Mac)", hands.whatsapp.autoSend, (v) => (hands.whatsapp.autoSend = v))),
     h("button", { class: "b primary", onclick: () => saveConfig({ hands }, "Hands saved.") }, "Save hands"),
   );
@@ -1153,5 +1215,29 @@ function platformTab(body: HTMLElement) {
     ),
     sec("Tool servers (MCP)", "Connect Model Context Protocol servers. They start with ADA; their tools join every character's toolbox and ask before each use unless you allow them.", mcpList),
     h("button", { class: "b primary", onclick: () => saveConfig({ platform: p }) }, "Save"),
+    agentsSection(p),
+  );
+}
+
+/** Coding agents ADA can hand jobs to, and where the projects live. */
+function agentsSection(p: any) {
+  p.agents ??= { custom: [], primary: "", projectRoots: [], timeoutMinutes: 20 };
+  const found = h("p", { class: "muted" }, "Looking for installed agents…");
+  const primary = h("select", { onchange: (e: Event) => (p.agents.primary = (e.target as HTMLSelectElement).value) }, h("option", { value: "" }, "The first one installed"));
+  void api.get("agents").then((r) => {
+    found.textContent = r.agents.length ? `Installed: ${r.agents.map((a: any) => a.label).join(", ")}.` : "None found yet. Install Claude Code, Codex, Gemini CLI or Antigravity, or add your own below.";
+    for (const a of r.agents) primary.append(h("option", { value: a.id, selected: a.id === p.agents.primary }, a.label));
+  }).catch(() => (found.textContent = ""));
+  const custom = area(p.agents.custom.map((c: any) => `${c.id} = ${[c.command, ...c.args].join(" ")}`).join("\n"), (x) => {
+    p.agents.custom = x.split("\n").map((l) => /^\s*([a-z0-9][a-z0-9_-]{0,30})\s*=\s*(\S+)(.*)$/i.exec(l)).filter(Boolean).map((m: any) => ({ id: m[1].toLowerCase(), label: m[1], command: m[2], args: m[3].trim() ? m[3].trim().split(/\s+/) : [] }));
+  }, 2);
+  return sec(
+    "Coding agents",
+    "Say “ask Claude Code to fix the failing test in the website project”. Jobs run in the background with that agent's own permissions; ADA asks first and tells you when it's done.",
+    found,
+    field("Default agent", primary),
+    field("Project folders", area(p.agents.projectRoots.join("\n"), (x) => (p.agents.projectRoots = x.split("\n").map((l) => l.trim()).filter(Boolean)), 2), "One per line: folders whose sub-folders are your projects."),
+    field("Your own agents", custom, "One per line: name = command and arguments. The job is sent on stdin."),
+    h("button", { class: "b primary", onclick: () => saveConfig({ platform: p }, "Coding agents saved.") }, "Save"),
   );
 }

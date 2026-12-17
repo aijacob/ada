@@ -43,8 +43,9 @@ jobs:
           ADA_SMOKE: ${{ runner.temp }}/smoke.png
           ADA_SMOKE_MS: "15000"
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then app="desktop/release/win-unpacked/ADA.exe"; log="$APPDATA/ADA/logs/main.log";
-          else app="$(ls -d desktop/release/mac*/ADA.app | head -1)/Contents/MacOS/ADA"; log="$HOME/Library/Logs/ADA/main.log"; fi
+          # run a copy far from the project folder, exactly like an installed ADA: nothing can be borrowed from the repo
+          if [ "$RUNNER_OS" = "Windows" ]; then cp -r desktop/release/win-unpacked "$RUNNER_TEMP/app"; app="$RUNNER_TEMP/app/ADA.exe"; log="$APPDATA/ADA/logs/main.log";
+          else cp -R "$(ls -d desktop/release/mac*/ADA.app | head -1)" "$RUNNER_TEMP/ADA.app"; app="$RUNNER_TEMP/ADA.app/Contents/MacOS/ADA"; log="$HOME/Library/Logs/ADA/main.log"; fi
           "$app" > "$RUNNER_TEMP/stdout.txt" 2>&1 &
           pid=$!
           for i in $(seq 1 60); do [ -f "$ADA_SMOKE" ] && break; sleep 1; done

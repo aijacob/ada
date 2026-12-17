@@ -342,7 +342,13 @@ async function startAda() {
     token,
     desktop: { capture: captureScreen, stepAside, pointer, orb: setOrb, crop, draw },
   });
-  await new Promise((r) => ada.server.once("listening", r));
+  // never wait forever: a blocked port or a stuck start shows an error instead of an invisible ADA
+  await new Promise((ok, fail) => {
+    if (ada.server.listening) return ok();
+    const t = setTimeout(() => fail(new Error("ADA's server took more than 30 seconds to start")), 30_000);
+    ada.server.once("listening", () => (clearTimeout(t), ok()));
+    ada.server.once("error", (e) => (clearTimeout(t), fail(e)));
+  });
   const port = ada.server.address().port;
   origin = `http://127.0.0.1:${port}`;
   app.on("before-quit", () => ada.shutdown());

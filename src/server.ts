@@ -28,7 +28,7 @@ import { loadSkills, type Skill } from "./platform/skills.js";
 import { readText } from "./hands/files.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.4.0";
+export const VERSION = "1.4.1";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {

@@ -163,7 +163,8 @@ export function findHelp(question: string): HelpTopic | null {
 /** Is this utterance a request for ADA's own help (rather than help with something else)? */
 export function isHelpRequest(text: string): string | null {
   const t = text.trim().replace(/[.!?]+$/, "");
-  const m = /^(?:(?:hey |ok )?ada[, ]+)?(?:help(?: me)?(?: with| on)?|how do i use|how does|explain)\s+(.*)$/i.exec(t);
+  // "help with …" or "how does … work" asks about ADA; "help me write …" is a task, not a question about her
+  const m = /^(?:(?:hey |ok )?ada[, ]+)?(?:help (?:with|on)|how do i use|how does|how do(?: the| your)?|explain(?: the| your)?)\s+(.*)$/i.exec(t);
   if (/^(?:(?:hey |ok )?ada[, ]+)?(help|what can you do|what do you do)$/i.test(t)) return "what can you do";
   if (!m) return null;
   const topic = m[1].replace(/^(the |your |my )/i, "").replace(/ work$/i, "");

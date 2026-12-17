@@ -471,9 +471,9 @@ function commands() {
 function settings(tab = "brains") {
   shell(
     "Settings",
-    [["brains", "Brains"], ["voice", "Voice"], ["hands", "Hands"], ["apps", "Apps"], ["contacts", "Contacts"], ["platform", "Platform"], ["about", "About"]],
+    [["brains", "Brains"], ["voice", "Voice"], ["hands", "Hands"], ["apps", "Apps"], ["contacts", "Contacts"], ["platform", "Platform"], ["troubleshoot", "Troubleshoot"], ["about", "About"]],
     tab,
-    (t, body) => ({ brains: brainsTab, voice: voiceTab, hands: handsTab, apps: appsTab, contacts: contactsTab, platform: platformTab, about: aboutTab } as any)[t](body),
+    (t, body) => ({ brains: brainsTab, voice: voiceTab, hands: handsTab, apps: appsTab, contacts: contactsTab, platform: platformTab, troubleshoot: troubleshootTab, about: aboutTab } as any)[t](body),
   );
 }
 
@@ -864,6 +864,17 @@ function contactsTab(body: HTMLElement) {
 }
 
 function aboutTab(body: HTMLElement) {
+  body.append(
+    sec(
+      "Performance",
+      "How hard ADA's window works your computer. Light keeps everything else quick; Full is for a strong graphics card.",
+      h(
+        "select",
+        { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; store.set("perf", v); app.stage.setPerformance(v as any); toast("Performance updated."); } },
+        ...[["light", "Light (recommended)"], ["balanced", "Balanced"], ["full", "Full (smoothest, uses the graphics card most)"]].map(([v, l]) => h("option", { value: v, selected: v === store.get("perf", "light") }, l)),
+      ),
+    ),
+  );
   body.append(sec("Setup", "Walk through the first-run setup again: name, microphone, voice, brain, access, email, hands-free.", h("button", { class: "b", onclick: () => (closePanel(), (window as any).__adaRunSetup?.()) }, "Run setup again")));
   body.append(
     h("img", { src: "/brand/ada-wordmark-dark.svg", alt: "ADA", style: { height: "36px", marginBottom: "10px" } }),
@@ -1241,4 +1252,86 @@ function agentsSection(p: any) {
     field("Your own agents", custom, "One per line: name = command and arguments. The job is sent on stdin."),
     h("button", { class: "b primary", onclick: () => saveConfig({ platform: p }, "Coding agents saved.") }, "Save"),
   );
+}
+
+
+/** Troubleshoot: ADA checks herself, fixes what she can, and explains the rest. */
+function troubleshootTab(body: HTMLElement) {
+  const list = h("div", { class: "health" });
+  const say = h("p", { class: "muted" }, "Checking…");
+  const answer = h("div", { class: "health-answer" });
+  const icon2 = (st: string) => ({ ok: "✓", warn: "!", fail: "✗", skip: "–" })[st] ?? "?";
+  const render = (checks: any[]) =>
+    list.replaceChildren(
+      ...checks.map((c) =>
+        h(
+          "div",
+          { class: `health-row ${c.state}` },
+          h("span", { class: "health-icon" }, icon2(c.state)),
+          h("div", { class: "grow" }, h("b", null, c.title), h("p", null, c.detail)),
+          c.fix ? h("button", { class: "b small", onclick: async (e: Event) => { const btn = e.target as HTMLButtonElement; btn.disabled = true; btn.textContent = "Fixing…"; try { const r = await api.post("troubleshoot/fix", { id: c.fix.id }); toast(`Done: ${r.done}.`); render(r.checks); } catch (err) { toast(`Couldn't fix it: ${(err as Error).message}`); btn.disabled = false; } } }, c.fix.label) : null,
+        ),
+      ),
+    );
+  const run = async () => {
+    say.textContent = "Checking…";
+    try {
+      const r = await api.get("troubleshoot");
+      render(r.checks);
+      const bad = r.checks.filter((c: any) => c.state === "fail").length;
+      say.textContent = bad ? `${bad} thing${bad > 1 ? "s" : ""} need${bad > 1 ? "" : "s"} attention.` : "Everything checks out.";
+    } catch (e) {
+      say.textContent = `The checks couldn't run: ${(e as Error).message}`;
+    }
+  };
+  body.append(
+    sec(
+      "Troubleshoot",
+      "ADA checks her brain, speech, screen helper, email and your computer's memory, and fixes what she can. She also does this by herself every few minutes. You can say “Ada, run diagnostics” too.",
+      h(
+        "div",
+        { class: "rowx" },
+        h("button", { class: "b", onclick: () => void run() }, "Run the checks"),
+        h("button", { class: "b primary", onclick: async () => { say.textContent = "Fixing what I can…"; const r = await api.post("troubleshoot/fixall", {}); render(r.checks); say.textContent = r.say; } }, "Fix everything I can"),
+        h(
+          "button",
+          {
+            class: "b",
+            onclick: async () => {
+              answer.textContent = "Thinking it through…";
+              const r = await api.post("troubleshoot/diagnose", {});
+              answer.replaceChildren(h("h4", null, "What ADA thinks is wrong"), h("pre", null, r.answer));
+            },
+          },
+          "Ask ADA to diagnose",
+        ),
+      ),
+      say,
+      list,
+      answer,
+    ),
+    sec(
+      "Report a problem",
+      "A report of these checks and the last log lines, with keys and passwords removed.",
+      h(
+        "div",
+        { class: "rowx" },
+        h("button", { class: "b", onclick: async () => { const t = await (await fetch("/api/troubleshoot/report")).text(); await navigator.clipboard.writeText(t).catch(() => {}); toast("Report copied."); } }, "Copy the report"),
+        h(
+          "button",
+          {
+            class: "b",
+            onclick: async () => {
+              const r = await api.get("troubleshoot");
+              const lines = r.checks.filter((c: any) => c.state !== "ok").map((c: any) => `- [${c.state}] ${c.title}: ${c.detail}`);
+              const url = `https://github.com/aijacob/ada/issues/new?title=${encodeURIComponent("Problem: ")}&body=${encodeURIComponent(`What happened:\n\n\nChecks:\n${lines.join("\n") || "- all ok"}\n\n(Paste the copied report here if you can.)`)}`;
+              window.open(url, "_blank", "noopener");
+            },
+          },
+          "Report it on GitHub",
+        ),
+      ),
+    ),
+  );
+  void run();
 }

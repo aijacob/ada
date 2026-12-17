@@ -2,14 +2,15 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'">
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-  canvas { display: block; width: 128px; height: 160px; cursor: grab; }
+  canvas { display: block; width: 196px; height: 160px; cursor: grab; }
 </style>
 </head>
 <body>
-<canvas id="c" width="256" height="320"></canvas>
+<canvas id="c" width="392" height="320"></canvas>
+<script src="pets/pets.js"></script>
 <script>
 // A small light-figure ADA, drawn live: walking, climbing, sitting, napping, listening.
 // A sprite pack (if one is chosen) replaces the drawing with its frames.
@@ -22,6 +23,9 @@ const img = (u) => { if (!imgs.has(u)) { const i = new Image(); i.src = u; imgs.
 
 window.buddy.onState((s) => (st = s));
 window.buddy.onPack((p) => { pack = p; imgs.clear(); });
+let pet = "cat";
+window.buddy.onPet?.((p) => (pet = p || "none"));
+const W2 = 392, MID = 196;
 
 // drag to move, double-click to open ADA, right-click for the menu
 let down = null;
@@ -47,69 +51,247 @@ function drawPack(t) {
   g.save();
   // packs face one way; flip to face where she's going
   const flip = pack.facesLeft ? st.dir > 0 : st.dir < 0;
-  if (flip) { g.translate(256, 0); g.scale(-1, 1); }
-  g.drawImage(f, (256 - w) / 2, 320 - h, w, h);
+  g.translate(MID, 0);
+  if (flip) g.scale(-1, 1);
+  g.drawImage(f, -w / 2, 320 - h, w, h);
   g.restore();
 }
 
-// the built-in figure: a few glowing strokes, in ADA's colours
-function glow(color, blur) { g.strokeStyle = color; g.fillStyle = color; g.shadowColor = color; g.shadowBlur = blur; }
-function limb(x1, y1, x2, y2, w) { g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+// the built-in figure: a small version of ADA herself, a figure of soft lavender light
+// (head, long flowing hair, shoulders, a dress and legs) with a glowing heart, not lines
+const C = { rim: "rgba(246,238,255,0.95)", glow: "rgba(178,140,255,0.9)", core: "rgba(233,216,255,", heart: "#fff3ff" };
+
+function silhouette(p) {
+  // p: { hip, lean, legL, legR, kneeL, kneeR, armL, armR, hair, sit, breathe }
+  const g2 = g;
+  const neckY = p.hip - 86, headY = neckY - 26;
+  g2.save();
+  g2.rotate(p.lean);
+  // hair behind: a long soft shape that sways
+  g2.beginPath();
+  g2.moveTo(-17, headY - 6);
+  g2.bezierCurveTo(-30, headY + 20, -26 + p.hair * 0.6, neckY + 40, -20 + p.hair, neckY + 70);
+  g2.bezierCurveTo(-4 + p.hair, neckY + 78, 8 + p.hair, neckY + 74, 16 + p.hair * 1.2, neckY + 64);
+  g2.bezierCurveTo(26 + p.hair, neckY + 34, 30, headY + 18, 17, headY - 6);
+  g2.closePath();
+  fillLight(0.32);
+  // legs (under the dress): thigh to knee to foot
+  const leg = (dx, a, k) => {
+    const kx = dx + Math.sin(a) * 30, ky = p.hip + 26 + Math.cos(a) * 30;
+    const fx = kx + Math.sin(a + k) * 32, fy = ky + Math.cos(a + k) * 32;
+    g2.lineCap = "round";
+    g2.lineWidth = 9; g2.strokeStyle = C.core + "0.55)"; g2.shadowColor = C.glow; g2.shadowBlur = 14;
+    g2.beginPath(); g2.moveTo(dx, p.hip + 18); g2.quadraticCurveTo(dx + Math.sin(a) * 18, p.hip + 30, kx, ky); g2.lineTo(fx, fy); g2.stroke();
+    g2.lineWidth = 2; g2.strokeStyle = C.rim; g2.shadowBlur = 6; g2.stroke();
+  };
+  leg(-6, p.legL, p.kneeL);
+  leg(6, p.legR, p.kneeR);
+  // body: shoulders, waist, and a dress that flares to the knee
+  const b = p.breathe;
+  g2.beginPath();
+  g2.moveTo(-6, neckY);
+  g2.bezierCurveTo(-8, neckY + 6, -24, neckY + 6, -25 - b, neckY + 14);
+  g2.bezierCurveTo(-24, neckY + 34, -14, neckY + 50, -12, neckY + 62);
+  g2.bezierCurveTo(-18, p.hip + 6, -30 - (p.sit ? 0 : 4), p.hip + 34, -26, p.hip + 44);
+  g2.quadraticCurveTo(0, p.hip + 50, 26, p.hip + 44);
+  g2.bezierCurveTo(30 + (p.sit ? 0 : 4), p.hip + 34, 18, p.hip + 6, 12, neckY + 62);
+  g2.bezierCurveTo(14, neckY + 50, 24, neckY + 34, 25 + b, neckY + 14);
+  g2.bezierCurveTo(24, neckY + 6, 8, neckY + 6, 6, neckY);
+  g2.closePath();
+  fillLight(0.6);
+  // arms: soft tapered strokes from the shoulders
+  const arm = (side, a) => {
+    const sx = side * 24, sy = neckY + 14;
+    const ex = sx + Math.sin(a) * 28 * side, ey = sy + Math.cos(a) * 28;
+    const hx = ex + Math.sin(a * 1.3) * 24 * side, hy = ey + Math.cos(a * 1.3) * 26;
+    g2.lineCap = "round";
+    g2.lineWidth = 7; g2.strokeStyle = C.core + "0.5)"; g2.shadowColor = C.glow; g2.shadowBlur = 12;
+    g2.beginPath(); g2.moveTo(sx, sy); g2.quadraticCurveTo(ex, ey, hx, hy); g2.stroke();
+    g2.lineWidth = 1.6; g2.strokeStyle = C.rim; g2.shadowBlur = 5; g2.stroke();
+  };
+  arm(-1, p.armL);
+  arm(1, p.armR);
+  // neck and head
+  g2.beginPath(); g2.ellipse(0, neckY - 4, 5, 9, 0, 0, Math.PI * 2); fillLight(0.55);
+  g2.beginPath(); g2.ellipse(0, headY, 16, 20, 0, 0, Math.PI * 2); fillLight(0.7);
+  // hair over the head and falling in front of one shoulder
+  g2.beginPath();
+  g2.moveTo(-17, headY + 2);
+  g2.bezierCurveTo(-18, headY - 22, 18, headY - 26, 18, headY + 2);
+  g2.bezierCurveTo(20 + p.hair * 0.3, headY + 26, 22 + p.hair * 0.8, neckY + 26, 16 + p.hair, neckY + 44);
+  g2.bezierCurveTo(12 + p.hair, neckY + 20, 12, headY + 10, 8, headY - 10);
+  g2.bezierCurveTo(-4, headY - 14, -12, headY - 6, -17, headY + 2);
+  g2.closePath();
+  fillLight(0.42);
+  g2.restore();
+  return { heartY: neckY + 30 };
+}
+
+function fillLight(alpha) {
+  const g2 = g;
+  g2.shadowColor = C.glow; g2.shadowBlur = 22;
+  g2.fillStyle = C.core + alpha + ")";
+  g2.fill();
+  g2.shadowBlur = 6; g2.lineWidth = 1.6; g2.strokeStyle = C.rim; g2.stroke();
+}
+
+const sparks = Array.from({ length: 14 }, (_, i) => ({ x: Math.sin(i * 7.3) * 40, y: 120 + ((i * 37) % 160), s: 0.4 + ((i * 13) % 10) / 10 }));
 
 function drawFigure(t) {
   const s = t / 1000;
   const listening = st.ada === "listening", speaking = st.ada === "speaking", thinking = st.ada === "thinking";
-  const pulse = speaking ? 0.6 + 0.4 * Math.abs(Math.sin(s * 9)) : listening ? 0.85 + 0.15 * Math.sin(s * 3) : 0.7;
-  const core = listening ? "#9fe8ff" : thinking ? "#c7b6ff" : "#7fd6ff";
+  const pulse = speaking ? 0.6 + 0.4 * Math.abs(Math.sin(s * 9)) : listening ? 0.85 + 0.15 * Math.sin(s * 3) : 0.55 + 0.15 * Math.sin(s * 1.4);
+  const ground = 316;
   g.save();
-  g.translate(128, 0);
+  g.translate(MID, 0);
   if (st.dir > 0) g.scale(-1, 1);
-  glow(`rgba(127,214,255,${0.55 * pulse})`, 18);
-  const ground = 300;
+  // a soft halo, brighter while she listens or speaks
+  const halo = g.createRadialGradient(0, 170, 10, 0, 170, 120);
+  halo.addColorStop(0, `rgba(190,150,255,${0.18 * pulse})`);
+  halo.addColorStop(1, "rgba(190,150,255,0)");
+  g.fillStyle = halo;
+  g.fillRect(-128, 40, 256, 280);
+  let pose;
   if (st.mode === "sleep") {
-    // lying down, breathing; a small z drifts up
-    const br = Math.sin(s * 1.6) * 2;
-    g.lineWidth = 7;
-    limb(-60, ground - 14, 40, ground - 18 + br, 9);
-    g.beginPath(); g.arc(-74, ground - 20, 14, 0, Math.PI * 2); g.fill();
-    limb(10, ground - 16, 60, ground - 8, 6);
-    g.shadowBlur = 0; g.fillStyle = "rgba(159,232,255,0.75)"; g.font = "bold 26px sans-serif";
-    const zt = (s * 0.6) % 1; g.globalAlpha = 1 - zt; g.fillText("z", -50 + zt * 20, ground - 50 - zt * 60); g.globalAlpha = 1;
-    g.restore(); return;
+    // lying on her side, breathing slowly; a small z drifts up
+    g.save();
+    g.translate(-46, ground - 20);
+    g.scale(0.82, 0.82);
+    g.rotate(-Math.PI / 2);
+    const r = silhouette({ hip: 60, lean: 0, legL: 0.1, legR: -0.05, kneeL: 0.2, kneeR: 0.1, armL: 0.3, armR: 0.2, hair: Math.sin(s) * 2, sit: false, breathe: Math.sin(s * 1.6) * 1.2 });
+    void r;
+    g.restore();
+    g.shadowBlur = 0; g.fillStyle = "rgba(240,225,255,0.8)"; g.font = "600 24px sans-serif";
+    const zt = (s * 0.5) % 1; g.globalAlpha = 1 - zt; g.fillText("z", 40 + zt * 16, ground - 70 - zt * 50); g.globalAlpha = 1;
+    g.restore();
+    return;
   }
-  const walking = st.mode === "walk", climbing = st.mode === "climb", sitting = st.mode === "sit", falling = st.mode === "fall" || st.mode === "drag";
-  const ph = walking ? s * 7 : climbing ? s * 5 : 0;
-  const bob = walking ? Math.abs(Math.sin(ph)) * 4 : 0;
-  const hipY = sitting ? ground - 40 : ground - 100 - bob;
-  const neckY = hipY - 92;
-  const headY = neckY - 30 + (listening ? -2 : 0);
-  // legs
-  if (sitting) { limb(0, hipY, 34, hipY + 4, 8); limb(34, hipY + 4, 40, ground, 7); limb(0, hipY, 26, hipY + 8, 8); limb(26, hipY + 8, 28, ground, 7); }
-  else if (climbing) { const a = Math.sin(ph) * 18; limb(0, hipY, -14, hipY + 50 + a, 8); limb(-14, hipY + 50 + a, -30, ground - 10 + a, 7); limb(0, hipY, -10, hipY + 50 - a, 8); limb(-10, hipY + 50 - a, -30, ground - 10 - a, 7); }
-  else if (falling) { limb(0, hipY, -18, hipY + 60, 8); limb(-18, hipY + 60, -10, ground - 10, 7); limb(0, hipY, 18, hipY + 60, 8); limb(18, hipY + 60, 12, ground - 10, 7); }
-  else { const a = Math.sin(ph) * 22; limb(0, hipY, a * 0.7, hipY + 52, 8); limb(a * 0.7, hipY + 52, a, ground, 7); limb(0, hipY, -a * 0.7, hipY + 52, 8); limb(-a * 0.7, hipY + 52, -a, ground, 7); }
-  // body: a soft tapering column with a heart of light
-  limb(0, hipY, 0, neckY, 12);
-  g.beginPath(); g.arc(0, neckY + 34, 7 + 5 * pulse, 0, Math.PI * 2); glow(core, 30); g.fill(); glow(`rgba(127,214,255,${0.55 * pulse})`, 18);
-  // arms
-  if (climbing) { const a = Math.sin(ph) * 16; limb(0, neckY + 10, -30, neckY - 40 + a, 6); limb(0, neckY + 10, -26, neckY - 40 - a, 6); }
-  else if (listening) { limb(0, neckY + 10, 26, neckY + 54, 6); limb(0, neckY + 10, -22, neckY + 2, 6); limb(-22, neckY + 2, -16, headY + 8, 5); }
-  else if (falling) { limb(0, neckY + 10, -40, neckY - 20, 6); limb(0, neckY + 10, 40, neckY - 20, 6); }
-  else { const a = walking ? Math.sin(ph) * 20 : Math.sin(s * 1.2) * 3; limb(0, neckY + 10, -a * 0.8, neckY + 70, 6); limb(0, neckY + 10, a * 0.8, neckY + 70, 6); }
-  // head and flowing hair
-  g.beginPath(); g.arc(0, headY, 22, 0, Math.PI * 2); g.fill();
-  g.lineWidth = 3; g.beginPath(); g.moveTo(6, headY - 18);
-  g.quadraticCurveTo(34 + Math.sin(s * 2) * 6, headY + 10, 26 + Math.sin(s * 2.4) * 8, headY + 60);
-  g.stroke();
+  if (st.mode === "walk") {
+    const ph = s * 6.5, w = Math.sin(ph);
+    pose = { hip: ground - 90 - Math.abs(Math.cos(ph)) * 3, lean: 0.04, legL: w * 0.45, legR: -w * 0.45, kneeL: Math.max(0, -w) * 0.5, kneeR: Math.max(0, w) * 0.5, armL: -w * 0.35 + 0.15, armR: w * 0.35 + 0.15, hair: -6 + Math.sin(ph * 0.5) * 3, sit: false };
+  } else if (st.mode === "sit") {
+    pose = { hip: ground - 52, lean: -0.05, legL: 1.45, legR: 1.35, kneeL: -1.3, kneeR: -1.25, armL: 0.5, armR: 0.45, hair: Math.sin(s * 0.8) * 3, sit: true };
+  } else if (st.mode === "climb") {
+    const ph = s * 4, w = Math.sin(ph);
+    pose = { hip: ground - 96, lean: 0, legL: w * 0.4 - 0.2, legR: -w * 0.4 - 0.2, kneeL: 0.6, kneeR: 0.6, armL: 2.6 + w * 0.3, armR: 2.6 - w * 0.3, hair: Math.sin(s) * 2, sit: false };
+  } else if (st.mode === "fall" || st.mode === "drag") {
+    pose = { hip: ground - 96, lean: Math.sin(s * 5) * 0.08, legL: -0.25, legR: 0.25, kneeL: 0.3, kneeR: 0.3, armL: 2.2, armR: 2.2, hair: Math.sin(s * 6) * 6, sit: false };
+  } else {
+    // standing; when ADA listens she lifts her head and a hand
+    pose = { hip: ground - 90, lean: 0, legL: 0.06, legR: -0.06, kneeL: 0, kneeR: 0, armL: listening ? 2.3 : 0.18 + Math.sin(s * 1.1) * 0.03, armR: thinking ? 1.6 : 0.18 - Math.sin(s * 1.1) * 0.03, hair: Math.sin(s * 1.3) * 3, sit: false };
+  }
+  pose.breathe = Math.sin(s * 1.6) * 0.8;
+  const r = silhouette(pose);
+  // the heart of light
+  const hg = g.createRadialGradient(0, r.heartY, 0, 0, r.heartY, 14 + 8 * pulse);
+  hg.addColorStop(0, C.heart);
+  hg.addColorStop(0.35, `rgba(222,190,255,${0.9 * pulse})`);
+  hg.addColorStop(1, "rgba(200,160,255,0)");
+  g.fillStyle = hg;
+  g.shadowBlur = 0;
+  g.beginPath(); g.arc(0, r.heartY, 22, 0, Math.PI * 2); g.fill();
+  // a few drifting sparks of light
+  for (const sp of sparks) {
+    const y = ((sp.y - s * 18 * sp.s) % 200 + 200) % 200 + 100;
+    g.fillStyle = `rgba(240,225,255,${0.25 + 0.35 * sp.s * pulse})`;
+    g.beginPath(); g.arc(sp.x + Math.sin(s + sp.y) * 4, y, 1.2 * sp.s + 0.4, 0, Math.PI * 2); g.fill();
+  }
   g.restore();
 }
 
-function frame(t) {
-  g.clearRect(0, 0, 256, 320);
+// 20 frames a second is plenty for a small figure, and keeps her light on the computer
+function frame() {
+  if (document.hidden) return;
+  const t = performance.now();
+  g.clearRect(0, 0, W2, 320);
+  drawPet(t);
   if (pack) drawPack(t); else drawFigure(t);
-  requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+
+/* ---------------- the pet: trots behind her, sits when she stops, curls up when she naps ---------------- */
+
+function drawPet(t) {
+  if (!pet || pet === "none") return;
+  const s = t / 1000;
+  // behind her, on the side she's walking away from
+  const side = st.dir > 0 ? -1 : 1;
+  const x = MID + side * (st.mode === "sleep" ? 150 : 112);
+  const mode = st.mode === "walk" ? "walk" : st.mode === "sleep" ? "sleep" : "idle";
+  if (pet === "cat") return drawCat(x, s, mode, st.dir);
+  const P = window.PETS && window.PETS[pet];
+  // the frog's idle sheet turns away from you; its first walking frame sits nicely instead
+  const a = P && (pet === "frog" && mode === "idle" ? P.walk : P[mode] || P.idle);
+  if (!a) return;
+  const im = img(`pets/${pet}/${a.file}`);
+  if (!im.complete || !im.naturalWidth) return;
+  // the sheets hold 8 rows (one per direction); row 2 faces left, and is mirrored for right
+  const row = Math.min(2, Math.floor(im.naturalHeight / a.h) - 1);
+  const total = a.ticks.reduce((n, v) => n + v, 0);
+  let tick = Math.floor((t / 1000) * 60) % total, f = 0;
+  for (; f < a.frames - 1 && tick >= a.ticks[f]; f++) tick -= a.ticks[f];
+  const scale = 2.4;
+  g.save();
+  g.imageSmoothingEnabled = false;
+  g.translate(x, 0);
+  if (st.dir > 0) g.scale(-1, 1);
+  g.drawImage(im, f * a.w, row * a.h, a.w, a.h, (-a.w * scale) / 2, 318 - a.h * scale, a.w * scale, a.h * scale);
+  g.restore();
+}
+
+// a little cat of light, in the same lavender glow as ADA
+function drawCat(x, s, mode, dir) {
+  g.save();
+  g.translate(x, 316);
+  if (dir > 0) g.scale(-1, 1);
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  const glow = (a) => { g.shadowColor = "rgba(178,140,255,0.9)"; g.shadowBlur = 14; g.fillStyle = `rgba(233,216,255,${a})`; g.strokeStyle = "rgba(246,238,255,0.95)"; g.lineWidth = 1.4; };
+  if (mode === "sleep") {
+    // curled up, tail around, breathing
+    const b = Math.sin(s * 1.6) * 1.5;
+    glow(0.55);
+    g.beginPath(); g.ellipse(0, -16 - b / 2, 30, 16 + b / 2, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.beginPath(); g.ellipse(-22, -12, 12, 10, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(-30, -18); g.lineTo(-26, -28); g.lineTo(-21, -20); g.fill(); g.stroke();
+    g.lineWidth = 5; g.strokeStyle = "rgba(233,216,255,0.6)"; g.beginPath(); g.arc(0, -10, 26, 0.2, 2.6); g.stroke();
+    g.restore();
+    return;
+  }
+  const walking = mode === "walk";
+  const ph = s * 9;
+  const bob = walking ? Math.abs(Math.sin(ph)) * 2 : 0;
+  const by = -30 - bob;
+  // tail: a soft curve that swishes
+  g.lineWidth = 6; g.shadowColor = "rgba(178,140,255,0.9)"; g.shadowBlur = 12; g.strokeStyle = "rgba(233,216,255,0.6)";
+  const sw = Math.sin(s * (walking ? 6 : 2)) * 8;
+  g.beginPath(); g.moveTo(24, by); g.quadraticCurveTo(44, by - 10 + sw, 38 + sw / 2, by - 34); g.stroke();
+  // legs
+  g.lineWidth = 5;
+  const legs = walking ? [Math.sin(ph), -Math.sin(ph), -Math.sin(ph), Math.sin(ph)] : [0, 0, 0, 0];
+  const lx = [-16, -8, 12, 20];
+  if (mode === "idle") {
+    // sitting: front legs straight, back tucked in
+    g.beginPath(); g.moveTo(-14, by + 4); g.lineTo(-14, -2); g.moveTo(-6, by + 4); g.lineTo(-6, -2); g.stroke();
+  } else lx.forEach((lxi, i) => { g.beginPath(); g.moveTo(lxi, by + 6); g.lineTo(lxi + legs[i] * 6, -2); g.stroke(); });
+  // body
+  glow(0.55);
+  g.beginPath();
+  if (mode === "idle") g.ellipse(4, by + 4, 22, 18, -0.35, 0, Math.PI * 2);
+  else g.ellipse(2, by, 28, 13, 0, 0, Math.PI * 2);
+  g.fill(); g.stroke();
+  // head, ears; looks up when ADA listens
+  const hx = -26, hy = mode === "idle" ? by - 20 : by - 8;
+  const look = st.ada === "listening" ? -4 : 0;
+  glow(0.7);
+  g.beginPath(); g.ellipse(hx, hy + look, 13, 11, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(hx - 10, hy - 5 + look); g.lineTo(hx - 9, hy - 19 + look); g.lineTo(hx - 2, hy - 9 + look); g.closePath(); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(hx + 3, hy - 9 + look); g.lineTo(hx + 9, hy - 19 + look); g.lineTo(hx + 11, hy - 4 + look); g.closePath(); g.fill(); g.stroke();
+  // a blink of light for the eye
+  g.shadowBlur = 6; g.fillStyle = "rgba(255,245,255,0.95)";
+  if (Math.sin(s * 0.9) < 0.97) { g.beginPath(); g.arc(hx - 5, hy - 1 + look, 1.8, 0, Math.PI * 2); g.fill(); }
+  g.restore();
+}
+setInterval(frame, 50);
 </script>
 </body>
 </html>

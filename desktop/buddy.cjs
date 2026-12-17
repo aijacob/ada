@@ -4,7 +4,7 @@ const { BrowserWindow, screen, ipcMain, Menu, dialog, app } = require("electron"
 const fs = require("node:fs");
 const path = require("node:path");
 
-const W = 128;
+const W = 196;
 const H = 160;
 const SPEED = 55; // px per second walking
 const CLIMB = 35;
@@ -82,7 +82,7 @@ function set(mode, ms, dir) {
 function tick() {
   if (!win || win.isDestroyed() || dragging) return;
   const wa = area();
-  const dt = 1 / 30;
+  const dt = 1 / 20;
   const fy = floorY(wa);
   // listening or speaking: she stops and looks up
   if (adaState === "listening" || adaState === "speaking" || adaState === "thinking") {
@@ -142,9 +142,10 @@ function create(o) {
   win.once("ready-to-show", () => {
     win.showInactive();
     win.webContents.send("buddy-pack", packFrames(o.pack()));
+    win.webContents.send("buddy-pet", o.pet?.() ?? "cat");
     send();
   });
-  timer = setInterval(tick, 1000 / 30);
+  timer = setInterval(tick, 1000 / 20);
 }
 
 function destroy() {
@@ -161,7 +162,10 @@ function setAda(state) {
 }
 
 function reloadPack() {
-  if (win && !win.isDestroyed()) win.webContents.send("buddy-pack", packFrames(hooks.pack?.()));
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("buddy-pack", packFrames(hooks.pack?.()));
+    win.webContents.send("buddy-pet", hooks.pet?.() ?? "cat");
+  }
 }
 
 async function importPack(parent) {
@@ -211,6 +215,10 @@ function wire() {
       { label: "Settings…", click: () => hooks.settings?.() },
       { label: "Import a sprite pack…", click: async () => { const n = await importPack(); if (n) hooks.setPack?.(n); } },
       { label: "Use the built-in figure", click: () => hooks.setPack?.("") },
+      {
+        label: "Pet",
+        submenu: [["cat", "Cat"], ["fox", "Fox"], ["frog", "Frog"], ["slime", "Slime"], ["none", "No pet"]].map(([id, label]) => ({ label, type: "radio", checked: (hooks.pet?.() ?? "cat") === id, click: () => hooks.setPet?.(id) })),
+      },
       { type: "separator" },
       { label: "Hide the buddy", click: () => hooks.hide?.() },
     ]).popup({ window: win });

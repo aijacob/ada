@@ -6,7 +6,10 @@ const UNSAFE = /[&|<>^"%`$;\r\n]/;
 function run(cmd: string, args: string[]): Promise<void> {
   return new Promise((ok, fail) => {
     try {
-      const child = spawn(cmd, args, { stdio: "ignore", detached: true, windowsHide: true, shell: false });
+      // Only a console helper (cmd.exe) is hidden. Hiding Explorer or an app would hand the
+      // hidden flag to the very window the user asked for, so it would open invisibly.
+      const hide = /(^|[\\/])cmd(\.exe)?$/i.test(cmd);
+      const child = spawn(cmd, args, { stdio: "ignore", detached: true, windowsHide: hide, shell: false });
       child.once("error", fail);
       child.once("spawn", () => {
         child.unref();

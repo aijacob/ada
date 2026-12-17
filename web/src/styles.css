@@ -290,3 +290,16 @@ body.compact .setup-card { display: none; }
 .setup details { margin-top: 10px; }
 .setup details summary { cursor: pointer; opacity: 0.85; }
 .b.ghost { background: transparent; border-color: transparent; }
+
+/* troubleshoot */
+.health { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.health-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); }
+.health-row .grow { flex: 1; min-width: 0; }
+.health-row p { margin: 2px 0 0; font-size: 13px; opacity: 0.85; line-height: 1.4; overflow-wrap: anywhere; }
+.health-icon { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+.health-row.ok .health-icon { background: color-mix(in srgb, #8ef0b0 25%, transparent); color: #8ef0b0; }
+.health-row.warn .health-icon { background: color-mix(in srgb, #ffd27a 25%, transparent); color: #ffd27a; }
+.health-row.fail { border-color: color-mix(in srgb, #ff8a8a 45%, transparent); }
+.health-row.fail .health-icon { background: color-mix(in srgb, #ff8a8a 25%, transparent); color: #ff8a8a; }
+.health-row.skip .health-icon { background: var(--line); }
+.health-answer pre { white-space: pre-wrap; font: inherit; line-height: 1.5; }

@@ -26,16 +26,44 @@ export interface SetupStatus {
   /** One line for the window */
   text: string;
   model?: string;
+  /** the downloaded model behind ADA's tuned copy */
+  base?: string;
   error?: string;
 }
 
-/** The model to pull for this much memory: big enough to be useful, small enough to stay quick. */
+/** The model to pull for this much memory (the old single choice, kept for reference and tests). */
 export function modelForMemory(bytes: number): string {
-  const gb = bytes / 1024 ** 3;
-  if (gb >= 15) return "qwen2.5:7b";
-  if (gb >= 7) return "qwen2.5:3b";
-  return "qwen2.5:1.5b";
+  return modelsFor({ ramGB: bytes / 1024 ** 3, vramGB: 0, appleSilicon: false })[0];
 }
+
+/**
+ * The best local brain this computer can run quickly, strongest first, with fallbacks in case a
+ * tag isn't available. Qwen3 30B-A3B is a mixture of experts: the knowledge of a 30B model but
+ * only 3B working per word, so it runs at small-model speed on a CPU. The "instruct-2507"
+ * models answer straight away (no long thinking first), which keeps ADA quick.
+ */
+export function modelsFor(hw: { ramGB: number; vramGB: number; appleSilicon: boolean }): string[] {
+  const { ramGB, vramGB, appleSilicon } = hw;
+  // the big one only where a graphics card (or Apple silicon) carries it; on a CPU it would
+  // take most of the machine while it thinks, and the computer would lag
+  if (vramGB >= 16 || (appleSilicon && ramGB >= 32)) return ["qwen3:30b-a3b-instruct-2507-q4_K_M", "qwen3:30b", "qwen2.5:14b", "qwen2.5:7b"];
+  if (vramGB >= 8 || ramGB >= 7) return ["qwen3:4b-instruct-2507-q4_K_M", "qwen2.5:3b"];
+  return ["qwen2.5:1.5b"];
+}
+
+/** Models ADA picked by herself in earlier versions: she may replace these with a better fit. */
+const AUTO_PICKED = new Set(["qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "ada-brain", ""]);
+
+/** NVIDIA graphics memory in GB (0 when there's no NVIDIA card or no driver tools). */
+export async function gpuMemoryGB(): Promise<number> {
+  const r = await run("nvidia-smi", ["--query-gpu=memory.total", "--format=csv,noheader,nounits"], 8000).catch(() => ({ code: -1, out: "" }));
+  if (r.code !== 0) return 0;
+  const mb = r.out.split(/\r?\n/).map((l) => Number(l.trim())).filter((n) => Number.isFinite(n) && n > 0);
+  return mb.length ? Math.max(...mb) / 1024 : 0;
+}
+
+/** The name ADA's tuned copy of the model goes by (bigger context window, kept loaded). */
+export const ALIAS = "ada-brain";
 
 const DOWNLOADS = {
   win32: "https://ollama.com/download/OllamaSetup.exe",
@@ -246,18 +274,56 @@ async function doEnsure(o: EnsureOptions): Promise<SetupStatus> {
     }
     const have = await models(root);
     const has = (m: string) => have.some((x) => x === m || x === `${m}:latest` || x.replace(/:latest$/, "") === m);
-    let model = o.model;
-    if (!has(model)) {
-      // the configured model isn't there: pull one that suits this computer's memory
-      const fit = modelForMemory(totalmem());
-      model = has(fit) ? fit : model && model !== "qwen2.5:7b" ? model : fit;
-      if (!has(model)) {
-        say({ state: "pulling", pct: 0, model, text: `Getting the ${model} model…` });
-        await pull(root, model, (p, status) => say({ state: "pulling", pct: p < 0 ? undefined : p, model, text: p < 0 ? `Getting the ${model} model: ${status}` : `Getting the ${model} model… ${p}%` }));
+    let base = o.model;
+    if (AUTO_PICKED.has(o.model) || !has(o.model)) {
+      // pick (or upgrade to) the strongest model that runs quickly on this computer
+      const hw = { ramGB: totalmem() / 1024 ** 3, vramGB: await gpuMemoryGB(), appleSilicon: process.platform === "darwin" && process.arch === "arm64" };
+      const wanted = modelsFor(hw);
+      base = wanted.find(has) ?? "";
+      if (!base || base !== wanted[0]) {
+        for (const m of wanted) {
+          if (has(m)) break;
+          try {
+            say({ state: "pulling", pct: 0, model: m, text: `Getting a stronger brain (${m})… ` });
+            await pull(root, m, (p, status) => say({ state: "pulling", pct: p < 0 ? undefined : p, model: m, text: p < 0 ? `Getting ${m}: ${status}` : `Getting ${m}… ${p}%` }));
+            base = m;
+            break;
+          } catch (e) {
+            // that tag isn't available: try the next one down
+            if (!/not exist|not found|manifest|404/i.test((e as Error).message)) throw e;
+          }
+        }
       }
+      if (!base) throw new Error("no model could be downloaded");
     }
-    return say({ state: "ready", model, text: `The local brain is ready (${model}).` });
+    // a tuned copy: a context window big enough for ADA's tools, so nothing gets cut off
+    let model = base;
+    if (await createAlias(root, base)) model = ALIAS;
+    // load it now and keep it loaded, so the first answer doesn't wait for it
+    keepWarm(root, model);
+    return say({ state: "ready", model, base, text: `The local brain is ready (${base}).` });
   } catch (e) {
     return say({ state: "failed", text: `The local brain couldn't be set up: ${(e as Error).message}. You can install Ollama from ollama.com/download and ADA will use it.`, error: (e as Error).message });
   }
+}
+
+
+/** ADA's tuned copy of a model: an 8K context window (Ollama's default can cut her instructions short). */
+async function createAlias(root: string, base: string): Promise<boolean> {
+  try {
+    const r = await fetch(`${root}/api/create`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: ALIAS, from: base, parameters: { num_ctx: 8192 }, stream: false }), signal: AbortSignal.timeout(120_000) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+let warmTimer: ReturnType<typeof setInterval> | null = null;
+/** Load the model now and keep it in memory (re-touched every 20 minutes). */
+export function keepWarm(root: string, model: string) {
+  const touch = () => void fetch(`${root}/api/generate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model, prompt: "", keep_alive: "3h" }), signal: AbortSignal.timeout(180_000) }).catch(() => {});
+  touch();
+  if (warmTimer) clearInterval(warmTimer);
+  warmTimer = setInterval(touch, 20 * 60_000);
+  warmTimer.unref?.();
 }

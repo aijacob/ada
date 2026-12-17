@@ -35,11 +35,18 @@ const levels = { debug: 10, info: 20, warn: 30, error: 40 } as const;
 type Level = keyof typeof levels;
 const threshold = levels[(process.env.ADA_LOG as Level) || "info"] ?? 20;
 
+/** The last warnings and errors, for Troubleshoot (newest last). */
+export const recentProblems: { ts: number; level: "warn" | "error"; text: string }[] = [];
+const keep = (level: "warn" | "error", a: unknown[]) => {
+  recentProblems.push({ ts: Date.now(), level, text: a.map((x) => (x instanceof Error ? x.message : typeof x === "string" ? x : JSON.stringify(x))).join(" ").slice(0, 400) });
+  if (recentProblems.length > 200) recentProblems.splice(0, recentProblems.length - 200);
+};
+
 export const log = {
   debug: (...a: unknown[]) => threshold <= 10 && console.log("[ada]", ...a),
   info: (...a: unknown[]) => threshold <= 20 && console.log("[ada]", ...a),
-  warn: (...a: unknown[]) => threshold <= 30 && console.warn("[ada]", ...a),
-  error: (...a: unknown[]) => console.error("[ada]", ...a),
+  warn: (...a: unknown[]) => (keep("warn", a), threshold <= 30 && console.warn("[ada]", ...a)),
+  error: (...a: unknown[]) => (keep("error", a), console.error("[ada]", ...a)),
 };
 
 /** Parse a server-sent-events stream into `data:` payloads. */

@@ -25,7 +25,7 @@ export interface VoiceSettings {
   /** Start the conversation fresh after this many hours of silence (0 = never). */
   freshAfterHours: number;
   /** The small walking ADA on the desktop. */
-  buddy: { enabled: boolean; pack: string };
+  buddy: { enabled: boolean; pack: string; pet: "cat" | "fox" | "frog" | "slime" | "none" };
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -36,7 +36,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
   filenameHints: true,
   remote: JSON.parse(JSON.stringify(DEFAULT_REMOTE)),
   freshAfterHours: 12,
-  buddy: { enabled: false, pack: "" },
+  buddy: { enabled: false, pack: "", pet: "cat" },
 };
 
 export function normVoice(x: any): VoiceSettings {
@@ -49,7 +49,7 @@ export function normVoice(x: any): VoiceSettings {
     filenameHints: x?.filenameHints !== false,
     remote: normRemote(x?.remote),
     freshAfterHours: Number.isFinite(h) ? Math.max(0, Math.min(168, Math.round(h))) : DEFAULT_VOICE.freshAfterHours,
-    buddy: { enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
+    buddy: { pet: ["cat", "fox", "frog", "slime", "none"].includes(x?.buddy?.pet) ? x.buddy.pet : "cat", enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }
 
@@ -139,7 +139,7 @@ export interface AdaConfig {
     /** With no email account connected, emails are sent from a compose window here (ADA presses Send after you approve). */
     composeWith: "gmail" | "outlook" | "app";
     /** Ask before acting. "always" cannot be turned off for sending email. */
-    ask: { open: boolean; readFiles: boolean; web: boolean; readMail: boolean };
+    ask: { open: boolean; readFiles: boolean; web: boolean; readMail: boolean; act: boolean };
   };
   commands: UserCommand[];
   platform: PlatformConfig;
@@ -235,7 +235,9 @@ export const DEFAULT_CONFIG: AdaConfig = {
     whatsapp: { autoSend: false },
     composeWith: "gmail",
     // opening apps, files and websites is harmless and easy to undo, so it doesn't ask by default
-    ask: { open: false, readFiles: false, web: false, readMail: false },
+    // act: ask before every click and key press. Off: ADA clicks and types when you ask her to,
+    // and still asks before anything that sends, pays or deletes
+    ask: { open: false, readFiles: false, web: false, readMail: false, act: false },
   },
   platform: { automation: true, knowledgeContext: true, shell: { enabled: false, folder: join(home, "Documents"), timeoutSeconds: 30 }, mcp: [], permissions: {}, agents: { ...DEFAULT_AGENTS } },
   voice: DEFAULT_VOICE,

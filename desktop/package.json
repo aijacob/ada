@@ -1,7 +1,7 @@
 {
   "name": "ada-desktop",
   "productName": "ADA",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "ADA desktop: your Adaptive Digital Ally, full screen, with access to your PC.",
   "author": "Athul Iyju Jacob <aijacob@oldport.ae>",
   "license": "MIT",
@@ -33,7 +33,8 @@
       "build/icon.png",
       "buddy.cjs",
       "buddy-preload.cjs",
-      "buddy.html"
+      "buddy.html",
+      "pets/**"
     ],
     "extraResources": [
       {

@@ -89,9 +89,39 @@ function siteSearch(t: string): Reflex | null {
   return null;
 }
 
+/** "control shift s" → "ctrl+shift+s"; "windows key" → "win"; "alt f4" → "alt+f4". */
+export function spokenKeys(said: string): string | null {
+  const MAP: Record<string, string> = { control: "ctrl", ctrl: "ctrl", shift: "shift", alt: "alt", option: "alt", command: "cmd", cmd: "cmd", windows: "win", win: "win", start: "win", enter: "enter", return: "enter", escape: "escape", esc: "escape", tab: "tab", space: "space", spacebar: "space", backspace: "backspace", delete: "delete", del: "delete", up: "up", down: "down", left: "left", right: "right", home: "home", end: "end", "page up": "pageup", "page down": "pagedown", plus: "=", minus: "-" };
+  let s = said.toLowerCase().replace(/\b(key|keys|button|and|then|together)\b/g, " ").replace(/[+]/g, " ").replace(/\s+/g, " ").trim();
+  s = s.replace(/page up/g, "pageup").replace(/page down/g, "pagedown");
+  const parts = s.split(" ").filter(Boolean);
+  if (!parts.length || parts.length > 4) return null;
+  const out: string[] = [];
+  for (const p of parts) {
+    if (MAP[p]) out.push(MAP[p]);
+    else if (p === "pageup" || p === "pagedown") out.push(p);
+    else if (/^f([1-9]|1[0-2])$/.test(p)) out.push(p);
+    else if (/^[a-z0-9]$/.test(p)) out.push(p);
+    else return null;
+  }
+  return out.join("+");
+}
+
 export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   const t = strip(text.toLowerCase().replace(/^[a-z]+,\s*/, (m) => (/^(please|hey|ok)/.test(m) ? m : "")));
   const out: Reflex[] = [];
+
+  // Keyboard and clicks by voice: "type hello world", "press control s", "click Save"
+  const typed = text.trim().match(/^(?:(?:hey |ok )?ada[,\s]+)?(?:please\s+)?(?:type|type in|type out|dictate)[:,]?\s+(.{1,500})$/i);
+  if (typed && !/^(a|an|the) (message|email|note|document|letter)\b/i.test(typed[1])) return [{ name: "type_text", args: { text: typed[1].replace(/[.]$/, "") } }];
+  const press = t.match(/^(?:press|hit|push)(?: the)? (.{1,40}?)(?: key| keys)?$/);
+  if (press) {
+    const keys = spokenKeys(press[1]);
+    if (keys) return [{ name: "press_keys", args: { keys } }];
+  }
+  const click = t.match(/^(?:click|tap|press the button|click on|click the)(?: on)?(?: the)? (.{1,60}?)(?: button| link| tab)?$/);
+  if (click && !/^(here|there|it|this|that)$/.test(click[1])) return [{ name: "click_on", args: { name: click[1] } }];
+
 
   // WhatsApp: "send a whatsapp to Gautham saying I'm late", "whatsapp mum that I landed"
   const wa = text.trim().replace(/[.!]+$/, "").match(/^(?:please\s+)?(?:send\s+(?:a\s+)?(?:whatsapp|message|text)\s+(?:message\s+)?to|whatsapp|message|text)\s+(.+?)\s+(?:on\s+whatsapp\s+)?(?:saying|that says|that|telling (?:him|her|them))[:,]?\s+(.+)$/i);

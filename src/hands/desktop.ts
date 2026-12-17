@@ -234,8 +234,151 @@ function exec(cmd: string, args: string[], o: { env?: Record<string, string>; in
 }
 
 /** Run a PowerShell script read from stdin. Parameters arrive as ADA_* environment variables. */
-const ps = (script: string, env: Record<string, string> = {}, timeout?: number) =>
+const psOnce = (script: string, env: Record<string, string> = {}, timeout?: number) =>
   exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], { env, input: PS_PRELUDE + script, timeout });
+
+/**
+ * One PowerShell that stays running. Starting PowerShell and compiling ADA's helpers takes most
+ * of a second every time; with one warm process each action takes a few milliseconds instead.
+ * Requests go in one per line (the script base64-encoded, parameters as environment variables)
+ * and answers come back one JSON line each. If it ever fails, ADA falls back to a fresh process.
+ */
+class PsHost {
+  private child: ReturnType<typeof spawn> | null = null;
+  private buf = "";
+  private seq = 0;
+  private waiting = new Map<number, { ok: (s: string) => void; fail: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  private chain: Promise<unknown> = Promise.resolve();
+  broken = 0;
+  started = 0;
+  served = 0;
+
+  private start() {
+    const loop = `$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+${PS_PRELUDE}
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line) { break }
+  $req = $line | ConvertFrom-Json
+  foreach ($p in $req.env.PSObject.Properties) { Set-Item -Path ("env:" + $p.Name) -Value ([string]$p.Value) }
+  $code = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($req.s))
+  try { $out = (& ([scriptblock]::Create($code)) 2>&1 | Out-String); $r = @{ id = $req.id; ok = $true; out = $out } }
+  catch { $r = @{ id = $req.id; ok = $false; out = $_.Exception.Message } }
+  foreach ($p in $req.env.PSObject.Properties) { Remove-Item -Path ("env:" + $p.Name) -ErrorAction SilentlyContinue }
+  [Console]::Out.WriteLine(($r | ConvertTo-Json -Compress))
+  [Console]::Out.Flush()
+}`;
+    const encoded = Buffer.from(loop, "utf16le").toString("base64");
+    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], { windowsHide: true, shell: false });
+    this.started += 1;
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", (d: string) => {
+      this.buf += d;
+      let i;
+      while ((i = this.buf.indexOf("\n")) >= 0) {
+        const line = this.buf.slice(0, i).trim();
+        this.buf = this.buf.slice(i + 1);
+        if (!line.startsWith("{")) continue;
+        try {
+          const r = JSON.parse(line);
+          const w = this.waiting.get(r.id);
+          if (!w) continue;
+          this.waiting.delete(r.id);
+          clearTimeout(w.timer);
+          this.served += 1;
+          if (r.ok) w.ok(String(r.out ?? "").trim());
+          else w.fail(new Error(String(r.out ?? "PowerShell error").trim().split("\n").slice(-3).join(" ").slice(0, 300)));
+        } catch {
+          /* a stray line */
+        }
+      }
+    });
+    child.stderr!.on("data", () => {});
+    const gone = () => {
+      if (this.child !== child) return;
+      this.child = null;
+      for (const [, w] of this.waiting) (clearTimeout(w.timer), w.fail(new Error("PowerShell stopped")));
+      this.waiting.clear();
+    };
+    child.once("exit", gone);
+    child.once("error", gone);
+    this.child = child;
+  }
+
+  /** Run one script; one at a time, in order. */
+  run(script: string, env: Record<string, string>, timeout = 20000): Promise<string> {
+    const next = this.chain.then(
+      () =>
+        new Promise<string>((ok, fail) => {
+          if (!this.child) this.start();
+          const id = ++this.seq;
+          // exit would end the whole PowerShell; inside one request it means "stop this script"
+          const code = script.replace(/\bexit\b/g, "return");
+          const timer = setTimeout(() => {
+            this.waiting.delete(id);
+            this.kill();
+            fail(new Error("powershell.exe took too long"));
+          }, timeout);
+          this.waiting.set(id, { ok, fail, timer });
+          this.child!.stdin!.write(JSON.stringify({ id, env, s: Buffer.from(code, "utf8").toString("base64") }) + "\n");
+        }),
+    );
+    this.chain = next.catch(() => {});
+    return next;
+  }
+
+  kill() {
+    const c = this.child;
+    this.child = null;
+    try {
+      c?.kill();
+    } catch {
+      /* already gone */
+    }
+  }
+
+  get alive() {
+    return !!this.child;
+  }
+}
+
+export const psHost = new PsHost();
+
+/** PowerShell through the warm host, falling back to a fresh process if the host misbehaves. */
+const ps = async (script: string, env: Record<string, string> = {}, timeout?: number): Promise<string> => {
+  if (psHost.broken < 3) {
+    try {
+      return await psHost.run(script, env, timeout ?? 20000);
+    } catch (e) {
+      const msg = (e as Error).message;
+      // a real script error is the script's answer; only host trouble falls back
+      if (!/PowerShell stopped|took too long|EPIPE|write after end/i.test(msg)) throw e;
+      psHost.broken += 1;
+    }
+  }
+  return psOnce(script, env, timeout);
+};
+
+/** How long a trivial PowerShell request takes (Troubleshoot). */
+export async function psPing(): Promise<number> {
+  const t = performance.now();
+  await ps("'ok'", {}, 8000);
+  return Math.round(performance.now() - t);
+}
+
+/** Start the PowerShell helper again from scratch (Troubleshoot). */
+export function psRestart() {
+  psHost.kill();
+  psHost.broken = 0;
+  warmUp();
+}
+
+/** Start the warm PowerShell early (Windows), so the first action is quick too. */
+export function warmUp() {
+  if (OS === "win32") void ps("'ready'").catch(() => {});
+}
 
 const PS_PRELUDE = `$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -325,12 +468,14 @@ $fb.ToString()`);
  * the buttons, links and fields visible in the front window. Cheap enough to read on every
  * turn, so ADA always knows what you're looking at, with any brain (no image needed).
  */
-let screenCache: { at: number; text: string } | null = null;
-export async function screenContext(maxAgeMs = 2000): Promise<string> {
-  if (screenCache && Date.now() - screenCache.at < maxAgeMs) return screenCache.text;
+let screenCache: { at: number; text: string; items?: boolean } | null = null;
+export async function screenContext(maxAgeMs = 2000, withItems = false): Promise<string> {
+  if (screenCache && Date.now() - screenCache.at < maxAgeMs && (!withItems || screenCache.items)) return screenCache.text;
   const timeout = <T>(p: Promise<T>, ms: number, fallback: T) => Promise.race([p.catch(() => fallback), new Promise<T>((ok) => setTimeout(() => ok(fallback), ms))]);
   const priv = state.pilot.privateApp;
-  const [front, windows, items] = await Promise.all([timeout(frontWindow(), 2500, ""), timeout(listWindows(), 2500, [] as string[]), timeout(screenItems(30), 3500, [] as string[])]);
+  // every turn: the front window and the open windows (milliseconds); the buttons and fields
+  // in view only when asked (reading those can take a second or two in a busy app)
+  const [front, windows, items] = await Promise.all([timeout(frontWindow(), 1500, ""), timeout(listWindows(), 1500, [] as string[]), withItems ? timeout(screenItems(30), 4000, [] as string[]) : Promise.resolve([] as string[])]);
   const lines: string[] = [];
   const f = front.replace(/^ADA$/, "").trim();
   if (priv) lines.push(`Private mode: only ${priv} can be seen.`);
@@ -340,7 +485,7 @@ export async function screenContext(maxAgeMs = 2000): Promise<string> {
   const visible = items.filter((i) => !i.startsWith("WINDOW ")).slice(0, 30);
   if (visible.length && (!priv || f.toLowerCase().includes(priv.toLowerCase()))) lines.push(`In the front window: ${visible.map((i) => i.replace(/ at \d+,\d+$/, "")).join(", ")}`);
   const text = lines.join("\n");
-  screenCache = { at: Date.now(), text };
+  screenCache = { at: Date.now(), text, items: withItems };
   return text;
 }
 

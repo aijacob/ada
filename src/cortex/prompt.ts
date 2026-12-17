@@ -51,12 +51,7 @@ export function systemPrompt(p: PromptInput): string {
       "The computer: you can work on the user's computer. To do something in an app: open_app or switch_to_window, then look_at_screen to see it, then click_on a labelled button (or click at a position on the screenshot), type_text and press_keys. After each step the result says which window is in front; look again when the screen itself matters, and use wait_for_change rather than a fixed wait while something loads. To show the user something, annotate (circle, box, arrow, note) or point_at. Prefer a direct tool (create_file, draft_email, open_url, send_email) over clicking through an app. take_screenshot is for when the user asks for a screenshot. Never type passwords, card numbers or codes, and never press buy, pay or send in a web page; ask the user to do that.",
     );
   }
-  if (p.memories.length) {
-    lines.push("Things you remember that may be relevant (most relevant first):");
-    for (const m of p.memories) lines.push(`- ${m}`);
-  }
-  if (p.summary) lines.push("", `Earlier in this conversation: ${p.summary}`);
-  lines.push("", `Current local time: ${p.now.toString().slice(0, 21)}.`);
+  lines.push("", "Only say you did something when a tool result shows it was done. If a tool failed, say so plainly.");
   if (p.handoffFrom) lines.push(`${p.handoffFrom.name} just handed the conversation to you: ${p.handoffFrom.reason}`);
   return lines.join("\n");
 }
@@ -69,4 +64,36 @@ export function transcript(turns: Turn[], me: Character, cast: Map<string, Chara
     const who = cast.get(t.speaker)?.name ?? t.speaker;
     return { role: "user", content: `(${who}): ${t.text}` };
   });
+}
+
+
+/**
+ * What changes every turn (relevant memories, the conversation so far, the time), kept out of
+ * the system prompt so that prompt stays identical between turns and a local model can reuse
+ * its work on it instead of reading it all again. It travels with the newest message instead.
+ */
+export function turnContext(p: { memories: string[]; summary: string; now: Date; extra?: string[] }): string {
+  const lines: string[] = [];
+  if (p.memories.length) {
+    lines.push("Things you remember that may be relevant (most relevant first):");
+    for (const m of p.memories) lines.push(`- ${m}`);
+  }
+  if (p.summary) lines.push(`Earlier in this conversation: ${p.summary}`);
+  lines.push(`Current local time: ${p.now.toString().slice(0, 21)}.`);
+  for (const e of p.extra ?? []) if (e.trim()) lines.push(e.trim());
+  return lines.join("\n");
+}
+
+/** Attach the turn's context to the newest user message (the model sees it; the transcript doesn't keep it). */
+export function withContext(messages: ChatMessage[], context: string): ChatMessage[] {
+  if (!context) return messages;
+  const out = [...messages];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const m = out[i];
+    if (m.role === "user" && typeof m.content === "string") {
+      out[i] = { ...m, content: `${m.content}\n\n<context>\n${context}\n</context>` };
+      return out;
+    }
+  }
+  return [...out, { role: "user", content: `<context>\n${context}\n</context>` }];
 }

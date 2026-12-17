@@ -226,6 +226,9 @@ function caption(text, seconds) {
 }
 
 function setOrb(o) {
+  // the on-screen dot is for when ADA works on the screen; listening and thinking show in
+  // her window and on the buddy, so the dot doesn't sit on the screen all day
+  if (o.state === "listening" || o.state === "thinking") o = { ...o, state: "idle" };
   orbState = o.state;
   try {
     buddy.setAda(o.state);
@@ -339,6 +342,8 @@ async function crop(png, r, maxW) {
 }
 
 async function startAda() {
+  // Troubleshoot reads the end of this log for its report
+  process.env.ADA_LOG_FILE = LOG;
   serverMod = await import(pathToFileURL(path.join(ROOT, "dist", "server", "server.js")).href);
   const { startServer } = serverMod;
   const token = crypto.randomBytes(24).toString("base64url");
@@ -496,7 +501,7 @@ function syncVoice() {
   remoteOn = wantRemote && !!serverMod;
   // the desktop buddy
   try {
-    if (v.buddy?.enabled && !buddy.isOn()) buddy.create({ pack: () => voice()?.buddy?.pack || "", open: summon, settings: summon, setPack: (n) => (setVoice({ buddy: { ...(voice()?.buddy ?? {}), pack: n } }), buddy.reloadPack()), hide: () => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: false } }) });
+    if (v.buddy?.enabled && !buddy.isOn()) buddy.create({ pack: () => voice()?.buddy?.pack || "", pet: () => voice()?.buddy?.pet || "cat", setPet: (p) => (setVoice({ buddy: { ...(voice()?.buddy ?? {}), pet: p } }), buddy.reloadPack()), open: summon, settings: summon, setPack: (n) => (setVoice({ buddy: { ...(voice()?.buddy ?? {}), pack: n } }), buddy.reloadPack()), hide: () => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: false } }) });
     else if (!v.buddy?.enabled && buddy.isOn()) buddy.destroy();
   } catch (e) {
     log("desktop buddy failed:", e);

@@ -89,6 +89,8 @@ export class OpenAIProvider implements Provider {
     if (!res.ok || !res.body) throw new Error(`model request failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
 
     let text = "";
+    // models that think out loud (<think>…</think>) keep that to themselves
+    const think = new ThinkFilter();
     const partial: { id: string; name: string; args: string }[] = [];
     let usage: GenResult["usage"];
     for await (const data of sseData(res.body)) {
@@ -103,8 +105,11 @@ export class OpenAIProvider implements Provider {
       const delta = chunk.choices?.[0]?.delta;
       if (!delta) continue;
       if (typeof delta.content === "string" && delta.content) {
-        text += delta.content;
-        onText(delta.content);
+        const said = think.push(delta.content);
+        if (said) {
+          text += said;
+          onText(said);
+        }
       }
       for (const tc of delta.tool_calls ?? []) {
         const i = tc.index ?? partial.length;
@@ -154,5 +159,43 @@ export class OpenAIProvider implements Provider {
     if (!res.ok) throw new Error(`embedding request failed (${res.status})`);
     const j: any = await res.json();
     return (j.data as any[]).sort((a, b) => a.index - b.index).map((d) => d.embedding as number[]);
+  }
+}
+
+
+/** Drops <think>…</think> from a stream, even when the tags arrive split across chunks. */
+export class ThinkFilter {
+  private inside = false;
+  private carry = "";
+
+  push(chunk: string): string {
+    let s = this.carry + chunk;
+    this.carry = "";
+    let out = "";
+    for (;;) {
+      if (this.inside) {
+        const end = s.indexOf("</think>");
+        if (end < 0) {
+          // keep a possible partial closing tag for the next chunk
+          this.carry = s.slice(-7);
+          return out;
+        }
+        s = s.slice(end + 8).replace(/^\s+/, "");
+        this.inside = false;
+      }
+      const start = s.indexOf("<think>");
+      if (start < 0) {
+        // hold back a possible partial opening tag
+        const lt = s.lastIndexOf("<");
+        if (lt >= 0 && lt > s.length - 7 && "<think>".startsWith(s.slice(lt))) {
+          this.carry = s.slice(lt);
+          return out + s.slice(0, lt);
+        }
+        return out + s;
+      }
+      out += s.slice(0, start);
+      s = s.slice(start + 7);
+      this.inside = true;
+    }
   }
 }

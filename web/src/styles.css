@@ -260,3 +260,10 @@ body.compact .runlog-steps li { font-size: 11px; padding: 3px 2px; }
 .setup-bar > i { display: block; height: 100%; background: var(--accent, #7fd6ff); transition: width 0.4s; }
 .setup-card .row { display: flex; gap: 8px; margin-top: 4px; }
 body.compact .setup-card { display: none; }
+
+/* headset button map */
+.remote-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; }
+@media (max-width: 520px) { .remote-grid { grid-template-columns: 1fr; } }
+/* approvals that need a spoken code */
+.approval .ap-code { font: 600 22px/1 "Share Tech Mono", ui-monospace, monospace; letter-spacing: 0.3em; text-align: center; padding: 6px 0 2px; color: var(--accent, #7fd6ff); }
+.approval.lvl-critical { border-color: color-mix(in srgb, #ff9b6b 60%, transparent); }

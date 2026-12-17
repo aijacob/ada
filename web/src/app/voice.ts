@@ -39,6 +39,8 @@ export class Speaker {
   private raf = 0;
   private boundaryAt = 0;
   muted = store.get("muted", false);
+  /** ADA's language ("en", "de", "ar"). The natural voice speaks English only; other languages use a system voice. */
+  lang = "en";
   onLevel: Level = () => {};
   onStart: (id: string) => void = () => {};
   onEnd: (id: string) => void = () => {};
@@ -62,8 +64,9 @@ export class Speaker {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean || /^[.…\s]+$/.test(clean)) return;
     const item: Item = { characterId, text: clean, spec };
-    if (spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(clean, spec);
-    else if (spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
+    if (spec.engine === "kokoro" && this.lang !== "en") item.spec = { ...spec, engine: "browser" };
+    if (item.spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(clean, spec);
+    else if (item.spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
     this.q.push(item);
     if (!this.playing) void this.next();
   }
@@ -150,6 +153,11 @@ export class Speaker {
 
   private pickVoice(spec: VoiceSpec): SpeechSynthesisVoice | undefined {
     const voices = speechSynthesis.getVoices();
+    // another language: the best system voice for it
+    if (this.lang !== "en") {
+      const inLang = voices.filter((v) => v.lang.toLowerCase().startsWith(this.lang));
+      if (inLang.length) return inLang.find((v) => /natural|neural|online/i.test(v.name)) ?? inLang.find((v) => v.default) ?? inLang[0];
+    }
     const names = spec.engine === "kokoro" ? spec.fallback || (/^.m_/.test(spec.voice) ? "Guy|Daniel|Male" : "Aria|Jenny|Samantha|Female") : spec.voice;
     const wants = names.split("|").map((s) => s.trim().toLowerCase()).filter(Boolean);
     for (const w of wants) {
@@ -295,7 +303,7 @@ export class Listener {
 
   private startBrowser() {
     const rec = new SR();
-    rec.lang = navigator.language || "en-US";
+    rec.lang = this.speechLang || navigator.language || "en-US";
     rec.continuous = this.handsFree;
     rec.interimResults = true;
     rec.onspeechstart = () => !this.paused && this.ev.onSpeechStart();
@@ -417,6 +425,8 @@ export class Listener {
 
   /** Spoken language for the recogniser ("english", "german", "arabic"). */
   language = "english";
+  /** The same, as a BCP-47 tag for the browser's recogniser. */
+  speechLang = "";
 
   async transcribePcm(pcm: Float32Array): Promise<string> {
     return this.transcribeLocal(pcm);

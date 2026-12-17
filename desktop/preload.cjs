@@ -16,6 +16,10 @@ contextBridge.exposeInMainWorld("adaDesktop", {
     ipcRenderer.removeAllListeners("talk");
     ipcRenderer.on("talk", () => fn());
   },
+  onRemote: (fn) => {
+    ipcRenderer.removeAllListeners("remote");
+    ipcRenderer.on("remote", (_e, action) => fn(String(action)));
+  },
   onCompact: (fn) => {
     ipcRenderer.removeAllListeners("compact");
     ipcRenderer.on("compact", (_e, on) => fn(!!on));

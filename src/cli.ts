@@ -28,6 +28,9 @@ Usage
   ada doctor --json    the same, as JSON (for scripts and CI)
   ada ask "<request>"  say something to the running ADA and print her answer
   ada bench            time screen looks and stops on the running ADA (--json, --n 20)
+  ada missed           what happened since you last asked (inbox, approvals, finished jobs)
+  ada agents           the coding agents ADA can hand jobs to, and their latest jobs (--json)
+  ada help [question]  how ADA's features work ("ada help headset buttons")
   ada mcp              let other agents (Claude Code, Cursor...) see and use the screen through ADA
   ada mcp --print-config   ready-made settings for Claude Code, Codex, Cursor and OpenCode
 
@@ -44,7 +47,7 @@ Models
   GROQ_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_HOST.`);
 }
 
-if (cmd === "version" || flag("version")) console.log("ada 1.4.3");
+if (cmd === "version" || flag("version")) console.log("ada 1.5.0");
 else if (cmd === "mcp" && flag("print-config")) {
   const { mcpConfig } = await import("./doctor.js");
   console.log(mcpConfig(fileURLToPath(import.meta.url)));
@@ -75,6 +78,38 @@ else if (cmd === "mcp" && flag("print-config")) {
     console.error(`Couldn't reach ADA at ${ep.url}. Open the ADA app or run ada start.`);
     process.exit(1);
   }
+}
+else if (cmd === "missed" || cmd === "agents") {
+  const { findAda } = await import("./mcp-server.js");
+  const ep = findAda();
+  const headers = ep.token ? { authorization: `Bearer ${ep.token}` } : undefined;
+  try {
+    const r = await fetch(`${ep.url}/api/${cmd}`, { method: cmd === "missed" ? "POST" : "GET", headers: { ...(headers ?? {}), "content-type": "application/json" }, body: cmd === "missed" ? "{}" : undefined });
+    const out: any = await r.json();
+    if (flag("json")) console.log(JSON.stringify(out, null, 2));
+    else if (cmd === "missed") console.log([out.say, ...(out.lines ?? []).map((l: string) => `  - ${l}`)].join("\n"));
+    else {
+      console.log(out.agents.length ? `Installed: ${out.agents.map((a: any) => `${a.label} (${a.path})`).join(", ")}` : "No coding agents found on PATH.");
+      for (const j of out.jobs ?? []) console.log(`  ${j.id}  ${j.label.padEnd(12)} ${j.status.padEnd(8)} ${j.project}\n      ${j.task.slice(0, 100)}`);
+    }
+  } catch {
+    if (cmd === "agents") {
+      // ADA isn't running: still list what's installed
+      const { detectAgents } = await import("./hands/agents.js");
+      const cfg = new ConfigStore(dataDir).get();
+      const found = detectAgents(cfg.platform.agents);
+      console.log(found.length ? `Installed: ${found.map((a) => `${a.label} (${a.path})`).join(", ")}` : "No coding agents found on PATH.");
+    } else {
+      console.error(`Couldn't reach ADA at ${ep.url}. Open the ADA app or run ada start.`);
+      process.exit(1);
+    }
+  }
+}
+else if (cmd === "help" && args[0]) {
+  const { findHelp, HELP } = await import("./cortex/help.js");
+  const q = args.join(" ");
+  const page = findHelp(q);
+  console.log(page ? `${page.title}\n\n${page.body}` : `No help page for "${q}". Pages: ${HELP.map((h) => h.title).join(", ")}`);
 }
 else if (cmd === "help" || flag("help")) help();
 else if (cmd === "doctor") {

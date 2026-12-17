@@ -136,6 +136,8 @@ export interface AdaConfig {
     mail: MailAccount[];
     contacts: Contact[];
     whatsapp: { autoSend: boolean };
+    /** With no email account connected, emails are sent from a compose window here (ADA presses Send after you approve). */
+    composeWith: "gmail" | "outlook" | "app";
     /** Ask before acting. "always" cannot be turned off for sending email. */
     ask: { open: boolean; readFiles: boolean; web: boolean; readMail: boolean };
   };
@@ -229,7 +231,9 @@ export const DEFAULT_CONFIG: AdaConfig = {
     mail: [],
     contacts: [],
     whatsapp: { autoSend: false },
-    ask: { open: true, readFiles: false, web: false, readMail: false },
+    composeWith: "gmail",
+    // opening apps, files and websites is harmless and easy to undo, so it doesn't ask by default
+    ask: { open: false, readFiles: false, web: false, readMail: false },
   },
   platform: { automation: true, knowledgeContext: true, shell: { enabled: false, folder: join(home, "Documents"), timeoutSeconds: 30 }, mcp: [], permissions: {}, agents: { ...DEFAULT_AGENTS } },
   voice: DEFAULT_VOICE,
@@ -455,6 +459,7 @@ export class ConfigStore {
       .filter((x) => x && typeof x.url === "string" && /^(https?|webcal):\/\//.test(x.url))
       .map((x) => ({ label: String(x.label || "Calendar").slice(0, 60), url: x.url.replace(/^webcal:/, "https:").slice(0, 600) }))
       .slice(0, 10);
+    if (!["gmail", "outlook", "app"].includes(c.hands.composeWith as string)) c.hands.composeWith = "gmail";
     c.hands.mail = (c.hands.mail as any[]).map(normMail).filter((m): m is MailAccount => !!m).slice(0, 5);
     c.hands.contacts = (c.hands.contacts as any[]).map(normContact).filter((x): x is Contact => !!x).slice(0, 500);
     c.platform = normPlatform(raw?.platform);

@@ -649,6 +649,26 @@ function handsTab(body: HTMLElement) {
     Outlook: { imapHost: "outlook.office365.com", imapPort: 993, smtpHost: "smtp.office365.com", smtpPort: 587 },
     iCloud: { imapHost: "imap.mail.me.com", imapPort: 993, smtpHost: "smtp.mail.me.com", smtpPort: 587 },
   };
+  // from the address alone: the servers, the login, and where to make the app password
+  const detect = async (m: any, status: HTMLElement) => {
+    if (!/@/.test(m.address)) return;
+    status.textContent = "looking up your mail servers…";
+    try {
+      const { found } = await api.post("mail/detect", { address: m.address });
+      if (!found) {
+        status.textContent = "Couldn't tell your provider; pick one above or type the servers.";
+        return;
+      }
+      Object.assign(m, { imapHost: found.imapHost, imapPort: found.imapPort, smtpHost: found.smtpHost, smtpPort: found.smtpPort, user: m.user || m.address });
+      if (!m.label || m.label === "Email") m.label = found.provider;
+      renderMail();
+      const card = mailList.children[hands.mail.indexOf(m)] as HTMLElement | undefined;
+      const st = card?.querySelector(".muted.detect") as HTMLElement | null;
+      if (st) st.replaceChildren(`${found.provider}. ${found.note ?? ""} `, found.appPasswordUrl ? h("a", { href: found.appPasswordUrl, target: "_blank", rel: "noopener" }, "Make an app password") : "");
+    } catch (e) {
+      status.textContent = `Couldn't look it up: ${(e as Error).message}`;
+    }
+  };
   const renderMail = () =>
     mailList.replaceChildren(
       ...hands.mail.map((m: any, i: number) => {
@@ -657,10 +677,11 @@ function handsTab(body: HTMLElement) {
           "div",
           { class: "card" },
           h("div", { class: "rowx", style: { marginBottom: "8px" } }, ...Object.keys(PRESETS).map((p) => h("button", { class: "chip", onclick: () => (Object.assign(m, PRESETS[p]), renderMail()) }, p))),
-          h("div", { class: "two" }, field("Label", text(m.label, (v) => (m.label = v))), field("Address", text(m.address, (v) => (m.address = v), { type: "email" }))),
+          h("div", { class: "two" }, field("Label", text(m.label, (v) => (m.label = v))), field("Address", text(m.address, (v) => (m.address = v), { type: "email", onchange: () => void detect(m, status) }), "Type your address: ADA fills in the servers.")),
           h("div", { class: "two" }, field("IMAP server", text(m.imapHost, (v) => (m.imapHost = v))), field("SMTP server", text(m.smtpHost, (v) => (m.smtpHost = v)))),
           h("div", { class: "two" }, field("IMAP port", text(String(m.imapPort), (v) => (m.imapPort = Number(v)))), field("SMTP port", text(String(m.smtpPort), (v) => (m.smtpPort = Number(v))))),
           field("App password", h("input", { type: "password", value: m.password, oninput: (e: Event) => (m.password = (e.target as HTMLInputElement).value) }), "Create an app password in your mail account's security settings; never use your main password."),
+          h("p", { class: "muted detect" }),
           h("div", { class: "rowx" }, h("button", { class: "b small", onclick: async () => { await saveConfig({ hands }); status.textContent = "connecting…"; const r = await api.post("hands/test", { kind: "mail", id: m.id }); status.textContent = `${r.ok ? "✓" : "✗"} ${r.detail}`; } }, "Save & test"), status, h("button", { class: "b small danger", onclick: () => (hands.mail.splice(i, 1), renderMail()) }, "Remove")),
         );
       }),
@@ -739,7 +760,12 @@ function handsTab(body: HTMLElement) {
       h("form", { class: "rowx", style: { marginTop: "8px" }, onsubmit: (e: Event) => { e.preventDefault(); if (newFolder.value.trim()) { hands.folders.push(newFolder.value.trim()); newFolder.value = ""; renderFolders(); } } }, newFolder, h("button", { class: "b" }, "Add")),
     ),
     sec("Calendar", "Paste a private iCal link. Google Calendar: Settings → your calendar → “Secret address in iCal format”. Outlook: Settings → Calendar → Shared calendars → Publish → ICS.", calList, h("div", { class: "rowx" }, h("button", { class: "b small", onclick: async () => { await saveConfig({ hands }); calStatus.textContent = "reading…"; const r = await api.post("hands/test", { kind: "calendar" }); calStatus.textContent = `${r.ok ? "✓" : "✗"} ${r.detail}`; } }, "Save & test"), calStatus)),
-    sec("Email", "Read over IMAP, send over SMTP.", mailList),
+    sec(
+      "Email",
+      "Connect an account to read, draft and send directly (type the address; ADA fills in the rest). With none connected, ADA still sends: she opens the message filled in, and presses Send once you've said yes.",
+      field("With no account, send through", select(hands.composeWith ?? "gmail", [["gmail", "Gmail in the browser"], ["outlook", "Outlook on the web"], ["app", "My mail app"]], (v) => (hands.composeWith = v))),
+      mailList,
+    ),
     sec("WhatsApp", "Messages open in the WhatsApp app with your text typed in, after you approve.", toggle("Press send for me (Windows and Mac)", hands.whatsapp.autoSend, (v) => (hands.whatsapp.autoSend = v))),
     h("button", { class: "b primary", onclick: () => saveConfig({ hands }, "Hands saved.") }, "Save hands"),
   );

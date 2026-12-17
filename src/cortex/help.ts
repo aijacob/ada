@@ -103,6 +103,25 @@ Sprite packs: a folder of PNG frames. Shimeji-style packs (shime1.png … shime4
     body: `Settings › Voice › Sound cues. Useful when you're not looking at the screen, or using headset buttons.`,
   },
   {
+    id: "browse",
+    title: "Browsing",
+    keys: ["browse", "browser", "website", "open youtube", "google", "search", "maps", "directions", "chrome", "internet"],
+    say: "Say open YouTube, go to Gmail, google flights to Kochi, play lofi on YouTube, or directions to Dubai Mall. I open it in your browser straight away. To read a page or click around in it, ask me and I'll use the screen.",
+    body: `Websites by name open at once: YouTube, Gmail, Google, Maps, Drive, LinkedIn, Instagram, GitHub, ChatGPT, WhatsApp Web and more, or any address ("open oldport.ae").
+Searches on a site open its results: "google …", "search YouTube for …", "play … on YouTube", "find … on the map", "directions to …", "look up … on Wikipedia".
+"Search for …" on its own answers out loud from a web search. With a brain connected, ADA can also read pages for you and click, type and scroll in the browser (see Using your screen).`,
+  },
+  {
+    id: "email",
+    title: "Sending email",
+    keys: ["email", "e-mail", "mail", "send an email", "gmail", "zoho", "outlook", "app password", "smtp", "imap", "inbox"],
+    say: "Say: email Gautham saying the deck is ready. I show you the email, and after two yeses I send it. With your account connected I send it directly; without one I open Gmail with it filled in and press Send.",
+    body: `Two ways to send:
+- Connected account (best): Settings › Hands › Email. Type your address and ADA fills in the servers (Gmail, Google Workspace, Microsoft 365, Zoho in any region, iCloud, Yahoo) and links to where you make an app password. Then ADA can also check, read and draft email.
+- No account: ADA opens the message filled in, in Gmail, Outlook on the web or your mail app (choose in Settings › Hands › Email), and presses Send once she can see the compose window. She never presses it anywhere else.
+Every email is shown to you first and needs two spoken yeses or a click. Add people's addresses in Settings › Contacts so "email Neha" works.`,
+  },
+  {
     id: "screen",
     title: "Using your screen",
     keys: ["screen", "mouse", "click", "type", "drive", "guide", "dry run", "stop", "escape"],

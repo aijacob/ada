@@ -210,3 +210,45 @@ test("phrases fill their slots and fall back to English", () => {
   assert.equal(i18n.replyInstruction("en"), "");
   assert.match(i18n.replyInstruction("de"), /German/);
 });
+
+test("email servers from just the address", async () => {
+  const ms = await import(`${d}/hands/mailsetup.js`);
+  const mx = (records) => async () => records.map((exchange, i) => ({ exchange, priority: i * 10 }));
+  assert.equal((await ms.detectMailServers("me@gmail.com")).smtpHost, "smtp.gmail.com");
+  const zoho = await ms.detectMailServers("me@oldport.ae", mx(["mx.zoho.com", "mx2.zoho.com"]));
+  assert.equal(zoho.imapHost, "imappro.zoho.com", "own domain on Zoho uses the pro servers");
+  assert.equal((await ms.detectMailServers("me@example.in", mx(["mx.zoho.in"]))).smtpHost, "smtppro.zoho.in");
+  assert.equal((await ms.detectMailServers("me@acme.com", mx(["acme-com.mail.protection.outlook.com"]))).provider, "Microsoft 365");
+  assert.equal((await ms.detectMailServers("me@acme.co", mx(["aspmx.l.google.com"]))).provider, "Google Workspace");
+  assert.equal(await ms.detectMailServers("me@unknown.example", mx(["mail.unknown.example"])), null);
+  assert.equal(await ms.detectMailServers("not an address"), null);
+});
+
+test("sending with no account: a compose window, Send pressed only in the right window", async () => {
+  const ms = await import(`${d}/hands/mailsetup.js`);
+  const g = ms.composeLink("gmail", "neha@example.com", "Lunch", "I'm running late (sorry)!");
+  assert.match(g, /^https:\/\/mail\.google\.com\/mail\/\?view=cm/);
+  assert.ok(!/['()!\s]/.test(g), "every awkward character is escaped");
+  assert.match(ms.composeLink("app", "a@b.co", "Hi", "x"), /^mailto:a%40b\.co\?subject=Hi/);
+  assert.equal(ms.looksLikeCompose("Compose Mail - me@gmail.com - Gmail - Google Chrome", "gmail"), true);
+  assert.equal(ms.looksLikeCompose("Slack | general - Gmail", "gmail"), false, "never into a chat app");
+  assert.equal(ms.looksLikeCompose("ADA", "gmail"), false);
+  assert.equal(ms.looksLikeCompose("Untitled - Message (HTML)", "app"), true);
+  assert.equal(ms.sendKeys("gmail", "win32"), "ctrl+enter");
+  assert.equal(ms.sendKeys("app", "darwin"), "cmd+shift+d");
+});
+
+test("browsing by voice: sites by name and searches on a site", async () => {
+  const { reflexes } = await import(`${d}/cortex/reflexes.js`);
+  const url = (t) => reflexes(t, { chrome: "chrome", outlook: "outlook" })[0]?.args?.url;
+  assert.equal(url("open youtube"), "https://www.youtube.com");
+  assert.equal(url("go to gmail"), "https://mail.google.com");
+  assert.equal(url("take me to github"), "https://github.com");
+  assert.equal(url("google flights to kochi"), "https://www.google.com/search?q=flights%20to%20kochi");
+  assert.equal(url("play lofi beats on youtube"), "https://www.youtube.com/results?search_query=lofi%20beats");
+  assert.equal(url("search youtube for cooking"), "https://www.youtube.com/results?search_query=cooking");
+  assert.equal(url("find dubai mall on the map"), "https://www.google.com/maps/search/dubai%20mall");
+  assert.match(url("directions to dubai mall"), /maps\/dir\/.*destination=dubai%20mall/);
+  assert.equal(reflexes("open outlook", { outlook: "outlook" })[0].name, "open_app", "a saved app wins over the website");
+  assert.equal(reflexes("search for the best biryani", {})[0].name, "web_search", "a plain search is answered, not opened");
+});

@@ -157,6 +157,8 @@ ADA works without the screen, from your headphones and your voice.
 - **Language.** ADA works in English, Deutsch or العربية: she listens, replies and says her own lines (codes, round-ups) in the chosen language.
 - **Fresh starts.** The conversation starts fresh after 12 hours of quiet, or when you say "start over". What ADA has learned stays in memory.
 - **Desktop buddy.** A small ADA walks along the bottom of your screen, climbs its edges, sits, naps when nothing is happening, and stops to listen when you talk to her. Drag her anywhere, and double-click to open ADA. You can import a sprite pack: Shimeji-style `shime1.png…`, or frames named `stand`, `walk1`, `sit`, `climb1`, `sleep`.
+- **Browsing by voice.** Say "open YouTube", "go to Gmail", "google flights to Kochi", "play lofi on YouTube" or "directions to Dubai Mall", and the page opens in your browser straight away.
+- **Email by voice.** Say "Email Gautham saying the deck is ready." With your account connected (just type the address in Settings; ADA works out the servers, including Zoho and Microsoft 365 on your own domain), she sends it directly. With no account, she opens Gmail, Outlook on the web or your mail app with the email filled in, and presses Send only once she can see that compose window. Either way you see it first and approve it.
 - **Built-in help.** Say "help with headset buttons" or any topic, or run `ada help <question>`. All the pages are in [docs/HELP.md](docs/HELP.md).
 
 ### From the terminal

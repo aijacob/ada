@@ -23,6 +23,71 @@ const strip = (s: string) => {
   return x.replace(/\s+(please|for me|now|thanks|thank you)$/i, "").trim();
 };
 
+/** Websites by the name people say. */
+export const SITES: Record<string, string> = {
+  youtube: "https://www.youtube.com",
+  gmail: "https://mail.google.com",
+  "google mail": "https://mail.google.com",
+  google: "https://www.google.com",
+  "google maps": "https://www.google.com/maps",
+  maps: "https://www.google.com/maps",
+  "google drive": "https://drive.google.com",
+  drive: "https://drive.google.com",
+  "google docs": "https://docs.google.com",
+  "google sheets": "https://sheets.google.com",
+  "google calendar": "https://calendar.google.com",
+  "google meet": "https://meet.google.com",
+  linkedin: "https://www.linkedin.com",
+  instagram: "https://www.instagram.com",
+  facebook: "https://www.facebook.com",
+  twitter: "https://x.com",
+  x: "https://x.com",
+  github: "https://github.com",
+  reddit: "https://www.reddit.com",
+  wikipedia: "https://www.wikipedia.org",
+  netflix: "https://www.netflix.com",
+  amazon: "https://www.amazon.com",
+  "whatsapp web": "https://web.whatsapp.com",
+  "outlook web": "https://outlook.live.com",
+  "zoho mail": "https://mail.zoho.com",
+  chatgpt: "https://chatgpt.com",
+  claude: "https://claude.ai",
+  canva: "https://www.canva.com",
+  figma: "https://www.figma.com",
+  notion: "https://www.notion.so",
+};
+
+/** Searching a particular site ("search YouTube for lofi", "Kochi on the map"): its results page. */
+const SITE_SEARCH: Record<string, (q: string) => string> = {
+  google: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+  youtube: (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+  amazon: (q) => `https://www.amazon.com/s?k=${encodeURIComponent(q)}`,
+  maps: (q) => `https://www.google.com/maps/search/${encodeURIComponent(q)}`,
+  "google maps": (q) => `https://www.google.com/maps/search/${encodeURIComponent(q)}`,
+  "the map": (q) => `https://www.google.com/maps/search/${encodeURIComponent(q)}`,
+  wikipedia: (q) => `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(q)}`,
+  linkedin: (q) => `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(q)}`,
+  github: (q) => `https://github.com/search?q=${encodeURIComponent(q)}`,
+  reddit: (q) => `https://www.reddit.com/search/?q=${encodeURIComponent(q)}`,
+  "google images": (q) => `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`,
+  images: (q) => `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`,
+  news: (q) => `https://news.google.com/search?q=${encodeURIComponent(q)}`,
+};
+
+/** "google flights to kochi", "search youtube for lofi", "play lofi on youtube", "directions to dubai mall". */
+function siteSearch(t: string): Reflex | null {
+  const names = Object.keys(SITE_SEARCH).sort((a, b) => b.length - a.length).map((n) => n.replace(/ /g, "\\s+")).join("|");
+  let m = new RegExp(`^(?:search|look up|find|look for)\\s+(?:on\\s+)?(${names})\\s+(?:for\\s+)?(.{2,120})$`).exec(t);
+  if (m) return { name: "open_url", args: { url: SITE_SEARCH[m[1].replace(/\s+/g, " ")](m[2]) } };
+  m = new RegExp(`^(?:search(?: for)?|look up|find|look for|play|watch|show me|show)\\s+(.{2,120}?)\\s+(?:on|in)\\s+(${names})$`).exec(t);
+  if (m) return { name: "open_url", args: { url: SITE_SEARCH[m[2].replace(/\s+/g, " ")](m[1]) } };
+  m = /^(?:google|youtube)\s+(.{2,120})$/.exec(t);
+  if (m) return { name: "open_url", args: { url: SITE_SEARCH[t.startsWith("youtube") ? "youtube" : "google"](m[1]) } };
+  m = /^(?:directions|navigate|route|how do i get) to (.{2,100})$/.exec(t);
+  if (m) return { name: "open_url", args: { url: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(m[1])}` } };
+  return null;
+}
+
 export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   const t = strip(text.toLowerCase().replace(/^[a-z]+,\s*/, (m) => (/^(please|hey|ok)/.test(m) ? m : "")));
   const out: Reflex[] = [];
@@ -67,6 +132,10 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
     return out;
   }
 
+  // Searching a particular site opens its results in the browser
+  const onSite = siteSearch(t);
+  if (onSite) return [onSite];
+
   // Web search
   const search = t.match(/^(?:search|google|look up|look for|find)(?: the web| online| on the internet| the internet)?(?: for)? (.{2,120})$/);
   if (search && (/\b(web|online|internet|google|look up)\b/.test(t) || !/\b(file|folder|document|pdf|photo)\b/.test(t))) {
@@ -84,7 +153,7 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   }
 
   // Open: app, website, or file
-  const open = t.match(/^(?:open|launch|start|run|show me|pull up)(?: up)? (?:the |my )?(.{2,100})$/);
+  const open = t.match(/^(?:open|launch|start|run|show me|pull up|go to|visit|browse to|take me to|bring up)(?: up)? (?:the |my )?(.{2,100})$/);
   if (open) {
     const what = open[1].replace(/\b(the |an? )?(app|application|program|browser|please|for me|on my (computer|pc|laptop))\b/g, "").replace(/\s+/g, " ").trim();
     const flat = (x: string) => x.replace(/\s+/g, "");
@@ -94,7 +163,8 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
       Object.keys(apps).find((k) => new RegExp(`(^|\\s)${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(what));
     if (app) out.push({ name: "open_app", args: { name: app } });
     else {
-      const url = looksLikeUrl(what.replace(/^(website |site |page )/, ""));
+      const site = what.replace(/^(website |site |page )/, "").replace(/\s+(website|site|page|dot com)$/, "");
+      const url = looksLikeUrl(site) ?? SITES[site] ?? null;
       if (url) out.push({ name: "open_url", args: { url } });
       else if (/\b(file|folder|document|doc|pdf|photo|picture|cv|resume|invoice|spreadsheet|presentation|deck|notes?|downloads|desktop|documents)\b/.test(what) || /\.\w{2,4}$/.test(what))
         out.push({ name: "open_file", args: { path: what.replace(/\b(file|folder|document)\b/g, "").trim() || what } });

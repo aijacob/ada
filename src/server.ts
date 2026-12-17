@@ -21,6 +21,7 @@ import { langInfo } from "./voice/i18n.js";
 import { Ducker } from "./hands/duck.js";
 import { detectAgents } from "./hands/agents.js";
 import { HELP, findHelp } from "./cortex/help.js";
+import { detectMailServers } from "./hands/mailsetup.js";
 import { cpSync, mkdirSync, readdirSync } from "node:fs";
 import { Archive } from "./platform/archive.js";
 import { AuditLog } from "./platform/audit.js";
@@ -252,6 +253,13 @@ export function startServer(o: ServerOptions) {
       const found = detectAgents(config.get().platform.agents).map((a) => ({ id: a.id, label: a.label, path: a.path }));
       const jobs = cortex.agentJobs.jobs.map((j) => ({ id: j.id, agent: j.agent, label: j.label, project: j.project, task: j.task, status: j.status, started: j.started, ended: j.ended, file: j.file }));
       return send(res, 200, { agents: found, jobs });
+    }
+
+    // email setup from just the address: which servers, and where to make the app password
+    if (area === "mail" && id === "detect" && method === "POST") {
+      const b = await json(req);
+      const found = await detectMailServers(String(b?.address ?? "").slice(0, 200));
+      return send(res, 200, { found });
     }
 
     if (area === "help" && method === "GET") {

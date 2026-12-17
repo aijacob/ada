@@ -1,0 +1,212 @@
+// Hands-free pieces: approvals and codes, headset gestures, short speech, file names,
+// ducking, the round-up, help and coding agents. Pure logic; no microphone needed.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const d = "../dist/server";
+const confirm = await import(`${d}/cortex/confirm.js`);
+const remote = await import(`${d}/hands/remote.js`);
+const speak = await import(`${d}/voice/speakable.js`);
+const hints = await import(`${d}/voice/hints.js`);
+const duck = await import(`${d}/hands/duck.js`);
+const missed = await import(`${d}/cortex/missed.js`);
+const help = await import(`${d}/cortex/help.js`);
+const agents = await import(`${d}/hands/agents.js`);
+const i18n = await import(`${d}/voice/i18n.js`);
+
+test("approval levels", () => {
+  assert.equal(confirm.approvalLevel("run_command", null), "critical");
+  assert.equal(confirm.approvalLevel("click_on", "money"), "critical");
+  assert.equal(confirm.approvalLevel("click_on", "permanent"), "critical");
+  assert.equal(confirm.approvalLevel("send_email", null), "risky");
+  assert.equal(confirm.approvalLevel("click_on", "send"), "risky");
+  assert.equal(confirm.approvalLevel("open_app", null), "normal");
+});
+
+test("confirm codes are four digits, easy to hear, and read back in any language", () => {
+  for (let i = 0; i < 200; i++) {
+    const c = confirm.makeCode();
+    assert.match(c, /^\d{4}$/);
+    assert.ok(!/(\d)\1/.test(c), "no digit twice in a row");
+    assert.ok(!["0123", "1234", "2345", "3456", "4567", "5678", "6789", "9876", "8765", "7654", "6543", "5432", "4321", "3210"].includes(c));
+  }
+  assert.equal(confirm.digitsIn("four seven two one"), "4721");
+  assert.equal(confirm.digitsIn("47 21"), "4721");
+  assert.equal(confirm.digitsIn("vier sieben zwei eins"), "4721");
+  assert.equal(confirm.digitsIn("٤٧٢١"), "4721");
+  assert.equal(confirm.spellCode("4721"), "4 7 2 1");
+});
+
+test("spoken answers in English, German and Arabic", () => {
+  assert.deepEqual(confirm.parseAnswer("yes please"), { kind: "yes" });
+  assert.deepEqual(confirm.parseAnswer("Ada, no, cancel"), { kind: "no" });
+  assert.deepEqual(confirm.parseAnswer("yes, always"), { kind: "always" });
+  assert.deepEqual(confirm.parseAnswer("confirm four seven two one"), { kind: "confirm", code: "4721" });
+  assert.deepEqual(confirm.parseAnswer("yes 4721"), { kind: "confirm", code: "4721" });
+  assert.deepEqual(confirm.parseAnswer("ja, mach es", "de"), { kind: "yes" });
+  assert.deepEqual(confirm.parseAnswer("bestätige vier sieben zwei eins", "de"), { kind: "confirm", code: "4721" });
+  assert.deepEqual(confirm.parseAnswer("yes", "de"), { kind: "yes" }, "English still works");
+  assert.deepEqual(confirm.parseAnswer("نعم", "ar"), { kind: "yes" });
+  assert.deepEqual(confirm.parseAnswer("لا", "ar"), { kind: "no" });
+  assert.deepEqual(confirm.parseAnswer("what's the weather"), { kind: "none" });
+});
+
+test("judging answers: clicks settle anything, buttons never approve risky or critical", () => {
+  const crit = () => ({ level: "critical", code: "4721", yeses: 0 });
+  assert.equal(confirm.judge(crit(), { kind: "yes" }, "click").act, "approve");
+  assert.equal(confirm.judge(crit(), { kind: "yes" }, "button").key, "buttonCantApprove");
+  assert.equal(confirm.judge(crit(), { kind: "yes" }, "voice").key, "sayCode");
+  assert.equal(confirm.judge(crit(), { kind: "confirm", code: "1111" }, "voice").key, "wrongCode");
+  assert.equal(confirm.judge(crit(), { kind: "confirm", code: "4721" }, "voice").act, "approve");
+  assert.equal(confirm.judge(crit(), { kind: "no" }, "button").act, "decline");
+  const risky = { level: "risky", yeses: 0 };
+  assert.equal(confirm.judge(risky, { kind: "yes" }, "button").key, "buttonCantApproveRisky");
+  assert.equal(confirm.judge(risky, { kind: "yes" }, "voice").key, "sayYesAgain");
+  assert.equal(confirm.judge(risky, { kind: "yes" }, "voice").act, "approve");
+  assert.equal(confirm.judge({ level: "normal", yeses: 0 }, { kind: "yes" }, "button").act, "approve");
+  assert.equal(confirm.judge({ level: "risky", yeses: 0, countdown: true }, { kind: "yes" }, "button").act, "approve");
+});
+
+test("headset presses become gestures", () => {
+  const fired = [];
+  let pending = null;
+  const timers = { set: (fn) => ((pending = fn), 1), clear: () => (pending = null) };
+  const c = new remote.PressCounter(380, (k, g) => fired.push(`${k}:${g}`), timers);
+  c.press("playpause");
+  pending();
+  c.press("playpause");
+  c.press("playpause");
+  pending();
+  c.press("next");
+  c.press("next");
+  c.press("next");
+  c.press("previous");
+  c.press("next");
+  pending();
+  assert.deepEqual(fired, ["playpause:single", "playpause:double", "next:triple", "previous:single", "next:single"]);
+  const s = remote.normRemote({ enabled: true, map: { next: { single: "bogus" } } });
+  assert.equal(s.map.next.single, "allow", "unknown actions fall back to the default");
+  assert.equal(remote.actionFor(s, "playpause", "single"), "talk");
+  assert.equal(remote.normRemote({}).enabled, false, "off unless turned on");
+});
+
+test("short spoken replies", () => {
+  const out = speak.speakable("Here it is.\n```js\nconst a = 1;\n```\nSee https://www.example.com/docs for more.");
+  assert.match(out, /Here it is\./);
+  assert.match(out, /put the code on screen/);
+  assert.ok(!/const a/.test(out));
+  assert.match(out, /See example\.com for more/);
+  const list = speak.speakable("Options:\n- one\n- two\n- three\n- four\n- five");
+  assert.ok(!/five/.test(list));
+  assert.match(list, /rest is on screen/);
+  const long = speak.speakable("One. Two. Three. Four. Five. Six. Seven.");
+  assert.ok(!/Six/.test(long));
+  assert.match(long, /rest is on screen/);
+  assert.match(speak.speakable("Fünf. Sechs. Sieben. Acht. Neun. Zehn.", { lang: "de" }), /Rest siehst du/);
+  assert.equal(speak.cleanForSpeech("**Bold** and _italic_ [[mood:joy]]"), "Bold and italic");
+});
+
+test("file names spoken as words come back spelled right", () => {
+  const names = ["auth_middleware.py", "package.json", "README.md", "website"];
+  assert.equal(hints.spokenForm("auth_middleware.py"), "auth middleware dot py");
+  assert.equal(hints.fixFilenames("open auth middleware dot pie please", names), "open auth_middleware.py please");
+  assert.equal(hints.fixFilenames("check package dot jason.", names), "check package.json.");
+  assert.equal(hints.fixFilenames("the website looks good", names), "the website looks good");
+  const dir = mkdtempSync(join(tmpdir(), "ada-hints-"));
+  mkdirSync(join(dir, "proj", "node_modules"), { recursive: true });
+  writeFileSync(join(dir, "proj", "server_main.ts"), "");
+  writeFileSync(join(dir, "proj", "node_modules", "skip.js"), "");
+  const found = hints.gatherNames([dir]);
+  assert.ok(found.includes("server_main.ts") && found.includes("proj"));
+  assert.ok(!found.includes("skip.js"));
+  assert.ok(hints.promptFrom(Array(200).fill("abcdefghij"), 100).length <= 100);
+});
+
+test("ducking reads the mixer and only gives back what it lowered", async () => {
+  const sample = `Sink Input #12\n\tCorked: no\n\tVolume: front-left: 52428 /  80% / -5.81 dB\n\t\tapplication.name = "Spotify"\n\t\tapplication.process.id = "4242"\nSink Input #13\n\tCorked: yes\n\tVolume: front-left: 65536 / 100%\n\t\tapplication.name = "Firefox"\n`;
+  assert.deepEqual(duck.parsePactl(sample), [{ id: "12", name: "Spotify", pid: 4242, volume: 80 }]);
+  assert.deepEqual(duck.parseWinDuck("{abc}|101|spotify|65\r\nbad line\n"), [{ id: "{abc}", name: "spotify", volume: 65 }]);
+  assert.deepEqual(duck.normDuck({ level: 500 }), { enabled: true, level: 90 });
+  const dir = mkdtempSync(join(tmpdir(), "ada-duck-"));
+  writeFileSync(join(dir, "ducked.json"), JSON.stringify([{ id: "999999", name: "x", volume: 50 }]));
+  const d2 = new duck.Ducker(dir);
+  assert.equal(await d2.restoreSaved(), 1, "after a crash, what was lowered is given back");
+  assert.equal(await d2.restoreSaved(), 0);
+});
+
+test("what did I miss", () => {
+  const now = Date.now();
+  const m = missed.summarizeMissed({
+    since: now - 3_600_000,
+    now,
+    lang: "en",
+    inbox: [
+      { ts: now - 60_000, source: "delegate", title: "Report ready", status: "new" },
+      { ts: now - 120_000, source: "approval", title: "Needed your OK: Send", status: "new" },
+      { ts: now - 7_200_000, source: "task", title: "old", status: "new" },
+    ],
+    audit: [
+      { ts: now - 1000, kind: "agent", ok: true, name: "Claude Code: fix tests", result: "done" },
+      { ts: now - 1000, kind: "tool", ok: false, name: "web_search", result: "network down" },
+      { ts: now - 1000, kind: "tool", ok: false, name: "send_email", result: "declined" },
+    ],
+  });
+  assert.equal(m.count, 4);
+  assert.match(m.say, /1 new in your inbox/);
+  assert.match(m.say, /1 that needed your OK/);
+  assert.match(m.say, /1 background jobs finished/);
+  assert.match(m.say, /1 things failed/);
+  assert.match(m.say, /Report ready/);
+  assert.equal(missed.summarizeMissed({ since: now, inbox: [], audit: [], lang: "de" }).say.startsWith("Nichts Neues"), true);
+  for (const s of ["what did I miss?", "Ada, catch me up", "Was habe ich verpasst", "ماذا فاتني؟"]) assert.ok(missed.isMissedRequest(s), s);
+  assert.ok(!missed.isMissedRequest("I missed the bus"));
+});
+
+test("built-in help finds the right page", () => {
+  assert.equal(help.findHelp("how do the headset buttons work").id, "remote");
+  assert.equal(help.findHelp("what is the confirm code").id, "confirm");
+  assert.equal(help.findHelp("switch to German").id, "language");
+  assert.equal(help.isHelpRequest("help with music ducking"), "music ducking");
+  assert.equal(help.isHelpRequest("help"), "what can you do");
+  assert.equal(help.isHelpRequest("help me write an email"), null, "help with something else is a normal request");
+  assert.match(help.helpMarkdown(), /^# ADA help/);
+});
+
+test("coding agents: found on PATH, projects by name, jobs on stdin", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ada-agents-"));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const isWin = process.platform === "win32";
+  // a fake "claude" that answers with what it was asked
+  const fake = join(bin, isWin ? "claude.cmd" : "claude");
+  writeFileSync(fake, isWin ? `@node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log('Fixed: '+s.trim()))"\r\n` : `#!/usr/bin/env node\nlet s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log('Fixed: '+s.trim()))\n`);
+  if (!isWin) chmodSync(fake, 0o755);
+  const env = { PATH: bin, PATHEXT: ".CMD;.EXE" };
+  const found = agents.detectAgents(agents.normAgents({}), env);
+  assert.deepEqual(found.map((a) => a.id), ["claude"]);
+  assert.equal(agents.pickAgent(found, "Claude Code", "").id, "claude");
+  assert.equal(agents.pickAgent(found, "codex", ""), null);
+  mkdirSync(join(dir, "projects", "My-Website", ".git"), { recursive: true });
+  mkdirSync(join(dir, "projects", "notes"), { recursive: true });
+  assert.equal(agents.resolveProject("the my website project", [join(dir, "projects")]), join(dir, "projects", "My-Website"));
+  assert.equal(agents.resolveProject("nothing like it", [join(dir, "projects")]), null);
+  const oldPath = process.env.PATH;
+  const runner = new agents.AgentRunner(join(dir, "runs"));
+  const job = await new Promise((ok) => runner.start({ ...found[0], path: fake }, join(dir, "projects", "notes"), "the failing test; rm -rf / && echo nope", 1, ok));
+  process.env.PATH = oldPath;
+  assert.equal(job.status, "done");
+  assert.match(job.output, /Fixed: the failing test; rm -rf \/ && echo nope/, "the job arrives as text, never as a command");
+  assert.ok(job.file);
+  assert.equal(agents.gist("first\n\nThe tests pass now."), "The tests pass now.");
+  assert.equal(agents.normAgents({ custom: [{ id: "Bad Id", command: "x" }, { id: "mine", command: "my-agent", args: ["--quiet"] }] }).custom.length, 1);
+});
+
+test("phrases fill their slots and fall back to English", () => {
+  assert.equal(i18n.t("de", "sayCode", { code: "4 7 2 1" }), "Das lässt sich nicht rückgängig machen. Sag dazu: bestätige 4 7 2 1.");
+  assert.equal(i18n.t("ar", "nope-not-a-key"), "nope-not-a-key");
+  assert.equal(i18n.replyInstruction("en"), "");
+  assert.match(i18n.replyInstruction("de"), /German/);
+});

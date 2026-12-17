@@ -27,7 +27,7 @@
     "dev": "npm run build:server && node dist/server/cli.js start --dev",
     "dev:web": "vite --config web/vite.config.ts",
     "start": "node dist/server/cli.js start",
-    "test": "npm run build:server && node --test test/unit.test.mjs test/e2e.test.mjs test/platform.test.mjs test/desktop.test.mjs",
+    "test": "npm run build:server && node --test test/unit.test.mjs test/e2e.test.mjs test/platform.test.mjs test/desktop.test.mjs test/voice.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "prepublishOnly": "npm run build && npm test",
     "desktop": "npm run build && npm --prefix desktop install && npm --prefix desktop start",

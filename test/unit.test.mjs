@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -232,4 +232,20 @@ test("offline brain captures several facts and speaks them back in second person
 test("extractJson finds JSON inside chatty model output", () => {
   assert.deepEqual(extractJson('Sure! ```json\n{"facts":[{"text":"a"}]}\n``` done'), { facts: [{ text: "a" }] });
   assert.equal(extractJson("no json here"), null);
+});
+
+test("settings from an older ADA stop asking before opening apps, once", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ada-mig-"));
+  const file = join(dir, "config.json");
+  writeFileSync(file, JSON.stringify({ setupDone: true, hands: { ask: { open: true, act: true, readMail: true } }, platform: { permissions: { open_app: "ask", "app:chrome": "ask", send_email: "ask", open_url: "deny" } } }));
+  const c = new ConfigStore(dir).get();
+  assert.equal(c.hands.ask.open, false);
+  assert.equal(c.hands.ask.act, false);
+  assert.equal(c.hands.ask.readMail, true, "other choices are kept");
+  assert.deepEqual(c.platform.permissions, { send_email: "ask", open_url: "deny" }, "only the open questions go; a deny stays");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).migrated, 2, "saved, so it runs once");
+  // turned back on afterwards: it stays on
+  const s = new ConfigStore(dir);
+  s.update({ hands: { ask: { open: true } } });
+  assert.equal(new ConfigStore(dir).get().hands.ask.open, true);
 });

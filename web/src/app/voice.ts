@@ -249,6 +249,15 @@ export class Listener {
   private chunks: Float32Array[] = [];
   private speaking = false;
   private silentFor = 0;
+  private speechFor = 0;
+  /** the room's quiet level, learned as she listens (a headset mic is much quieter than a laptop's) */
+  private floor = 0.004;
+  /** the last moments before speech starts, so the first word ("Ada…") isn't cut off */
+  private preroll: Float32Array[] = [];
+  private pausedAt = 0;
+  /** what the microphone heard most recently, for Troubleshoot */
+  lastLevel = 0;
+  heardAt = 0;
   private whisper: any = null;
   private whisperLoading: Promise<any> | null = null;
 
@@ -268,6 +277,12 @@ export class Listener {
   /** Pause while ADA talks so she doesn't hear herself. */
   setPaused(p: boolean) {
     this.paused = p;
+    this.pausedAt = p ? performance.now() : 0;
+  }
+
+  /** Speech starts above this level: well over the room's quiet, never so high that a quiet headset can't reach it. */
+  private get threshold() {
+    return Math.min(0.02, Math.max(0.006, this.floor * 3));
   }
 
   async start(serverStt: boolean) {
@@ -341,6 +356,8 @@ export class Listener {
     if (eng === "local") void this.loadWhisper();
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     this.ctx = new AudioContext({ sampleRate: 16000 });
+    // a page that wasn't clicked yet starts its audio suspended: nothing would ever be heard
+    if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
     const src = this.ctx.createMediaStreamSource(this.stream);
     const proc = this.ctx.createScriptProcessor(4096, 1, 1);
     this.proc = proc;
@@ -353,22 +370,40 @@ export class Listener {
       let sum = 0;
       for (const v of data) sum += v * v;
       const rms = Math.sqrt(sum / data.length);
+      this.lastLevel = rms;
+      // never stay deaf: if ADA's speech didn't report that it finished, listen again after 30 s
+      if (this.paused && this.pausedAt && performance.now() - this.pausedAt > 30_000) this.setPaused(false);
       if (this.paused) return;
       if (pushToTalk) {
         this.chunks.push(data);
         return;
       }
-      // a clear voice, not background hum or a fan: transcribing noise would keep the CPU busy
-      if (rms > 0.024) {
+      // learn the room: drop quickly to quiet moments, rise slowly with a steady hum or fan
+      if (!this.speaking) this.floor = rms < this.floor ? this.floor * 0.7 + rms * 0.3 : this.floor * 0.98 + rms * 0.02;
+      else this.floor = this.floor * 0.995 + Math.min(rms, this.floor * 2) * 0.005;
+      const loud = rms > (this.speaking ? this.threshold * 0.6 : this.threshold);
+      if (loud) {
         if (!this.speaking) {
           this.speaking = true;
+          this.speechFor = 0;
+          // keep the half second before the voice crossed the line: that's usually her name
+          this.chunks.push(...this.preroll);
+          this.preroll = [];
           this.ev.onSpeechStart();
           this.ev.onInterim("…");
         }
         this.silentFor = 0;
+        this.heardAt = Date.now();
       } else if (this.speaking) this.silentFor += frameSec;
-      if (this.speaking) this.chunks.push(data);
-      if (this.speaking && this.silentFor > 0.9) void this.endSegment();
+      if (this.speaking) {
+        this.chunks.push(data);
+        this.speechFor += frameSec;
+      } else {
+        this.preroll.push(data);
+        if (this.preroll.length > 2) this.preroll.shift();
+      }
+      // a pause ends the request; so does a very long stretch (a noisy room never goes quiet)
+      if (this.speaking && (this.silentFor > 0.9 || this.speechFor > 15)) void this.endSegment();
     };
     src.connect(proc);
     proc.connect(this.ctx.destination);
@@ -377,11 +412,15 @@ export class Listener {
   private captureEngine: "server" | "local" = "server";
 
   private async endSegment() {
+    // how long the voice itself lasted (without the pause that ended it): a cough or a click is not a request
+    const voiced = this.speechFor - this.silentFor;
+    const handsFree = this.handsFree;
     const chunks = this.chunks.splice(0);
     this.speaking = !this.handsFree && this.live;
     this.silentFor = 0;
+    this.speechFor = 0;
     const len = chunks.reduce((n, c) => n + c.length, 0);
-    if (len < 16000 * 0.6) return;
+    if (len < 16000 * 0.6 || (handsFree && voiced < 0.3)) return this.ev.onInterim("");
     const pcm = new Float32Array(len);
     let o = 0;
     for (const c of chunks) (pcm.set(c, o), (o += c.length));

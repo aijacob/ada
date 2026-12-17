@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -239,8 +239,31 @@ test("skills load and the console reports health", async () => {
   const skills = await api("skills");
   assert.ok(skills.some((s) => s.name === "morning-briefing" && s.origin === "bundled"));
   const c = await api("console");
-  assert.equal(c.version, "1.7.0");
+  assert.equal(c.version, "1.7.1");
   assert.ok(c.knowledge >= 1 && c.mcp[0].status === "ready");
   const snap = await api("snapshot", "POST", {});
   assert.match(snap.path, /snapshots/);
+});
+
+test("the Microsoft Store package is set up to work like the regular install", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../desktop/package.json", import.meta.url), "utf8"));
+  const appx = pkg.build.appx;
+  assert.equal(appx.customManifestPath, "appxmanifest.xml");
+  assert.ok(pkg.build.files.includes("startup.cjs"), "startup.cjs ships in the app");
+  // uap10 (startup arguments) needs Windows 10 2004 or later
+  assert.ok(appx.minVersion >= "10.0.19041.0");
+  const xml = readFileSync(new URL("../desktop/build/appxmanifest.xml", import.meta.url), "utf8");
+  // every macro is one electron-builder knows
+  const known = new Set(["publisher", "publisherDisplayName", "version", "applicationId", "identityName", "executable", "displayName", "description", "backgroundColor", "logo", "square150x150Logo", "square44x44Logo", "lockScreen", "defaultTile", "splashScreen", "arch", "resourceLanguages", "extensions", "minVersion", "maxVersionTested"]);
+  for (const [, m] of xml.matchAll(/\$\{([a-zA-Z0-9]+)\}/g)) assert.ok(known.has(m), `unknown macro ${m}`);
+  for (const cap of ['rescap:Capability Name="runFullTrust"', 'rescap:Capability Name="unvirtualizedResources"', 'DeviceCapability Name="microphone"', "<desktop6:FileSystemWriteVirtualization>disabled", "<desktop6:RegistryWriteVirtualization>disabled"]) assert.ok(xml.includes(cap), cap);
+  // started at sign-in: quietly, in the tray
+  assert.match(xml, /Category="windows\.startupTask"[^>]*uap10:Parameters="--hidden"/);
+  assert.match(xml, /TaskId="AdaStartup"/);
+  assert.match(readFileSync(new URL("../desktop/startup.cjs", import.meta.url), "utf8"), /const TASK = "AdaStartup"/);
+  // the Store's required images, in more than one size
+  const assets = readdirSync(new URL("../desktop/build/appx/", import.meta.url));
+  for (const name of ["StoreLogo", "Square44x44Logo", "Square150x150Logo", "Wide310x150Logo"]) assert.ok(assets.some((f) => f.startsWith(`${name}.scale-200`)), name);
+  // the policy the Store listing links to
+  assert.match(readFileSync(new URL("../PRIVACY.md", import.meta.url), "utf8"), /Old Port collects nothing/);
 });

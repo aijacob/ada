@@ -146,7 +146,17 @@ export interface AdaConfig {
   voice: VoiceSettings;
   /** The first-run setup has been finished (or skipped). */
   setupDone: boolean;
+  /** Which one-time updates to saved settings have run (see SETTINGS_VERSION). */
+  migrated: number;
 }
+
+/**
+ * One-time updates to settings saved by an older ADA (an update keeps your settings, so a changed
+ * default wouldn't reach you otherwise).
+ * 2 (1.7.1): opening apps, files, folders and websites no longer asks "Yes, go ahead?" every time.
+ */
+export const SETTINGS_VERSION = 2;
+const QUIET_OPEN = ["open_app", "open_url", "open_file", "open_place", "open_folder", "switch_to_window"];
 
 export type Permission = "ask" | "allow" | "deny";
 
@@ -242,6 +252,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
   platform: { automation: true, knowledgeContext: true, shell: { enabled: false, folder: join(home, "Documents"), timeoutSeconds: 30 }, mcp: [], permissions: {}, agents: { ...DEFAULT_AGENTS } },
   voice: DEFAULT_VOICE,
   setupDone: false,
+  migrated: SETTINGS_VERSION,
   commands: [
     {
       id: "good-morning",
@@ -423,7 +434,21 @@ export class ConfigStore {
 
   constructor(dataDir: string) {
     this.path = join(dataDir, "config.json");
-    this.stored = this.normalize(readJson(this.path, {}));
+    const raw = readJson<any>(this.path, {});
+    this.stored = this.normalize(raw);
+    if (raw && Object.keys(raw).length && !(Number(raw.migrated) >= SETTINGS_VERSION)) {
+      if (!(Number(raw.migrated) >= 2)) {
+        this.stored.hands.ask = { ...this.stored.hands.ask, open: false, act: false };
+        const perms = this.stored.platform.permissions;
+        for (const k of Object.keys(perms)) if (perms[k] === "ask" && (QUIET_OPEN.includes(k) || k.startsWith("app:"))) delete perms[k];
+      }
+      this.stored.migrated = SETTINGS_VERSION;
+      try {
+        writeJsonAtomic(this.path, this.stored);
+      } catch {
+        /* read-only: the update applies again next time */
+      }
+    }
   }
 
   private normalize(raw: any): AdaConfig {

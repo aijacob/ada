@@ -1,7 +1,7 @@
 {
   "name": "ada-desktop",
   "productName": "ADA",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "ADA desktop: your Adaptive Digital Ally, full screen, with access to your PC.",
   "author": "Athul Iyju Jacob <aijacob@oldport.ae>",
   "license": "MIT",
@@ -12,7 +12,8 @@
     "bundle": "node scripts/bundle.mjs",
     "dist:win": "npm run bundle && electron-builder --win",
     "dist:mac": "npm run bundle && electron-builder --mac",
-    "dist:linux": "npm run bundle && electron-builder --linux AppImage"
+    "dist:linux": "npm run bundle && electron-builder --linux AppImage",
+    "dist:store": "npm run bundle && electron-builder --win appx"
   },
   "devDependencies": {
     "electron": "38.8.6",
@@ -21,7 +22,7 @@
   "build": {
     "appId": "ae.oldport.ada",
     "productName": "ADA",
-    "copyright": "\u00a9 2026 Athul Iyju Jacob \u00b7 Old Port Solutions",
+    "copyright": "© 2026 Athul Iyju Jacob · Old Port Solutions",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -32,6 +33,7 @@
       "overlay.html",
       "build/icon.png",
       "buddy.cjs",
+      "startup.cjs",
       "buddy-preload.cjs",
       "buddy.html",
       "pets/**"
@@ -58,6 +60,21 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "ADA"
+    },
+    "appx": {
+      "identityName": "OldPortSolutions.ADA",
+      "publisher": "CN=Old Port Solutions LLC",
+      "publisherDisplayName": "Old Port Solutions LLC",
+      "applicationId": "ADA",
+      "displayName": "ADA",
+      "backgroundColor": "#120820",
+      "languages": [
+        "en-US"
+      ],
+      "customManifestPath": "appxmanifest.xml",
+      "minVersion": "10.0.19041.0",
+      "maxVersionTested": "10.0.26100.0",
+      "artifactName": "ADA-${version}-store-${arch}.${ext}"
     },
     "mac": {
       "category": "public.app-category.productivity",

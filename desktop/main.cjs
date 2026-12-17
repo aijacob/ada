@@ -5,6 +5,14 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const buddy = require("./buddy.cjs");
+const startup = require("./startup.cjs");
+
+// CI can switch the smoke test on from the command line too: an installed Store package
+// is started by Windows and doesn't inherit the environment
+for (const arg of process.argv) {
+  const m = /^--ada-smoke(-ms)?=(.+)$/.exec(arg);
+  if (m) process.env[m[1] ? "ADA_SMOKE_MS" : "ADA_SMOKE"] = m[2];
+}
 
 const ROOT = app.isPackaged ? path.join(process.resourcesPath, "ada") : path.resolve(__dirname, "..");
 const ICON = path.join(__dirname, "build", "icon.png");
@@ -86,9 +94,12 @@ function savePrefs(p) {
     /* not fatal */
   }
 }
-function setStartAtLogin(on) {
-  app.setLoginItemSettings({ openAtLogin: on, openAsHidden: true, args: ["--hidden"] });
+async function setStartAtLogin(on) {
   savePrefs({ startAtLogin: on });
+  const done = await startup.set(on).catch((e) => (log("start with the computer:", e), false));
+  // the Store edition: Windows only lets you turn it back on from Settings › Apps › Startup
+  if (!done && on && startup.STORE) void shell.openExternal(startup.SETTINGS_PAGE).catch(() => {});
+  return startup.isOn();
 }
 
 /** Compact: a small ADA floating in the corner, on top of other apps, never taking focus. */
@@ -344,6 +355,8 @@ async function crop(png, r, maxW) {
 async function startAda() {
   // Troubleshoot reads the end of this log for its report
   process.env.ADA_LOG_FILE = LOG;
+  // the Microsoft Store edition asks before downloading the local brain
+  if (startup.STORE) process.env.ADA_STORE = "1";
   serverMod = await import(pathToFileURL(path.join(ROOT, "dist", "server", "server.js")).href);
   const { startServer } = serverMod;
   const token = crypto.randomBytes(24).toString("base64url");
@@ -517,7 +530,7 @@ function buildTray() {
       { label: "Show ADA", click: summon },
       { label: "Small, in the corner", type: "checkbox", checked: compact, click: (i) => (i.checked ? (win.isVisible() || win.showInactive(), setCompact(true)) : summon()) },
       { label: "Full screen", type: "checkbox", checked: !!win?.isFullScreen(), click: () => win?.setFullScreen(!win.isFullScreen()) },
-      { label: "Start with my computer", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin, click: (i) => setStartAtLogin(i.checked) },
+      { label: "Start with my computer", type: "checkbox", checked: startup.isOn(), click: (i) => void setStartAtLogin(i.checked) },
       { label: "Desktop buddy", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
       { label: "Headset buttons", type: "checkbox", checked: !!voice()?.remote?.enabled, click: (i) => setVoice({ remote: { ...(voice()?.remote ?? {}), enabled: i.checked } }) },
       { type: "separator" },
@@ -560,10 +573,13 @@ app.whenReady().then(async () => {
   // ADA's answer, shown on the screen when her window is out of the way
   ipcMain.handle("caption", (_e, text) => caption(String(text || ""), 9));
   // first-run setup: start with the computer, and the Mac privacy pages ADA needs
-  ipcMain.handle("login-item", (_e, on) => {
-    if (typeof on === "boolean") setStartAtLogin(on);
-    return app.getLoginItemSettings().openAtLogin;
+  ipcMain.handle("login-item", async (_e, on) => {
+    if (typeof on === "boolean") return setStartAtLogin(on);
+    await startup.refresh();
+    return startup.isOn();
   });
+  // which build this is: the Microsoft Store edition sets up the local brain only after the setup step explains it
+  ipcMain.handle("edition", () => ({ store: startup.STORE }));
   ipcMain.handle("privacy", (_e, kind) => {
     const pages = {
       win32: { microphone: "ms-settings:privacy-microphone", screen: "ms-settings:privacy-graphicsCaptureProgrammatic" },
@@ -597,7 +613,11 @@ app.whenReady().then(async () => {
   });
 
   // Always there: on first run ADA starts with the computer (switch it off in the tray menu).
-  if (prefs().startAtLogin === undefined && app.isPackaged) setStartAtLogin(true);
+  // (the Store edition's startup task is already on from its manifest)
+  if (startup.STORE) {
+    if (prefs().startAtLogin === undefined) savePrefs({ startAtLogin: true });
+    void startup.refresh().then((s) => log(`Microsoft Store edition; start with the computer: ${s}`));
+  } else if (prefs().startAtLogin === undefined && app.isPackaged) void setStartAtLogin(true);
 
   let url;
   try {

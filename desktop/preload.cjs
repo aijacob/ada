@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   caption: (text) => ipcRenderer.invoke("caption", String(text || "").slice(0, 400)),
   micSettings: () => ipcRenderer.invoke("mic-settings"),
   loginItem: (on) => ipcRenderer.invoke("login-item", typeof on === "boolean" ? on : undefined),
+  edition: () => ipcRenderer.invoke("edition"),
   privacy: (kind) => ipcRenderer.invoke("privacy", String(kind)),
   isTrusted: () => ipcRenderer.invoke("is-trusted"),
   onTalk: (fn) => {

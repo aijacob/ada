@@ -66,6 +66,8 @@
     "list_folder",
     "read_file",
     "open_file",
+    "open_place",
+    "describe_screen",
     "open_app",
     "open_url",
     "web_search",

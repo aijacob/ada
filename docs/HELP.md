@@ -54,6 +54,15 @@ Settings › Voice › File name hints. ADA lists recent file and folder names f
 
 Settings › Voice › Sound cues. Useful when you're not looking at the screen, or using headset buttons.
 
+## Setup
+
+On first launch ADA walks you through: your name and language, a microphone test (she shows what she heard), her voice, her brain (the local one sets itself up; add a cloud key if you like), what she can reach on this computer, your email (type the address; she finds the servers), and hands-free options. Every step saves as you go and can be skipped. Run it again from Settings › About › Run setup again.
+
+## Your files, apps and places
+
+Places by name: my PC (This PC), File Explorer or Finder, Downloads, Documents, Desktop, Pictures, Music, Videos, the Recycle Bin, Settings (and Wi-Fi, Bluetooth, Display, Sound), Installed apps, Control Panel, Task Manager, and drives ("open D drive").
+With access set to the whole computer (the default), ADA opens any installed app without asking and searches your own folders first, then your other drives. Passwords, keys and wallets stay off-limits, and system folders are read-only. Change it in Settings › Hands or in the setup.
+
 ## Browsing
 
 Websites by name open at once: YouTube, Gmail, Google, Maps, Drive, LinkedIn, Instagram, GitHub, ChatGPT, WhatsApp Web and more, or any address ("open oldport.ae").
@@ -69,6 +78,7 @@ Every email is shown to you first and needs two spoken yeses or a click. Add peo
 
 ## Using your screen
 
+ADA keeps an eye on the screen: every time you talk, she reads the window in front, the other open windows and what's visible in it, so "this" and "that" make sense to any brain. Looking never asks; clicking and typing do (unless you allow them). Turn it off with "live mode off" or in the setup.
 Modes: background (your pointer stays put), drive (ADA moves the mouse; move yours and she pauses), guide (she points and explains, you click), dry run (she shows the steps without doing them). Escape twice stops everything. Password fields are never typed into.
 
 ## Memory and fresh starts

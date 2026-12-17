@@ -56,6 +56,17 @@ npm run desktop:mac      # builds the Mac disk images (run this on a Mac)
 
 Every `v*` tag builds both on GitHub Actions and attaches them to the release. Each build is started once before it ships: its window has to show, and ADA has to say a sentence in her own voice and hear it back with her own recogniser.
 
+**First-run setup.** The first time ADA opens, she walks you through about two minutes of setup:
+- your name and language;
+- a microphone test, where she shows you what she heard;
+- her voice;
+- her brain;
+- what she can reach on your computer;
+- your email (type the address and she finds the servers);
+- hands-free options.
+
+Each step saves as you go and can be skipped. You can run it again from Settings › About.
+
 **Works out of the box.** The installer carries ADA's speech recogniser (Whisper base, multilingual) and her natural voice (Kokoro), so she listens and talks offline from the first launch, with nothing to download and no key. On first launch she also sets up her local brain by herself: she installs [Ollama](https://ollama.com) for your user only (the installer's signature is checked first; no admin prompt) and gets a model that suits your memory (qwen2.5 7B with 16 GB or more, 3B with 8 GB, 1.5B below that). A small card shows the progress. Switch it off with `brain.autoSetup` in Settings. On Linux she starts Ollama if it's installed and otherwise shows the one command to install it. Until a brain is ready, clear requests like "open Chrome", "take a screenshot" or "next song" still work, because they run without a model.
 
 The desktop app opens full screen, lives in the system tray and starts with your computer (switch that off in the tray menu). After sign-in it waits quietly in the tray, listening; say her name and she appears as a small figure in the corner of the screen.
@@ -157,6 +168,8 @@ ADA works without the screen, from your headphones and your voice.
 - **Language.** ADA works in English, Deutsch or العربية: she listens, replies and says her own lines (codes, round-ups) in the chosen language.
 - **Fresh starts.** The conversation starts fresh after 12 hours of quiet, or when you say "start over". What ADA has learned stays in memory.
 - **Desktop buddy.** A small ADA walks along the bottom of your screen, climbs its edges, sits, naps when nothing is happening, and stops to listen when you talk to her. Drag her anywhere, and double-click to open ADA. You can import a sprite pack: Shimeji-style `shime1.png…`, or frames named `stand`, `walk1`, `sit`, `climb1`, `sleep`.
+- **Your whole computer.** "Open my PC", "open Downloads", "open Settings", "open the Recycle Bin" and "open D drive" all work. With access set to the whole computer (the default), any installed app opens without a question, and file searches cover your folders first, then your other drives. Passwords, keys and wallets stay off-limits.
+- **Always aware of the screen.** Every time you talk, ADA reads the window in front, the other open windows and the buttons and fields in view, so "this" and "that" make sense to any brain, even a small local one. Looking never asks; clicking and typing do.
 - **Browsing by voice.** Say "open YouTube", "go to Gmail", "google flights to Kochi", "play lofi on YouTube" or "directions to Dubai Mall", and the page opens in your browser straight away.
 - **Email by voice.** Say "Email Gautham saying the deck is ready." With your account connected (just type the address in Settings; ADA works out the servers, including Zoho and Microsoft 365 on your own domain), she sends it directly. With no account, she opens Gmail, Outlook on the web or your mail app with the email filled in, and presses Send only once she can see that compose window. Either way you see it first and approve it.
 - **Built-in help.** Say "help with headset buttons" or any topic, or run `ada help <question>`. All the pages are in [docs/HELP.md](docs/HELP.md).

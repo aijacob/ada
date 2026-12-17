@@ -149,7 +149,22 @@ export function accessRoots(access: Access, folders: string[]): string[] {
 export function searchRoots(access: Access, folders: string[]): string[] {
   if (access === "folders") return folders;
   const extra = ["OneDrive", "Dropbox", "iCloud Drive", "Google Drive"].map((f) => join(homedir(), f)).filter((f) => existsSync(f));
-  return [...new Set([...folders, ...extra, homedir()])];
+  // with access to the whole computer, other drives (D:, E:, external disks) are searched too, after your own folders
+  const drives =
+    access === "everything"
+      ? process.platform === "win32"
+        ? "DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((d) => `${d}:\\`).filter((d) => existsSync(d))
+        : process.platform === "darwin"
+          ? (() => {
+              try {
+                return readdirSync("/Volumes").map((v) => join("/Volumes", v)).filter((v) => v !== "/Volumes/Macintosh HD");
+              } catch {
+                return [];
+              }
+            })()
+          : []
+      : [];
+  return [...new Set([...folders, ...extra, homedir(), ...drives])];
 }
 
 /** System folders: ADA reads them when allowed, but never writes, moves or deletes there. */

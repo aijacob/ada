@@ -35,7 +35,7 @@ import { readText } from "./hands/files.js";
 import { ensureLocalBrain, type SetupStatus } from "./hands/localbrain.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.5.0";
+export const VERSION = "1.6.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {

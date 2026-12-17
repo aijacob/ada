@@ -51,7 +51,9 @@ const MAX_TOOL_ROUNDS = 5;
 const MAX_HANDOFFS = 2;
 const APPROVAL_TIMEOUT = 90_000;
 /** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
-const QUICK_REFLEXES = new Set(["open_app", "open_url", "open_file", "take_screenshot", "media_control", "switch_to_window"]);
+const QUICK_REFLEXES = new Set(["open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window"]);
+/** Tools that only look at the screen. */
+const SEE_TOOLS = new Set(["look_at_screen", "inspect_screen", "describe_screen"]);
 
 type ApprovalEntry = { resolve: (ok: boolean) => void; emit: Emit; always?: string; characterId: string; pending: Pending };
 
@@ -315,6 +317,8 @@ export class Cortex {
     desk.orb("thinking");
     // ADA has been working on the screen (or live mode is on): start the first look now
     if (this.config.get().hands.enabled && (desk.recentlyLooked() || this.config.get().hands.pilot?.live)) desk.prefetch();
+    // and read what's on screen as text, so it's ready by the time the brain is asked
+    if (this.config.get().hands.enabled && this.config.get().hands.pilot?.live) void desk.screenContext().catch(() => "");
     const s = this.session(sceneId);
     const cast = this.cast(scene);
     const castMap = new Map(cast.map((c) => [c.id, c]));
@@ -623,7 +627,12 @@ export class Cortex {
       if (pl.guide) system += "\n\nGuide mode is on: you never click, type or change anything. Look at the screen, then point_at or annotate (circle, arrow, note) each place in turn and explain aloud, one step at a time, so the user does it themselves.";
       else if (pl.dryRun) system += "\n\nDry run is on: your clicks and typing are only shown, not done. Plan the steps and walk the user through what you would do.";
       if (pl.privateApp) system += `\n\nPrivate mode: you can only see the ${pl.privateApp} window.`;
-      if (pl.live) system += "\n\nLive mode: when the user says this, that, here or refers to what they are looking at, look_at_screen first.";
+      if (pl.live) {
+        system += "\n\nLive mode: when the user says this, that, here or refers to what they are looking at, look_at_screen first.";
+        // what's on screen right now, as text, so any brain knows what the user is looking at
+        const scr = a.headless ? "" : await desk.screenContext().catch(() => "");
+        if (scr) system += `\n\nWhat's on the user's screen right now (read as text; look_at_screen for the picture):\n${scr}`;
+      }
     }
     if (a.headless) system += `\n\nYou are working in the background (${a.headless}); the user is not watching. Use tools as needed, then reply in plain prose for their inbox: what you did and what you found. No expression tags.`;
     if (reflexResults.length)
@@ -786,7 +795,8 @@ export class Cortex {
       const k = `app:${args.name.toLowerCase().trim()}`;
       if (p[k]) return p[k];
     }
-    return p[name] ?? (ASK_BY_DEFAULT.has(name) || DESKTOP_TOOLS.has(name) ? "ask" : "allow");
+    // seeing the screen doesn't ask (ADA keeps an eye on it); acting on it does
+    return p[name] ?? (ASK_BY_DEFAULT.has(name) || (DESKTOP_TOOLS.has(name) && !SEE_TOOLS.has(name)) ? "ask" : "allow");
   }
 
   /** Every tool call passes through here: permissions, approval, the call, the audit trail. */

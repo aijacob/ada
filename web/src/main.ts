@@ -7,6 +7,7 @@ import { localModels, resample } from "./app/localmodels";
 import { InWindowModel } from "./app/webllm";
 import { kokoro } from "./app/kokoro";
 import { cues } from "./app/cues";
+import { runSetup, setupNeeded } from "./app/setup";
 import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { Stage } from "./figure/stage";
@@ -92,6 +93,15 @@ function applyVoice() {
   app.speaker.lang = info.id;
   cues.enabled = v.cues;
 }
+
+/** Say a line in ADA's voice (outside a conversation turn). */
+function sayAsAda(text: string) {
+  const c = app.char("ada") ?? app.cast()[0];
+  if (!c) return;
+  caption(c.name, text);
+  app.speaker.say(c.id, text, c.voice);
+}
+(window as any).__adaRunSetup = () => runSetup({ app, say: sayAsAda });
 
 /* ---------------- layout ---------------- */
 
@@ -757,6 +767,13 @@ function enter() {
   // the desktop app listens all the time and answers to her name ("Ada, open Chrome")
   const desktop = !!(window as any).adaDesktop;
   app.listener.warm();
+  // first use: the guided setup comes first, then listening starts the way it set up
+  if (setupNeeded(app)) {
+    void runSetup({ app, say: sayAsAda }).then(() => {
+      if (store.get("handsFree", desktop) && !app.listener.handsFree) hfBtn.click();
+    });
+    return;
+  }
   if (store.get("handsFree", desktop)) hfBtn.click();
   if (desktop && store.get("handsFree", true) && !store.get("toldWake", false)) {
     store.set("toldWake", true);

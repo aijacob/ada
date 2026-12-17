@@ -103,6 +103,21 @@ Sprite packs: a folder of PNG frames. Shimeji-style packs (shime1.png … shime4
     body: `Settings › Voice › Sound cues. Useful when you're not looking at the screen, or using headset buttons.`,
   },
   {
+    id: "setup",
+    title: "Setup",
+    keys: ["setup", "set up", "first run", "onboarding", "settings again", "start again"],
+    say: "The first time I open, I walk you through setup: your name, the microphone, my voice, my brain, what I can reach, email and hands-free. Run it again from Settings, About.",
+    body: `On first launch ADA walks you through: your name and language, a microphone test (she shows what she heard), her voice, her brain (the local one sets itself up; add a cloud key if you like), what she can reach on this computer, your email (type the address; she finds the servers), and hands-free options. Every step saves as you go and can be skipped. Run it again from Settings › About › Run setup again.`,
+  },
+  {
+    id: "computer",
+    title: "Your files, apps and places",
+    keys: ["my pc", "this pc", "my computer", "file explorer", "downloads", "documents", "recycle bin", "settings", "drive", "files", "apps", "access"],
+    say: "Say open my PC, open Downloads, open Settings, open the Recycle Bin or open D drive. I can reach every drive and app on this computer, and find files anywhere on them.",
+    body: `Places by name: my PC (This PC), File Explorer or Finder, Downloads, Documents, Desktop, Pictures, Music, Videos, the Recycle Bin, Settings (and Wi-Fi, Bluetooth, Display, Sound), Installed apps, Control Panel, Task Manager, and drives ("open D drive").
+With access set to the whole computer (the default), ADA opens any installed app without asking and searches your own folders first, then your other drives. Passwords, keys and wallets stay off-limits, and system folders are read-only. Change it in Settings › Hands or in the setup.`,
+  },
+  {
     id: "browse",
     title: "Browsing",
     keys: ["browse", "browser", "website", "open youtube", "google", "search", "maps", "directions", "chrome", "internet"],
@@ -124,9 +139,10 @@ Every email is shown to you first and needs two spoken yeses or a click. Add peo
   {
     id: "screen",
     title: "Using your screen",
-    keys: ["screen", "mouse", "click", "type", "drive", "guide", "dry run", "stop", "escape"],
-    say: "I can look at your screen and click, type and scroll. Press Escape twice or move your mouse to stop me. Say guide mode to have me point instead of click.",
-    body: `Modes: background (your pointer stays put), drive (ADA moves the mouse; move yours and she pauses), guide (she points and explains, you click), dry run (she shows the steps without doing them). Escape twice stops everything. Password fields are never typed into.`,
+    keys: ["screen", "mouse", "click", "type", "guide", "dry run", "stop", "escape", "see", "what's on my screen"],
+    say: "I always know what's on your screen: the window in front, what's open and what's on it. I can look at it, and click, type and scroll. Press Escape twice or move your mouse to stop me. Say guide mode to have me point instead of click.",
+    body: `ADA keeps an eye on the screen: every time you talk, she reads the window in front, the other open windows and what's visible in it, so "this" and "that" make sense to any brain. Looking never asks; clicking and typing do (unless you allow them). Turn it off with "live mode off" or in the setup.
+Modes: background (your pointer stays put), drive (ADA moves the mouse; move yours and she pauses), guide (she points and explains, you click), dry run (she shows the steps without doing them). Escape twice stops everything. Password fields are never typed into.`,
   },
   {
     id: "memory",

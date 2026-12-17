@@ -864,6 +864,7 @@ function contactsTab(body: HTMLElement) {
 }
 
 function aboutTab(body: HTMLElement) {
+  body.append(sec("Setup", "Walk through the first-run setup again: name, microphone, voice, brain, access, email, hands-free.", h("button", { class: "b", onclick: () => (closePanel(), (window as any).__adaRunSetup?.()) }, "Run setup again")));
   body.append(
     h("img", { src: "/brand/ada-wordmark-dark.svg", alt: "ADA", style: { height: "36px", marginBottom: "10px" } }),
     h("p", null, "ADA · Adaptive Digital Ally. Open source under the MIT license, by Athul Iyju Jacob at Old Port Solutions."),

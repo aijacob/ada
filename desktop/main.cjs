@@ -1,5 +1,5 @@
 // ADA desktop: runs ADA's server inside the app and shows it full screen.
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -12,9 +12,45 @@ const SHORTCUT = "CommandOrControl+Shift+Space";
 const TALK = "Control+Alt+Space";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
-app.commandLine.appendSwitch("enable-features", "Vulkan,WebGPU");
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// Everything ADA's desktop app does at startup goes to a log file you can send if something is wrong:
+// Windows %APPDATA%\ADA\logs\main.log, Mac ~/Library/Logs/ADA/main.log.
+let LOG = "";
+function log(...parts) {
+  const line = `${new Date().toISOString()} ${parts.map((p) => (p instanceof Error ? p.stack || p.message : typeof p === "string" ? p : JSON.stringify(p))).join(" ")}\n`;
+  try {
+    if (!LOG) {
+      const dir = app.getPath("logs");
+      fs.mkdirSync(dir, { recursive: true });
+      LOG = path.join(dir, "main.log");
+      // keep the log small: start fresh when it passes 2 MB
+      if (fs.existsSync(LOG) && fs.statSync(LOG).size > 2_000_000) fs.writeFileSync(LOG, "");
+    }
+    fs.appendFileSync(LOG, line);
+  } catch {
+    /* logging must never stop ADA */
+  }
+  process.stdout.write?.(line);
+}
+for (const k of ["log", "info", "warn", "error"]) {
+  const orig = console[k].bind(console);
+  console[k] = (...a) => {
+    orig(...a);
+    try {
+      fs.appendFileSync(LOG || path.join(app.getPath("logs"), "main.log"), `${new Date().toISOString()} [${k}] ${a.map((x) => (x instanceof Error ? x.stack : String(x))).join(" ")}\n`);
+    } catch {
+      /* ignore */
+    }
+  };
+}
+process.on("uncaughtException", (e) => log("uncaught:", e));
+process.on("unhandledRejection", (e) => log("unhandled rejection:", e));
+log(`ADA ${app.getVersion()} starting on ${process.platform} ${process.arch}, Electron ${process.versions.electron}, args ${JSON.stringify(process.argv.slice(1))}`);
+
+if (!app.requestSingleInstanceLock()) {
+  log("another ADA is already running: asking it to show itself");
+  app.quit();
+}
 
 let win = null;
 let tray = null;
@@ -24,7 +60,12 @@ let compact = false;
 let saved = null;
 
 // Started by the computer at sign-in: stay in the tray (listening) instead of filling the screen.
-const startedHidden = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAsHidden;
+let startedHidden = process.argv.includes("--hidden");
+try {
+  startedHidden ||= process.platform === "darwin" && !!app.getLoginItemSettings().wasOpenedAsHidden;
+} catch {
+  /* not available here */
+}
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -128,7 +169,9 @@ function createOverlay() {
   overlay.setAlwaysOnTop(true, "screen-saver");
   if (mac) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlay.loadFile(path.join(__dirname, "overlay.html"));
-  overlay.once("ready-to-show", () => overlay.showInactive());
+  const showOverlay = () => overlay && !overlay.isDestroyed() && !overlay.isVisible() && overlay.showInactive();
+  overlay.once("ready-to-show", showOverlay);
+  setTimeout(showOverlay, 5000);
 }
 
 /** Mouse units (pixels on Windows and Linux, points on a Mac) to the overlay's own coordinates. */
@@ -311,7 +354,9 @@ function createWindow(url) {
   win = new BrowserWindow({
     width: Math.round(width * 0.8),
     height: Math.round(height * 0.85),
-    fullscreen: true,
+    // full screen is switched on once the window is showing: creating it hidden and full screen
+    // can leave it invisible on some Windows setups
+    fullscreen: false,
     backgroundColor: "#07030d",
     title: "ADA",
     icon: ICON,
@@ -326,8 +371,27 @@ function createWindow(url) {
       backgroundThrottling: false,
     },
   });
-  win.once("ready-to-show", () => {
-    if (!startedHidden) win.show();
+  const reveal = (why) => {
+    if (startedHidden || !win || win.isDestroyed() || win.isVisible()) return;
+    log(`showing the window (${why})`);
+    win.show();
+    win.focus();
+    win.setFullScreen(true);
+  };
+  win.once("ready-to-show", () => reveal("ready"));
+  // never stay invisible: some graphics drivers never report "ready", so show it anyway
+  setTimeout(() => reveal("timeout"), 5000);
+  win.webContents.on("did-fail-load", (_e, code, desc, failedUrl) => {
+    log(`page failed to load: ${code} ${desc} ${failedUrl}`);
+    setTimeout(() => win && !win.isDestroyed() && win.loadURL(url), 1500);
+  });
+  let reloads = 0;
+  win.webContents.on("render-process-gone", (_e, d) => {
+    log(`ADA's page stopped: ${d.reason} (exit ${d.exitCode})`);
+    if (reloads++ < 3) setTimeout(() => win && !win.isDestroyed() && win.loadURL(url), 1000);
+  });
+  win.webContents.on("console-message", (e) => {
+    if (e.level === "error") log(`[page] ${e.message}`);
   });
   win.loadURL(url);
 
@@ -381,7 +445,11 @@ function buildTray() {
   tray.on("right-click", () => tray.setContextMenu(menu()));
 }
 
-app.on("second-instance", summon);
+app.on("second-instance", () => {
+  log("opened again: showing ADA");
+  summon();
+});
+app.on("child-process-gone", (_e, d) => log(`helper process stopped: ${d.type} ${d.reason} (exit ${d.exitCode})`));
 
 app.whenReady().then(async () => {
   // Microphone and camera only for ADA's own page.
@@ -415,16 +483,37 @@ app.whenReady().then(async () => {
   // Always there: on first run ADA starts with the computer (switch it off in the tray menu).
   if (prefs().startAtLogin === undefined && app.isPackaged) setStartAtLogin(true);
 
-  const url = await startAda();
+  let url;
+  try {
+    log("starting ADA's server");
+    url = await startAda();
+    log(`server ready at ${origin}`);
+  } catch (e) {
+    log("ADA's server could not start:", e);
+    dialog.showErrorBox("ADA couldn't start", `${e && e.message ? e.message : e}\n\nThe details are in ${LOG}. Please send that file so it can be fixed.`);
+    quitting = true;
+    app.quit();
+    return;
+  }
   createWindow(url);
-  buildTray();
-  globalShortcut.register(SHORTCUT, summon);
-  createOverlay();
+  // the rest is extras: a failure here must not keep ADA's window away
+  try {
+    buildTray();
+  } catch (e) {
+    log("tray failed:", e);
+  }
+  if (!globalShortcut.register(SHORTCUT, summon)) log(`shortcut ${SHORTCUT} is taken by another app`);
+  try {
+    createOverlay();
+  } catch (e) {
+    log("companion overlay failed:", e);
+  }
   // Push to talk: ADA listens for one request without coming to the front
-  globalShortcut.register(TALK, () => {
+  const talkOk = globalShortcut.register(TALK, () => {
     if (win && !win.isVisible()) void setCompact(true).then(() => win.showInactive());
     win?.webContents.send("talk");
   });
+  if (!talkOk) log(`shortcut ${TALK} is taken by another app`);
 
   // CI smoke test: ADA_SMOKE=<png path> captures the window after boot and quits.
   if (process.env.ADA_SMOKE) {

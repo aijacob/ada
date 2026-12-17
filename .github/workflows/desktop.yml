@@ -36,6 +36,31 @@ jobs:
         env:
           # unsigned builds: no certificates needed
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # Start the installed-style app once and make sure its window shows up
+      - name: Smoke test
+        shell: bash
+        env:
+          ADA_SMOKE: ${{ runner.temp }}/smoke.png
+          ADA_SMOKE_MS: "15000"
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then app="desktop/release/win-unpacked/ADA.exe"; log="$APPDATA/ADA/logs/main.log";
+          else app="$(ls -d desktop/release/mac*/ADA.app | head -1)/Contents/MacOS/ADA"; log="$HOME/Library/Logs/ADA/main.log"; fi
+          "$app" > "$RUNNER_TEMP/stdout.txt" 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do [ -f "$ADA_SMOKE" ] && break; sleep 1; done
+          kill $pid 2>/dev/null || true
+          echo "----- main.log"; cat "$log" || true
+          echo "----- stdout"; tail -40 "$RUNNER_TEMP/stdout.txt" || true
+          cp "$log" "$RUNNER_TEMP/main.log" 2>/dev/null || true
+          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/smoke.png
+            ${{ runner.temp }}/main.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: ADA-${{ runner.os }}

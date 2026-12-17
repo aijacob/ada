@@ -11,6 +11,7 @@ import { runSetup, setupNeeded } from "./app/setup";
 import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { Stage } from "./figure/stage";
+import { learnedNames } from "./app/wakename";
 
 export interface Character {
   id: string;
@@ -640,7 +641,7 @@ const wake = {
   names(): string[] {
     const names = app.cast().map((c) => c.name.toLowerCase());
     // how speech recognition tends to spell "Ada"
-    return [...new Set([...names, "ada", "aida", "ayda", "ader", "ada's", "adah", "adda", "aider", "eda", "edda", "ayda's", "ata", "ida", "aada", "adha", "adar", "edah", "aeda"])];
+    return [...new Set([...names, ...learnedNames(), "ada", "aida", "ayda", "ader", "ada's", "adah", "adda", "aider", "eda", "edda", "ayda's", "ata", "ida", "aada", "adha", "adar", "edah", "aeda", "ah da", "a da", "aa da", "ahda"])];
   },
   /** The request without the name, or null when it wasn't meant for ADA. */
   filter(t: string): string | null {

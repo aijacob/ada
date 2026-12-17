@@ -335,3 +335,30 @@ test("troubleshoot: checks, a plain summary, and reports without secrets", async
   const rep = h.report([{ id: "x", title: "Test", state: "fail", detail: "api_key=sk-abcdef123 and password: hunter2" }], { version: "1", platform: "test" });
   assert.ok(!/sk-abcdef123|hunter2/.test(rep), "secrets are masked");
 });
+
+test("Claude reads ADA's instructions, tools and the conversation so far from its cache", async () => {
+  const { AnthropicProvider } = await import(`${d}/providers/anthropic.js`);
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response("nope", { status: 400 });
+  };
+  try {
+    const p = new AnthropicProvider({ apiKey: "k", model: "claude-test" });
+    const tools = [{ name: "open_app", description: "open", parameters: { type: "object", properties: {} } }, { name: "open_url", description: "url", parameters: { type: "object", properties: {} } }];
+    await p.stream([{ role: "system", content: "You are ADA." }, { role: "user", content: "hi" }, { role: "assistant", content: "Hello." }, { role: "user", content: "open chrome" }], { tools }, () => {}).catch(() => {});
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const body = sent[0];
+  assert.deepEqual(body.system, [{ type: "text", text: "You are ADA.", cache_control: { type: "ephemeral" } }]);
+  assert.equal(body.tools.at(-1).cache_control.type, "ephemeral");
+  assert.equal(body.tools[0].cache_control, undefined, "one marker for all the tools");
+  const last = body.messages.at(-1);
+  assert.equal(last.content.at(-1).text, "open chrome");
+  assert.equal(last.content.at(-1).cache_control.type, "ephemeral");
+  // at most four markers, as the API allows
+  const marks = JSON.stringify(body).match(/cache_control/g).length;
+  assert.ok(marks <= 4, `${marks} cache markers`);
+});

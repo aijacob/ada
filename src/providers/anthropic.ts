@@ -31,6 +31,18 @@ function toWire(messages: ChatMessage[]) {
   return { system, messages: out };
 }
 
+/**
+ * Mark the end of the conversation for caching, so the next turn reads everything up to here
+ * from the cache. (The newest message carries this turn's context; the turn after reuses it.)
+ */
+function cacheLast(wire: any[]) {
+  const last = wire[wire.length - 1];
+  if (!last) return;
+  if (typeof last.content === "string") last.content = [{ type: "text", text: last.content || "…" }];
+  const block = Array.isArray(last.content) ? last.content[last.content.length - 1] : null;
+  if (block) block.cache_control = { type: "ephemeral" };
+}
+
 export class AnthropicProvider implements Provider {
   id = "anthropic";
   label: string;
@@ -49,16 +61,22 @@ export class AnthropicProvider implements Provider {
 
   async stream(messages: ChatMessage[], opts: GenOptions, onText: (d: string) => void): Promise<GenResult> {
     const { system, messages: wire } = toWire(messages);
+    cacheLast(wire);
     const body: Record<string, unknown> = {
       model: opts.model || this.o.model,
-      system,
+      // cached: ADA's instructions and tools are the same every turn, so Claude reads them once
+      // and answers from the cache afterwards (much quicker to the first word, and cheaper)
+      system: system ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : undefined,
       messages: wire,
       max_tokens: opts.maxTokens ?? 1024,
       temperature: opts.temperature ?? 0.8,
       stream: true,
     };
-    if (opts.tools?.length)
-      body.tools = opts.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
+    if (opts.tools?.length) {
+      const tools: any[] = opts.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
+      tools[tools.length - 1].cache_control = { type: "ephemeral" };
+      body.tools = tools;
+    }
 
     const res = await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify(body), signal: opts.signal });
     if (!res.ok || !res.body) throw new Error(`model request failed (${res.status}): ${(await res.text()).slice(0, 300)}`);

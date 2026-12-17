@@ -106,7 +106,9 @@ export type CortexEvent =
   | { type: "reply"; turnId: string; characterId: string; text: string }
   | { type: "memory"; added: Pick<MemoryItem, "id" | "text" | "kind" | "scope" | "importance">[] }
   | { type: "brain"; turnId: string; characterId: string; label: string; fallbackFrom?: string; reason?: string }
-  | { type: "approval"; id: string; characterId: string; title: string; detail: string; always?: boolean; countdown?: number }
+  | { type: "approval"; id: string; characterId: string; title: string; detail: string; always?: boolean; countdown?: number; level?: "normal" | "risky" | "critical"; code?: string; prompt?: string }
+  /** A short line from ADA herself: spoken and captioned, not part of the conversation. */
+  | { type: "say"; characterId: string; text: string }
   | { type: "approval-closed"; id: string; ok: boolean }
   | { type: "done"; turnId: string }
   | { type: "error"; turnId?: string; message: string };

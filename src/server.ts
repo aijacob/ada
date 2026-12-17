@@ -16,6 +16,11 @@ import { BrowserBridge } from "./providers/browser.js";
 import type { CortexEvent } from "./types.js";
 import { isSlug, log } from "./util/misc.js";
 import { synthesize, transcribe } from "./voice/index.js";
+import { fixFilenames, namesFor, promptFrom } from "./voice/hints.js";
+import { langInfo } from "./voice/i18n.js";
+import { Ducker } from "./hands/duck.js";
+import { detectAgents } from "./hands/agents.js";
+import { HELP, findHelp } from "./cortex/help.js";
 import { cpSync, mkdirSync, readdirSync } from "node:fs";
 import { Archive } from "./platform/archive.js";
 import { AuditLog } from "./platform/audit.js";
@@ -29,7 +34,7 @@ import { readText } from "./hands/files.js";
 import { ensureLocalBrain, type SetupStatus } from "./hands/localbrain.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.4.3";
+export const VERSION = "1.5.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -99,6 +104,25 @@ export function startServer(o: ServerOptions) {
   const memory = new MemoryStore(o.dataDir);
   const bridge = new BrowserBridge();
   const cortex = new Cortex(config, characters, memory, bridge, o.dataDir);
+  // music ducking: lowered while ADA listens or speaks, restored after (and after a crash)
+  const ducker = new Ducker(o.dataDir);
+  void ducker.restoreSaved().catch(() => 0);
+  const ducking = new Set<string>();
+  let duckTimer: ReturnType<typeof setTimeout> | null = null;
+  const setDuck = (who: string, on: boolean) => {
+    const v = config.get().voice;
+    if (on && v.duck.enabled && config.get().hands.enabled) ducking.add(who);
+    else ducking.delete(who);
+    if (duckTimer) clearTimeout(duckTimer);
+    if (ducking.size) void ducker.duck(v.duck.level).catch(() => {});
+    // a short grace so back-to-back sentences don't pump the music up and down
+    else duckTimer = setTimeout(() => void ducker.restore().catch(() => {}), 700);
+  };
+  const sttHints = () => {
+    const c = config.get();
+    if (!c.voice.filenameHints || !c.hands.enabled) return [];
+    return namesFor([...c.platform.agents.projectRoots, ...c.hands.folders]);
+  };
   const webDir = join(o.rootDir, "dist", "web");
   const sockets = new Map<WebSocket, { sceneId: string }>();
   const started = Date.now();
@@ -219,6 +243,21 @@ export function startServer(o: ServerOptions) {
     if (area === "setup" && id === "retry" && method === "POST") {
       void setUpLocalBrain(true);
       return send(res, 200, { ok: true });
+    }
+
+    // "what did I miss": GET peeks, POST also marks it heard
+    if (area === "missed" && (method === "GET" || method === "POST")) return send(res, 200, cortex.missed(method === "GET"));
+
+    if (area === "agents" && method === "GET") {
+      const found = detectAgents(config.get().platform.agents).map((a) => ({ id: a.id, label: a.label, path: a.path }));
+      const jobs = cortex.agentJobs.jobs.map((j) => ({ id: j.id, agent: j.agent, label: j.label, project: j.project, task: j.task, status: j.status, started: j.started, ended: j.ended, file: j.file }));
+      return send(res, 200, { agents: found, jobs });
+    }
+
+    if (area === "help" && method === "GET") {
+      const q = url.searchParams.get("q") ?? "";
+      const page = q ? findHelp(q) : null;
+      return send(res, 200, q ? { page } : { pages: HELP.map((h) => ({ id: h.id, title: h.title })) });
     }
 
     // screenshots ADA took, shown in the window
@@ -593,8 +632,10 @@ export function startServer(o: ServerOptions) {
     if (area === "stt" && method === "POST") {
       const mime = String(req.headers["content-type"] ?? "audio/webm");
       if (!mime.startsWith("audio/")) return send(res, 415, { error: "expected audio" });
-      const text = await transcribe(config.get(), await readBody(req, 15_000_000), mime);
-      return send(res, 200, { text });
+      const c = config.get();
+      const names = sttHints();
+      const raw = await transcribe(c, await readBody(req, 15_000_000), mime, { hints: promptFrom(names), language: langInfo(c.voice.language).whisper });
+      return send(res, 200, { text: fixFilenames(raw, names) });
     }
 
     return send(res, 404, { error: "not found" });
@@ -707,7 +748,18 @@ export function startServer(o: ServerOptions) {
           cortex.stopAll("Stopped.");
           break;
         case "approve":
-          if (typeof m.id === "string") cortex.resolveApproval(m.id, m.ok === true, m.always === true);
+          // the card's buttons are a click; anything else is weighed against the approval's level
+          if (typeof m.id === "string") {
+            if (m.source === "button" || m.source === "voice") cortex.answerApproval(m.id, { kind: m.ok === true ? "yes" : "no" }, m.source);
+            else cortex.resolveApproval(m.id, m.ok === true, m.always === true);
+          }
+          break;
+        case "remote":
+          // a headset or media-key gesture that ADA's window passed on
+          if (m.action === "allow" || m.action === "deny") cortex.remoteAnswer(meta.sceneId, m.action === "allow", emit);
+          break;
+        case "duck":
+          setDuck(String(m.who ?? "window").slice(0, 20), m.on === true);
           break;
         case "webllm":
           bridge.register(ws, typeof m.model === "string" ? m.model.slice(0, 120) : null);
@@ -769,6 +821,8 @@ export function startServer(o: ServerOptions) {
   });
 
   const shutdown = () => {
+    void ducker.restore().catch(() => {});
+    cortex.agentJobs.stopAll();
     memory.flush();
     inbox.flush();
     knowledge.flush();

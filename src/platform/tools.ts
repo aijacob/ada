@@ -49,7 +49,36 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
     description: "Run a command in the terminal on the user's computer, inside the folder they allowed. Dangerous commands are refused; the user approves every command. Prefer the other tools when they can do the job.",
     parameters: { type: "object", properties: { command: { type: "string" }, why: { type: "string", description: "One line on why, shown to the user." } }, required: ["command"] },
   },
+  coding_agents: {
+    name: "coding_agents",
+    description: "List the coding agents installed on this computer (Claude Code, Codex, Gemini CLI, Antigravity, custom) and the latest jobs they ran.",
+    parameters: { type: "object", properties: {} },
+  },
+  ask_coding_agent: {
+    name: "ask_coding_agent",
+    description:
+      "Hand a job to a coding agent inside a project folder: fix a bug, explain code, write a test, review a change. It runs in the background with that agent's own permissions and you report back when it finishes. Name the project by folder name or give a path.",
+    parameters: {
+      type: "object",
+      properties: {
+        project: { type: "string", description: "Project folder name (e.g. 'website') or a full path." },
+        task: { type: "string", description: "The job, self-contained, as you'd type it to the agent." },
+        agent: { type: "string", description: "Optional: claude, codex, gemini, agy, or a custom agent's id. Leave out for the default." },
+      },
+      required: ["project", "task"],
+    },
+  },
+  show_agent_output: {
+    name: "show_agent_output",
+    description: "Open the full output of a coding agent's job on screen (the latest one if no job id). Use when the user says 'show me that'.",
+    parameters: { type: "object", properties: { job: { type: "string" } } },
+  },
+  ada_help: {
+    name: "ada_help",
+    description: "Look up how one of ADA's own features works (headset buttons, approvals and codes, language, music ducking, coding agents, desktop buddy, screen control...). Use it when the user asks how to use ADA.",
+    parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
+  },
 };
 
 /** Tools that change what ADA does on her own later: they ask first unless allowed in Settings. */
-export const ASK_BY_DEFAULT = new Set(["schedule_task", "start_loop", "run_command"]);
+export const ASK_BY_DEFAULT = new Set(["schedule_task", "start_loop", "run_command", "ask_coding_agent"]);

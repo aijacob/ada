@@ -23,6 +23,12 @@ import { speakResult } from "../providers/offline.js";
 import { runTool, toolsFor, type ToolContext } from "./tools.js";
 import type { Platform } from "../platform/index.js";
 import { ASK_BY_DEFAULT, PLATFORM_TOOLS } from "../platform/tools.js";
+import { approvalLevel, judge, makeCode, parseAnswer, spellCode, type Answer, type Level, type Pending, type Source } from "./confirm.js";
+import { isMissedRequest, summarizeMissed } from "./missed.js";
+import { findHelp, isHelpRequest } from "./help.js";
+import { replyInstruction, t, type Lang } from "../voice/i18n.js";
+import { openWithSystem } from "../hands/os.js";
+import { AgentRunner, detectAgents, gist, pickAgent, resolveProject } from "../hands/agents.js";
 import { describeSchedule, type Schedule, type WorkflowStep } from "../platform/automation.js";
 import { runShell, screenCommand } from "../platform/screen.js";
 import type { Permission } from "../config.js";
@@ -47,6 +53,8 @@ const APPROVAL_TIMEOUT = 90_000;
 /** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
 const QUICK_REFLEXES = new Set(["open_app", "open_url", "open_file", "take_screenshot", "media_control", "switch_to_window"]);
 
+type ApprovalEntry = { resolve: (ok: boolean) => void; emit: Emit; always?: string; characterId: string; pending: Pending };
+
 /**
  * The cortex turns an utterance into one or more spoken replies.
  * For every speaker it runs: perceive → recall → reflexes → deliberate (with
@@ -57,7 +65,11 @@ export class Cortex {
   private sessions = new Map<string, JsonFile<Session>>();
   private chains = new Map<string, BrainChain>();
   private running = new Map<string, AbortController>();
-  private approvals = new Map<string, { resolve: (ok: boolean) => void; emit: Emit; always?: string }>();
+  private approvals = new Map<string, ApprovalEntry>();
+  /** Coding-agent jobs running in the background. */
+  readonly agentJobs: AgentRunner;
+  /** When the user last heard a round-up ("what did I miss"). */
+  private seen: JsonFile<{ at: number }>;
   private sessionsDir: string;
   private platform?: Platform;
 
@@ -70,6 +82,8 @@ export class Cortex {
   ) {
     this.sessionsDir = join(dataDir, "sessions");
     mkdirSync(this.sessionsDir, { recursive: true });
+    this.agentJobs = new AgentRunner(join(dataDir, "agent-runs"));
+    this.seen = new JsonFile(join(dataDir, "seen.json"), { at: 0 });
     this.refresh();
   }
 
@@ -132,7 +146,45 @@ export class Cortex {
     this.running.delete(sceneId);
   }
 
-  /** The user answered an approval card (by click or by voice). */
+  /**
+   * An answer to a waiting approval. A click settles it; a spoken answer or a headset button is
+   * weighed against the approval's level (two yeses for risky, the code for critical), and ADA
+   * says what she still needs. Returns true once the approval is closed.
+   */
+  answerApproval(id: string, answer: Answer, source: Source): boolean {
+    const a = this.approvals.get(id);
+    if (!a) return false;
+    const v = judge(a.pending, answer, source);
+    if (v.act === "approve") return this.resolveApproval(id, true, !!v.always);
+    if (v.act === "decline") return this.resolveApproval(id, false);
+    if (v.key) this.sayLine(a.emit, a.characterId, t(this.lang(), v.key, v.vars ?? {}));
+    return false;
+  }
+
+  /** A headset button: allow or deny whatever is waiting (never enough for risky or critical). */
+  remoteAnswer(sceneId: string, allow: boolean, emit: Emit) {
+    const id = this.pendingApproval();
+    const scene = this.characters.scene(sceneId);
+    const who = this.session(sceneId).active ?? scene?.characters[0] ?? "ada";
+    if (!id) return this.sayLine(emit, who, t(this.lang(), "nothingWaiting"));
+    this.answerApproval(id, { kind: allow ? "yes" : "no" }, "button");
+  }
+
+  /** The newest approval still waiting, if any. */
+  pendingApproval(): string | undefined {
+    return [...this.approvals.keys()].pop();
+  }
+
+  private lang(): Lang {
+    return this.config.get().voice?.language ?? "en";
+  }
+
+  /** A short line from ADA herself (not a model reply): spoken, captioned, not kept in the conversation. */
+  private sayLine(emit: Emit, characterId: string, text: string) {
+    emit({ type: "say", characterId, text });
+  }
+
+  /** The user answered an approval card by click (or the answer was already weighed). */
   resolveApproval(id: string, ok: boolean, always = false) {
     const a = this.approvals.get(id);
     if (!a) return false;
@@ -152,12 +204,15 @@ export class Cortex {
    * Ask the user. With countdown, it is a confirmation pill instead: it goes ahead by itself
    * after that many seconds unless the user presses Cancel (or Now to go straight away).
    */
-  private requestApproval(emit: Emit, characterId: string, signal: AbortSignal, title: string, detail: string, always?: string, countdown = 0): Promise<boolean> {
+  private requestApproval(emit: Emit, characterId: string, signal: AbortSignal, title: string, detail: string, always?: string, countdown = 0, level: Level = "normal"): Promise<boolean> {
     const id = newId("a_");
+    // critical requests can't be made "always allowed", and need a spoken code
+    const code = level === "critical" && !countdown ? makeCode() : undefined;
+    const keepAlways = countdown || level === "critical" ? undefined : always;
     return new Promise((resolve) => {
       const done = (ok: boolean) => this.resolveApproval(id, ok) || resolve(ok);
-      this.approvals.set(id, { resolve, emit, always: countdown ? undefined : always });
-      emit({ type: "approval", id, characterId, title, detail: truncate(detail, 2000), always: !countdown && !!always, countdown: countdown || undefined });
+      this.approvals.set(id, { resolve, emit, always: keepAlways, characterId, pending: { level, code, yeses: 0, countdown: !!countdown } });
+      emit({ type: "approval", id, characterId, title, detail: truncate(detail, 2000), always: !!keepAlways, countdown: countdown || undefined, level, code, prompt: code ? t(this.lang(), "sayCode", { code: spellCode(code) }) : undefined });
       this.platform?.audit.record({ kind: "approval", actor: characterId, name: title, args: { detail: truncate(detail, 300) }, result: countdown ? `countdown ${countdown}s` : "asked", ok: true });
       if (countdown) desk.orb("paused", undefined, `${title} in ${countdown}s`);
       const timer = setTimeout(
@@ -215,12 +270,39 @@ export class Cortex {
     const text = rawText.trim().slice(0, 4000);
     if (!text) return;
 
-    // A spoken "yes" / "no" answers a waiting approval instead of starting a new turn.
-    const pending = [...this.approvals.keys()].pop();
+    const lang = this.lang();
+    // A spoken answer to a waiting approval: yes, no, always, or "confirm" and the code.
+    const pending = this.pendingApproval();
     if (pending) {
-      if (/^((yes|yeah|ok(ay)?)[, ]+)?always( allow| do (it|that))?\b/i.test(text)) return void this.resolveApproval(pending, true, true);
-      if (/^(yes|yeah|yep|sure|ok(ay)?|go ahead|do it|send it|approve[d]?|confirm(ed)?|please do)\b/i.test(text)) return void this.resolveApproval(pending, true);
-      if (/^(no|nope|don't|do not|cancel|stop|wait|deny|reject)\b/i.test(text)) return void this.resolveApproval(pending, false);
+      const answer = parseAnswer(text, lang);
+      if (answer.kind !== "none") return void this.answerApproval(pending, answer, "voice");
+    }
+    const sp = this.session(sceneId);
+    const voiceCfg = this.config.get().voice;
+    const who = () => sp.active ?? scene.characters[0];
+    // a long silence: the conversation starts fresh (what was learned stays in memory)
+    const lastTs = sp.turns[sp.turns.length - 1]?.ts ?? 0;
+    if (voiceCfg.freshAfterHours > 0 && lastTs && Date.now() - lastTs > voiceCfg.freshAfterHours * 3_600_000) {
+      sp.turns = [];
+      sp.summary = "";
+      this.save(sceneId);
+    }
+    if (/^(?:(?:hey |ok )?ada[, ]+)?(start over|new conversation|fresh start|clear (the )?conversation|neues gespräch|von vorne|ابدأ من جديد)[.!]?$/i.test(text)) {
+      this.clearSession(sceneId);
+      return void this.sayLine(emit, who(), t(lang, "freshStart"));
+    }
+    if (/^(?:(?:hey |ok )?ada[, ]+)?(repeat( that)?|say (that|it) again|what did you (just )?say|wiederhole?( das)?|كرر)[.!?]?$/i.test(text)) {
+      const last = [...sp.turns].reverse().find((x) => x.speaker !== "user");
+      return void this.sayLine(emit, last?.speaker ?? who(), last ? last.text : t(lang, "nothingToRepeat"));
+    }
+    if (isMissedRequest(text)) {
+      const m = this.missed();
+      return void this.sayLine(emit, who(), m.say);
+    }
+    const helpTopic = isHelpRequest(text);
+    if (helpTopic) {
+      const page = findHelp(helpTopic);
+      if (page) return void this.sayLine(emit, who(), page.say);
     }
 
     this.interrupt(sceneId);
@@ -299,7 +381,7 @@ export class Cortex {
           emit({ type: "route", turnId, speakers: [id], reason: "instant command" });
           emit({ type: "speaking", turnId, characterId: id });
           const started = Date.now();
-          const hands: HandContext = { config: cfg, approve: (title, detail) => this.requestApproval(emit, id, ctrl.signal, title, detail) };
+          const hands: HandContext = { config: cfg, approve: (title, detail, level) => this.requestApproval(emit, id, ctrl.signal, title, detail, undefined, 0, level) };
           const result = stripImages(await runHand(instant.tool, instant.args, hands));
           const ok = !/^(failed|error|couldn|i couldn)/i.test(result) && !/stopped|paused/i.test(result);
           this.platform?.audit.record({ kind: "command", actor: id, name: instant.tool, args: instant.args, result: `${result} (${Date.now() - started} ms)`, ok });
@@ -417,11 +499,11 @@ export class Cortex {
       if ((perm === "ask" || risk) && !harmless) {
         const card = DESKTOP_TOOLS.has(name) ? describeDesktop(name, args as Record<string, any>) : { title: `Another app wants ADA to ${name.replace(/_/g, " ")}`, detail: JSON.stringify(args) };
         const seconds = perm === "allow" && risk === "send" ? cfg.hands.pilot?.countdown ?? 4 : 0;
-        const ok = await this.requestApproval(emit, me?.id ?? "ada", ctrl.signal, `${card.title} (asked by another app)`, card.detail, undefined, seconds);
+        const ok = await this.requestApproval(emit, me?.id ?? "ada", ctrl.signal, `${card.title} (asked by another app)`, card.detail, undefined, seconds, approvalLevel(name, risk));
         if (!ok) return audit("declined", false), { text: "The user said no, so it was not done.", images: [] };
       }
       desk.orb("working");
-      const hands: HandContext = { config: cfg, approve: (title, detail) => this.requestApproval(emit, me?.id ?? "ada", ctrl.signal, title, detail) };
+      const hands: HandContext = { config: cfg, approve: (title, detail, level) => this.requestApproval(emit, me?.id ?? "ada", ctrl.signal, title, detail, undefined, 0, level) };
       const raw = await runHand(name, args as Record<string, any>, hands);
       const { text, images } = takeImages(raw);
       audit(text, !/^(failed|error)/i.test(text));
@@ -432,9 +514,27 @@ export class Cortex {
     }
   }
 
+  /** The round-up since the user last asked, and mark it heard. */
+  missed(peek = false): { count: number; say: string; lines: string[] } {
+    const p = this.platform;
+    const since = this.seen.value.at || Date.now() - 24 * 3_600_000;
+    const m = summarizeMissed({
+      since,
+      inbox: p?.inbox.items ?? [],
+      audit: (p?.audit.list({ limit: 500 }) ?? []).map((a) => ({ ts: a.ts, kind: a.kind, ok: a.ok, name: a.name, result: a.result ?? "" })),
+      lang: this.lang(),
+    });
+    if (!peek) {
+      this.seen.value.at = Date.now();
+      this.seen.touch();
+    }
+    return m;
+  }
+
   /** Stop everything at once: every running turn, every pending approval, every screen action. */
   stopAll(reason = "Stopped.") {
     desk.stop(reason);
+    this.agentJobs.stopAll();
     for (const [sceneId, ctrl] of this.running) {
       ctrl.abort();
       this.running.delete(sceneId);
@@ -485,7 +585,7 @@ export class Cortex {
 
     const hands: HandContext = {
       config: cfg,
-      approve: (title, detail) => this.requestApproval(emit, me.id, signal, title, detail),
+      approve: (title, detail, level) => this.requestApproval(emit, me.id, signal, title, detail, undefined, 0, level),
     };
     const ctx: ToolContext = {
       me,
@@ -643,7 +743,8 @@ export class Cortex {
   private platformTools(cfg: ReturnType<ConfigStore["get"]>, headless: boolean): ToolDef[] {
     const p = this.platform;
     if (!p) return [];
-    const names: string[] = ["add_to_inbox"];
+    const names: string[] = ["add_to_inbox", "ada_help"];
+    if (!headless && detectAgents(cfg.platform.agents).length) names.push("coding_agents", "ask_coding_agent", "show_agent_output");
     if (p.knowledge.count) names.push("search_knowledge");
     if (p.skills().length) names.push("use_skill");
     if (!headless) names.push("delegate", "start_loop");
@@ -668,6 +769,9 @@ export class Cortex {
     const skills = p.skills();
     if (skills.length) out += `\n\nSkills you can load with use_skill when a task calls for one:\n${skills.map((s) => `- ${s.name}: ${truncate(s.description, 160)}`).join("\n")}`;
     if (!headless && p.automation) out += `\n\nYou can work on your own: schedule_task for reminders and routines, start_loop for longer goals, delegate to hand a job to someone. Results land in the user's inbox.`;
+    if (!headless && detectAgents(cfg.platform.agents).length) out += `\n\nCoding agents are installed (see coding_agents). For work inside a code project, hand it over with ask_coding_agent; it runs in the background and you'll report back.`;
+    const li = replyInstruction(cfg.voice.language);
+    if (li) out += `\n\n${li}`;
     return out;
   }
 
@@ -705,7 +809,7 @@ export class Cortex {
       const title = name === "run_command" ? "Run a terminal command" : name.startsWith("mcp__") ? `Use ${name.split("__")[1]}: ${name.split("__")[2]}` : `${o.me.name} wants to use ${name.replace(/_/g, " ")}`;
       const detail = name === "run_command" ? `${String(args.command ?? "")}\n\n${args.why ? `Why: ${args.why}\n` : ""}In: ${cfg.platform.shell.folder}` : JSON.stringify(args, null, 2);
       const card = DESKTOP_TOOLS.has(name) ? describeDesktop(name, args) : null;
-      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card?.title ?? title, card?.detail ?? detail, name === "run_command" || ["money", "permanent"].includes(riskOf(name, args) ?? "") ? undefined : name);
+      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card?.title ?? title, card?.detail ?? detail, name === "run_command" || ["money", "permanent"].includes(riskOf(name, args) ?? "") ? undefined : name, 0, approvalLevel(name, riskOf(name, args)));
       if (!ok) {
         audit("declined", false);
         return "The user said no (or didn't answer), so it was not done.";
@@ -719,7 +823,7 @@ export class Cortex {
         const card = describeDesktop(name, args);
         const seconds = risk === "send" ? pilot?.countdown ?? 4 : 0;
         const why = risk === "money" ? "This looks like it spends money." : risk === "permanent" ? "This deletes something for good: it can't be undone." : "This sends, posts or deletes something.";
-        const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card.title, `${card.detail}\n\n${why}`, undefined, seconds);
+        const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card.title, `${card.detail}\n\n${why}`, undefined, seconds, approvalLevel(name, risk));
         if (!ok) {
           audit("cancelled", false);
           return "The user cancelled it, so it was not done.";
@@ -801,6 +905,45 @@ export class Cortex {
         if (goal.length < 8) return "The goal needs to be a little more specific.";
         const l = p.automation.startLoop({ goal, characterId: o.me.id, everyMinutes: Number(args.every_minutes) || 20, maxRuns: Number(args.max_runs) || 10 });
         return `Started working on it in the background: every ${l.everyMinutes} minutes, up to ${l.maxRuns} runs. Progress and the result go to the inbox.`;
+      }
+      case "ada_help": {
+        const page = findHelp(String(args.question ?? ""));
+        return page ? `${page.title}\n${page.body}` : "No help page matches. Pages: " + (await import("./help.js")).HELP.map((h) => h.title).join(", ");
+      }
+      case "coding_agents": {
+        const found = detectAgents(cfg.platform.agents);
+        const jobs = this.agentJobs.jobs.slice(0, 5);
+        return `${found.length ? `Installed: ${found.map((a) => `${a.label} (${a.id})`).join(", ")}.` : "No coding agents found on this computer's PATH."}${jobs.length ? `\nLatest jobs:\n${jobs.map((j) => `- ${j.id} ${j.label} in ${j.project}: ${j.status}`).join("\n")}` : ""}`;
+      }
+      case "ask_coding_agent": {
+        const ag = cfg.platform.agents;
+        const found = detectAgents(ag);
+        if (!found.length) return "No coding agents are installed (Claude Code, Codex, Gemini CLI or Antigravity). Tell the user, and that they can add their own in Settings › Platform.";
+        const agent = pickAgent(found, typeof args.agent === "string" ? args.agent : undefined, ag.primary);
+        if (!agent) return `No agent called ${args.agent}. Installed: ${found.map((a) => a.id).join(", ")}.`;
+        const roots = [...ag.projectRoots, ...cfg.hands.folders];
+        const project = resolveProject(String(args.project ?? ""), roots);
+        if (!project) return `I couldn't find a project folder called "${args.project}". Ask the user which folder, or to add their projects folder in Settings › Platform › Coding agents.`;
+        const task = String(args.task ?? "").trim().slice(0, 8000);
+        if (task.length < 4) return "The job is empty.";
+        const name = project.split(/[\\/]/).pop() ?? project;
+        const lang = this.lang();
+        const { sceneId, session, cast, me, emit } = o;
+        const job = this.agentJobs.start(agent, project, task, ag.timeoutMinutes, (j) => {
+          const ok = j.status === "done";
+          p.audit.record({ kind: "agent", actor: me.id, name: `${j.label}: ${truncate(j.task, 60)}`, args: { project: j.project }, result: `${j.status} in ${Math.round(((j.ended ?? Date.now()) - j.started) / 1000)}s`, ok });
+          const head = t(lang, ok ? "agentDone" : "agentFailed", { agent: j.label, project: name });
+          this.report(sceneId, session, cast, me, me, head, `${head} ${gist(j.output) || "(no output)"}`, emit);
+        });
+        p.audit.record({ kind: "agent", actor: me.id, name: `${agent.label} started`, args: { project, task: truncate(task, 200) }, result: job.id, ok: true });
+        return `${t(lang, "agentStarted", { agent: agent.label, project: name })} (job ${job.id}). Tell the user that, briefly.`;
+      }
+      case "show_agent_output": {
+        const j = (typeof args.job === "string" && this.agentJobs.jobs.find((x) => x.id === args.job)) || this.agentJobs.jobs.find((x) => x.status !== "running") || this.agentJobs.jobs[0];
+        if (!j) return "No coding-agent jobs yet.";
+        if (!j.file) return `That job is still ${j.status}. So far:\n${truncate(j.output, 1500) || "(nothing yet)"}`;
+        const opened = await openWithSystem(j.file).then(() => `Opened the full output (${j.file}).`, (e: Error) => `Couldn't open it: ${e.message}. It's saved at ${j.file}.`);
+        return `${opened}\nThe end of it: ${gist(j.output)}`;
       }
       case "run_command": {
         if (!cfg.platform.shell.enabled) return "The terminal is switched off in Settings.";

@@ -7,6 +7,7 @@ import { existsSync, statSync } from "node:fs";
 import { extname } from "node:path";
 import { readFile } from "node:fs/promises";
 import { transcribe } from "../voice/index.js";
+import { approvalLevel, type Level } from "../cortex/confirm.js";
 import * as desk from "./desktop.js";
 import { accessRoots, allowed, findFiles, human, listFolder, makeFolder, moveItem, readText, searchRoots, trashItem, writable, writeDocument } from "./files.js";
 import { listMail, readMail, saveDraft, sendMail } from "./mail.js";
@@ -256,7 +257,7 @@ export const HAND_NAMES = Object.keys(HAND_TOOLS);
 export interface HandContext {
   config: AdaConfig;
   /** Ask the user. Resolves true only on an explicit yes. */
-  approve: (title: string, detail: string) => Promise<boolean>;
+  approve: (title: string, detail: string, level?: Level) => Promise<boolean>;
 }
 
 function account(cfg: AdaConfig, id?: string) {
@@ -275,7 +276,7 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
   desk.setPilot(cfg.hands.pilot);
   if (cfg.hands.pilot?.guide && GUIDE_BLOCKED.has(name)) return "Guide mode is on, so I don't click or type. Use point_at to show the user where it is and explain the steps.";
   const gate = async (needed: boolean, title: string, detail: string) => {
-    if (needed && !(await ctx.approve(title, detail))) throw new Error("you said no, so I left it");
+    if (needed && !(await ctx.approve(title, detail, approvalLevel(name, null)))) throw new Error("you said no, so I left it");
   };
   try {
     switch (name) {

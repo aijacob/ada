@@ -3,6 +3,55 @@ import { join } from "node:path";
 import type { McpServerSpec } from "./platform/mcp.js";
 import { DEFAULT_PILOT, type Pilot } from "./hands/desktop.js";
 import { readJson, writeJsonAtomic } from "./util/json-store.js";
+import { DEFAULT_REMOTE, normRemote, type RemoteSettings } from "./hands/remote.js";
+import { DEFAULT_DUCK, normDuck, type DuckSettings } from "./hands/duck.js";
+import { DEFAULT_AGENTS, normAgents, type AgentsSettings } from "./hands/agents.js";
+import { isLang, type Lang } from "./voice/i18n.js";
+
+/** How ADA listens and speaks when you're not looking at the screen. */
+export interface VoiceSettings {
+  /** The language ADA listens in, replies in and says her own lines in. */
+  language: Lang;
+  /** Read out only the first few sentences; code, tables and long lists stay on screen. */
+  short: boolean;
+  /** A click when you press, a rising tone when ADA starts listening, a falling one when she stops. */
+  cues: boolean;
+  /** Lower other apps' sound while ADA listens or speaks. */
+  duck: DuckSettings;
+  /** Give the transcriber nearby file names, and fix spoken file names afterwards. */
+  filenameHints: boolean;
+  /** Headphone and keyboard media keys as a remote. */
+  remote: RemoteSettings;
+  /** Start the conversation fresh after this many hours of silence (0 = never). */
+  freshAfterHours: number;
+  /** The small walking ADA on the desktop. */
+  buddy: { enabled: boolean; pack: string };
+}
+
+export const DEFAULT_VOICE: VoiceSettings = {
+  language: "en",
+  short: true,
+  cues: true,
+  duck: { ...DEFAULT_DUCK },
+  filenameHints: true,
+  remote: JSON.parse(JSON.stringify(DEFAULT_REMOTE)),
+  freshAfterHours: 12,
+  buddy: { enabled: false, pack: "" },
+};
+
+export function normVoice(x: any): VoiceSettings {
+  const h = Number(x?.freshAfterHours);
+  return {
+    language: isLang(x?.language) ? x.language : "en",
+    short: x?.short !== false,
+    cues: x?.cues !== false,
+    duck: normDuck(x?.duck),
+    filenameHints: x?.filenameHints !== false,
+    remote: normRemote(x?.remote),
+    freshAfterHours: Number.isFinite(h) ? Math.max(0, Math.min(168, Math.round(h))) : DEFAULT_VOICE.freshAfterHours,
+    buddy: { enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
+  };
+}
 
 /**
  * One entry in the brain chain. ADA tries the chain top to bottom and falls
@@ -92,6 +141,7 @@ export interface AdaConfig {
   };
   commands: UserCommand[];
   platform: PlatformConfig;
+  voice: VoiceSettings;
 }
 
 export type Permission = "ask" | "allow" | "deny";
@@ -108,6 +158,8 @@ export interface PlatformConfig {
   mcp: McpServerSpec[];
   /** Per tool or per app: ask before using, allow, or deny. Keys: tool names, "mcp:<server>", "app:<name>". */
   permissions: Record<string, Permission>;
+  /** Coding agents ADA can hand jobs to (Claude Code, Codex, Gemini CLI, Antigravity, your own). */
+  agents: AgentsSettings;
 }
 
 const home = homedir();
@@ -179,7 +231,8 @@ export const DEFAULT_CONFIG: AdaConfig = {
     whatsapp: { autoSend: false },
     ask: { open: true, readFiles: false, web: false, readMail: false },
   },
-  platform: { automation: true, knowledgeContext: true, shell: { enabled: false, folder: join(home, "Documents"), timeoutSeconds: 30 }, mcp: [], permissions: {} },
+  platform: { automation: true, knowledgeContext: true, shell: { enabled: false, folder: join(home, "Documents"), timeoutSeconds: 30 }, mcp: [], permissions: {}, agents: { ...DEFAULT_AGENTS } },
+  voice: DEFAULT_VOICE,
   commands: [
     {
       id: "good-morning",
@@ -351,6 +404,7 @@ function normPlatform(x: any): PlatformConfig {
     },
     mcp,
     permissions: perms,
+    agents: normAgents(x?.agents),
   };
 }
 
@@ -404,6 +458,7 @@ export class ConfigStore {
     c.hands.mail = (c.hands.mail as any[]).map(normMail).filter((m): m is MailAccount => !!m).slice(0, 5);
     c.hands.contacts = (c.hands.contacts as any[]).map(normContact).filter((x): x is Contact => !!x).slice(0, 500);
     c.platform = normPlatform(raw?.platform);
+    c.voice = normVoice(raw?.voice);
     c.commands = (Array.isArray(raw?.commands) ? raw.commands : DEFAULT_CONFIG.commands).map(normCommand).filter((x: UserCommand | null): x is UserCommand => !!x).slice(0, 200);
     return c;
   }
@@ -469,7 +524,7 @@ export class ConfigStore {
       return out;
     };
     const merged = keepSecrets(patch, this.stored);
-    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) } } });
+    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
     writeJsonAtomic(this.path, this.stored);
   }
 }

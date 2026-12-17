@@ -31,8 +31,11 @@ export async function synthesize(cfg: AdaConfig, c: Character, text: string): Pr
   throw new Error("This character speaks with the browser voice");
 }
 
-/** Transcribe recorded audio with any OpenAI-compatible Whisper endpoint. */
-export async function transcribe(cfg: AdaConfig, audio: Buffer, mime: string): Promise<string> {
+/**
+ * Transcribe recorded audio with any OpenAI-compatible Whisper endpoint.
+ * `hints` (nearby file names) and `language` make names and non-English speech come out right.
+ */
+export async function transcribe(cfg: AdaConfig, audio: Buffer, mime: string, o: { hints?: string; language?: string } = {}): Promise<string> {
   // Groq and OpenAI both serve Whisper; Groq's is free-tier friendly and fast.
   const groq = brain(cfg, "groq");
   const oa = brain(cfg, "openai");
@@ -42,6 +45,8 @@ export async function transcribe(cfg: AdaConfig, audio: Buffer, mime: string): P
   const ext = mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "mp4" : mime.includes("wav") ? "wav" : "webm";
   form.append("file", new Blob([new Uint8Array(audio)], { type: mime }), `speech.${ext}`);
   form.append("model", process.env.ADA_STT_MODEL || pick.model);
+  if (o.language) form.append("language", o.language);
+  if (o.hints) form.append("prompt", o.hints.slice(0, 800));
   const res = await fetch(pick.baseUrl.replace(/\/+$/, "") + "/audio/transcriptions", {
     method: "POST",
     headers: { authorization: `Bearer ${pick.apiKey}` },

@@ -9,6 +9,7 @@ import { api } from "./api";
 import { h, store, toast } from "./dom";
 import { KOKORO_VOICES } from "./kokoro";
 import { micProblem } from "./voice";
+import { teachNameControl } from "./wakename";
 
 type Ctx = {
   app: any;
@@ -359,6 +360,7 @@ export async function runSetup(ctx: Ctx): Promise<void> {
         h("h2", null, "Hands-free"),
         tog("Keep listening all the time", handsFree, (v) => (handsFree = v)),
         tog("Only answer when you say my name (“Ada, …”)", wakeWord, (v) => (wakeWord = v)),
+        teachNameControl(app.listener),
         tog("Headset buttons (Play/Pause talks to me, Next allows, Previous denies)", remote, (v) => (remote = v)),
         tog("Desktop buddy (a small me walking along the bottom of the screen)", buddy, (v) => (buddy = v)),
         login === null ? null : tog("Start with my computer", login, (v) => (login = v)),

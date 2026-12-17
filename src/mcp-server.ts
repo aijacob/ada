@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
  * bypasses what the user allowed.
  */
 
-const VERSION = "1.7.1";
+const VERSION = "1.7.2";
 
 interface Endpoint {
   url: string;

@@ -206,19 +206,23 @@ export class Speaker {
 /** Splits a token stream into speakable sentences. */
 export class SentenceBuffer {
   private buf = "";
+  private first = true;
   constructor(private out: (sentence: string) => void) {}
   push(t: string) {
     this.buf += t;
     for (;;) {
-      const m = this.buf.match(/^([\s\S]*?[.!?…](?:["')\]]*)\s+|[\s\S]*?\n+|[\s\S]{140,}?[,;:]\s+)/);
+      // the first piece can end at a comma: her voice starts while the rest is still being written
+      const m = this.buf.match(this.first ? /^([\s\S]*?[.!?…](?:["')\]]*)\s+|[\s\S]*?\n+|[\s\S]{24,}?[,;:]\s+)/ : /^([\s\S]*?[.!?…](?:["')\]]*)\s+|[\s\S]*?\n+|[\s\S]{140,}?[,;:]\s+)/);
       if (!m) break;
       this.out(m[1].trim());
+      this.first = false;
       this.buf = this.buf.slice(m[0].length);
     }
   }
   flush() {
     if (this.buf.trim()) this.out(this.buf.trim());
     this.buf = "";
+    this.first = true;
   }
 }
 
@@ -245,13 +249,15 @@ export class Listener {
   private paused = false;
   private stream?: MediaStream;
   private ctx?: AudioContext;
-  private proc?: ScriptProcessorNode;
+  private proc?: AudioNode;
   private chunks: Float32Array[] = [];
   private speaking = false;
   private silentFor = 0;
   private speechFor = 0;
+  /** how loud this stretch of speech has been: it has ended once the sound drops well below that */
+  private segPeak = 0;
   /** the room's quiet level, learned as she listens (a headset mic is much quieter than a laptop's) */
-  private floor = 0.004;
+  private floor = 0.002;
   /** the last moments before speech starts, so the first word ("Ada…") isn't cut off */
   private preroll: Float32Array[] = [];
   private pausedAt = 0;
@@ -358,15 +364,11 @@ export class Listener {
     this.ctx = new AudioContext({ sampleRate: 16000 });
     // a page that wasn't clicked yet starts its audio suspended: nothing would ever be heard
     if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
-    const src = this.ctx.createMediaStreamSource(this.stream);
-    const proc = this.ctx.createScriptProcessor(4096, 1, 1);
-    this.proc = proc;
     const frameSec = 4096 / 16000;
     const pushToTalk = !this.handsFree;
     if (pushToTalk) this.speaking = true;
-    proc.onaudioprocess = (e) => {
+    const onFrame = (data: Float32Array) => {
       if (!this.live) return;
-      const data = new Float32Array(e.inputBuffer.getChannelData(0));
       let sum = 0;
       for (const v of data) sum += v * v;
       const rms = Math.sqrt(sum / data.length);
@@ -381,11 +383,15 @@ export class Listener {
       // learn the room: drop quickly to quiet moments, rise slowly with a steady hum or fan
       if (!this.speaking) this.floor = rms < this.floor ? this.floor * 0.7 + rms * 0.3 : this.floor * 0.98 + rms * 0.02;
       else this.floor = this.floor * 0.995 + Math.min(rms, this.floor * 2) * 0.005;
-      const loud = rms > (this.speaking ? this.threshold * 0.6 : this.threshold);
+      // still talking: above the room's level, and not far below how loud you were a moment ago
+      // (a microphone's automatic gain can lift the room after you stop; the drop still shows)
+      if (this.speaking) this.segPeak = Math.max(rms, this.segPeak * 0.9);
+      const loud = this.speaking ? rms > Math.max(this.threshold * 0.6, this.segPeak * 0.1) : rms > this.threshold;
       if (loud) {
         if (!this.speaking) {
           this.speaking = true;
           this.speechFor = 0;
+          this.segPeak = rms;
           // keep the half second before the voice crossed the line: that's usually her name
           this.chunks.push(...this.preroll);
           this.preroll = [];
@@ -403,10 +409,9 @@ export class Listener {
         if (this.preroll.length > 2) this.preroll.shift();
       }
       // a pause ends the request; so does a very long stretch (a noisy room never goes quiet)
-      if (this.speaking && (this.silentFor > 0.9 || this.speechFor > 15)) void this.endSegment();
+      if (this.speaking && (this.silentFor > 0.65 || this.speechFor > 15)) void this.endSegment();
     };
-    src.connect(proc);
-    proc.connect(this.ctx.destination);
+    this.proc = await micCapture(this.ctx, this.stream, onFrame);
     this.captureEngine = eng;
   }
   private captureEngine: "server" | "local" = "server";
@@ -427,7 +432,8 @@ export class Listener {
     this.ev.onState(this.live, true);
     try {
       const text = this.captureEngine === "local" ? await this.transcribeLocal(pcm) : await this.transcribeServer(pcm);
-      if (text && !/^\[.*\]$|^\(.*\)$/.test(text)) this.ev.onFinal(text);
+      // the recogniser sometimes invents things from noise: "[music]", or one word over and over
+      if (text && !/^\[.*\]$|^\(.*\)$/.test(text) && !/\b((?:[\p{L}']+[\s,]+){0,2}[\p{L}']+)\b(?:[\s,.!?-]+\1\b){3,}/iu.test(text)) this.ev.onFinal(text);
       else this.ev.onInterim("");
     } catch (e) {
       this.ev.onError((e as Error).message);
@@ -455,8 +461,15 @@ export class Listener {
       await setupRuntime(tf.env);
       // the desktop app ships the quantised model, which runs on the CPU; otherwise use the GPU when there is one
       const local = await localModels();
-      const device = !local && (navigator as any).gpu ? "webgpu" : "wasm";
-      this.whisper = await tf.pipeline("automatic-speech-recognition", "onnx-community/whisper-base", { device, dtype: device === "webgpu" ? "fp32" : "q8" });
+      if (!local && (navigator as any).gpu) {
+        try {
+          this.whisper = await tf.pipeline("automatic-speech-recognition", "onnx-community/whisper-base", { device: "webgpu", dtype: "fp32" });
+          return this.whisper;
+        } catch {
+          /* no usable graphics card: the CPU works everywhere */
+        }
+      }
+      this.whisper = await tf.pipeline("automatic-speech-recognition", "onnx-community/whisper-base", { device: "wasm", dtype: "q8" });
       return this.whisper;
     })();
     this.whisperLoading.catch(() => (this.whisperLoading = null));
@@ -476,6 +489,33 @@ export class Listener {
     const asr = this.whisper ?? (await this.loadWhisper());
     const out = await asr(pcm, { language: this.language, task: "transcribe" });
     return String(out?.text ?? "").trim();
+  }
+}
+
+/**
+ * Read the microphone in chunks of 4096 samples. On the audio thread (an AudioWorklet) when it can:
+ * the older way runs on the page's own thread, and when that's busy drawing ADA or transcribing,
+ * the browser drops pieces of audio and the recogniser hears nonsense.
+ */
+export async function micCapture(ctx: AudioContext, stream: MediaStream, onFrame: (data: Float32Array) => void): Promise<AudioNode> {
+  const src = ctx.createMediaStreamSource(stream);
+  // a silent output keeps the graph running without playing the microphone back
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  mute.connect(ctx.destination);
+  try {
+    await ctx.audioWorklet.addModule("/capture-worklet.js");
+    const node = new AudioWorkletNode(ctx, "ada-capture", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+    node.port.onmessage = (e) => onFrame(e.data as Float32Array);
+    src.connect(node);
+    node.connect(mute);
+    return node;
+  } catch {
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = (e) => onFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(proc);
+    proc.connect(mute);
+    return proc;
   }
 }
 

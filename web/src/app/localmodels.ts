@@ -42,8 +42,8 @@ export async function setupRuntime(env: any) {
   try {
     env.backends.onnx.wasm.wasmPaths = "/ort/";
     // threads only work when the page is cross-origin isolated; ADA's own server sets that up
-    // two threads: quick enough for speech, and the rest of the computer stays free
-    env.backends.onnx.wasm.numThreads = (globalThis as any).crossOriginIsolated ? Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) - 2)) : 1;
+    // up to four threads (half the computer's): hearing and speaking quickly, with the rest of the computer free
+    env.backends.onnx.wasm.numThreads = (globalThis as any).crossOriginIsolated ? Math.min(4, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2))) : 1;
   } catch {
     /* older runtime */
   }

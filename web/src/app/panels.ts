@@ -3,6 +3,7 @@ import { api } from "./api";
 import { $, debounce, h, icon, store, toast } from "./dom";
 import { IN_WINDOW_MODELS } from "./webllm";
 import { KOKORO_VOICES, kokoro } from "./kokoro";
+import { teachNameControl } from "./wakename";
 
 /* ---------------- drawer shell ---------------- */
 
@@ -621,7 +622,9 @@ function handsFreeSection() {
     toggle("Headset buttons (Play/Pause, Next, Previous drive ADA)", !!v.remote.enabled, (x) => (v.remote.enabled = x)),
     h("p", { class: "muted" }, "While on, the media keys belong to ADA; set a gesture to “Pass to music player” to keep it for your music. A button never approves sending, spending or deleting."),
     grid,
-    toggle("Desktop buddy (a small ADA who walks along the bottom of the screen)", !!v.buddy.enabled, (x) => (v.buddy.enabled = x)),
+    toggle("Desktop buddy (a small ADA who sits in the corner of the screen)", !!v.buddy.enabled, (x) => (v.buddy.enabled = x)),
+    h("h4", null, "Her name, the way you say it"),
+    teachNameControl(app.listener),
     h("button", { class: "b primary", onclick: () => saveConfig({ voice: v }, "Hands-free settings saved.") }, "Save"),
   );
 }

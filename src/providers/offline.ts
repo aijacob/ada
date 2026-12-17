@@ -89,7 +89,7 @@ export function toYou(fact: string): string {
 }
 
 function lastUser(messages: ChatMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return messages[i].content;
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return String(messages[i].content).replace(/\n*<context>[\s\S]*<\/context>\s*$/, "");
   return "";
 }
 

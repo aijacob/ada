@@ -469,8 +469,9 @@ test("the offline brain never answers with a bare filler", async () => {
 test("local brain: model size follows memory, remote brains are left alone", async () => {
   const { modelForMemory, ensureLocalBrain } = await import("../dist/server/hands/localbrain.js");
   const GB = 1024 ** 3;
-  assert.equal(modelForMemory(32 * GB), "qwen2.5:7b");
-  assert.equal(modelForMemory(8 * GB), "qwen2.5:3b");
+  // a CPU-only computer gets a light, quick model however much memory it has
+  assert.equal(modelForMemory(32 * GB), "qwen3:4b-instruct-2507-q4_K_M");
+  assert.equal(modelForMemory(8 * GB), "qwen3:4b-instruct-2507-q4_K_M");
   assert.equal(modelForMemory(4 * GB), "qwen2.5:1.5b");
   const seen = [];
   const st = await ensureLocalBrain({ baseUrl: "https://example.com/v1", model: "x", install: false, onStatus: (s) => seen.push(s.state) });

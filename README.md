@@ -170,6 +170,18 @@ ADA works without the screen, from your headphones and your voice.
 - **Desktop buddy.** A small ADA walks along the bottom of your screen, climbs its edges, sits, naps when nothing is happening, and stops to listen when you talk to her. Drag her anywhere, and double-click to open ADA. You can import a sprite pack: Shimeji-style `shime1.png…`, or frames named `stand`, `walk1`, `sit`, `climb1`, `sleep`.
 - **Your whole computer.** "Open my PC", "open Downloads", "open Settings", "open the Recycle Bin" and "open D drive" all work. With access set to the whole computer (the default), any installed app opens without a question, and file searches cover your folders first, then your other drives. Passwords, keys and wallets stay off-limits.
 - **Always aware of the screen.** Every time you talk, ADA reads the window in front, the other open windows and the buttons and fields in view, so "this" and "that" make sense to any brain, even a small local one. Looking never asks; clicking and typing do.
+- **Keyboard and clicks by voice.** "Type hello world", "press control s", "press alt tab" and "click Save" run straight away with any brain. Anything that sends, pays or deletes still asks first.
+- **Troubleshoot.** Settings › Troubleshoot (or "Ada, run diagnostics") checks:
+  - the brain and how fast it answers;
+  - the local model;
+  - speech;
+  - the screen and keyboard helper;
+  - email;
+  - memory.
+
+  "Fix everything I can" restarts whatever has fallen over, "Ask ADA to diagnose" has her brain read the report and explain it, and a report (with secrets removed) is one click from a GitHub issue. Every few minutes she also checks herself quietly and restarts what's stuck.
+- **Light on your computer.** Light performance is the default: the figure draws at a gentle frame rate and resolution, and slows almost to a stop behind other apps. Speech uses two threads, and PowerShell stays warm instead of starting for every action. The local brain is sized to the machine: a quick 4B model on a CPU, and a stronger 30B-A3B mixture-of-experts model when there's a graphics card to carry it.
+- **Desktop buddy and pet.** A small ADA of light walks the bottom of your screen with her cat (or a fox, frog or slime, from CC0 pixel art; see desktop/pets/CREDITS.md).
 - **Browsing by voice.** Say "open YouTube", "go to Gmail", "google flights to Kochi", "play lofi on YouTube" or "directions to Dubai Mall", and the page opens in your browser straight away.
 - **Email by voice.** Say "Email Gautham saying the deck is ready." With your account connected (just type the address in Settings; ADA works out the servers, including Zoho and Microsoft 365 on your own domain), she sends it directly. With no account, she opens Gmail, Outlook on the web or your mail app with the email filled in, and presses Send only once she can see that compose window. Either way you see it first and approve it.
 - **Built-in help.** Say "help with headset buttons" or any topic, or run `ada help <question>`. All the pages are in [docs/HELP.md](docs/HELP.md).

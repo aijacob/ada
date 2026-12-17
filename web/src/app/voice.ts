@@ -358,7 +358,8 @@ export class Listener {
         this.chunks.push(data);
         return;
       }
-      if (rms > 0.018) {
+      // a clear voice, not background hum or a fan: transcribing noise would keep the CPU busy
+      if (rms > 0.024) {
         if (!this.speaking) {
           this.speaking = true;
           this.ev.onSpeechStart();
@@ -380,7 +381,7 @@ export class Listener {
     this.speaking = !this.handsFree && this.live;
     this.silentFor = 0;
     const len = chunks.reduce((n, c) => n + c.length, 0);
-    if (len < 16000 * 0.35) return;
+    if (len < 16000 * 0.6) return;
     const pcm = new Float32Array(len);
     let o = 0;
     for (const c of chunks) (pcm.set(c, o), (o += c.length));

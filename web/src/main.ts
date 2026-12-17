@@ -783,6 +783,11 @@ function enter() {
 
 async function boot() {
   app.stage = new Stage($("#stage")!);
+  // light by default: the figure draws gently and the rest of the computer stays quick
+  app.stage.setPerformance(store.get("perf", "light"));
+  window.addEventListener("focus", () => app.stage.setFocused(true));
+  window.addEventListener("blur", () => app.stage.setFocused(document.body.classList.contains("compact")));
+  for (const ev of ["route", "speaking", "token", "say", "approval"]) app.link.on(ev, () => app.stage.poke(4000));
   app.webllm = new InWindowModel(app.link);
   (window as any).ada = app;
   app.link.sceneId = app.sceneId;

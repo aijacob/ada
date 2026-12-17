@@ -33,9 +33,12 @@ import { runShell, screenCommand } from "./platform/screen.js";
 import { loadSkills, type Skill } from "./platform/skills.js";
 import { readText } from "./hands/files.js";
 import { ensureLocalBrain, type SetupStatus } from "./hands/localbrain.js";
+import { report as healthReport, runChecks, summary as healthSummary, type Check } from "./platform/health.js";
+import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desktop.js";
+import { warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.6.0";
+export const VERSION = "1.7.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -101,6 +104,8 @@ export function startServer(o: ServerOptions) {
   }
   const config = new ConfigStore(o.dataDir);
   configureDesktop({ shotDir: join(o.dataDir, "shots"), hooks: o.desktop ?? {} });
+  // the desktop app keeps one PowerShell warm, so actions on Windows are quick from the start
+  if (o.desktop) warmUp();
   const characters = new CharacterStore(join(o.rootDir, "characters"), o.dataDir, join(o.rootDir, "scenes"));
   const memory = new MemoryStore(o.dataDir);
   const bridge = new BrowserBridge();
@@ -238,6 +243,37 @@ export function startServer(o: ServerOptions) {
     const [area, id] = parts;
 
     if (area === "health") return send(res, 200, { ok: true, version: VERSION });
+
+    // troubleshoot: run the checks, fix one thing or everything, a report, a diagnosis
+    if (area === "troubleshoot") {
+      if (!id && method === "GET") return send(res, 200, { checks: await runChecks(healthDeps()) });
+      if (id === "fix" && method === "POST") {
+        const b = await json(req);
+        const r = repairs[String(b?.id ?? "")];
+        if (!r) return send(res, 404, { error: "unknown repair" });
+        await r.run();
+        return send(res, 200, { done: r.label, checks: await runChecks(healthDeps()) });
+      }
+      if (id === "fixall" && method === "POST") return send(res, 200, await healAll());
+      if (id === "report" && method === "GET") {
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+        return res.end(healthReport(await runChecks(healthDeps()), { version: VERSION, platform: `${process.platform} ${process.arch}`, logFile: process.env.ADA_LOG_FILE }));
+      }
+      if (id === "diagnose" && method === "POST") {
+        const text = healthReport(await runChecks(healthDeps()), { version: VERSION, platform: `${process.platform} ${process.arch}`, logFile: process.env.ADA_LOG_FILE });
+        const answer = await cortex
+          .brain()
+          .complete(
+            [
+              { role: "system", content: "You are ADA's repair assistant. ADA is a desktop assistant app (Electron, a local Ollama brain, built-in speech, PowerShell for screen and keyboard on Windows). Read the health report and recent log lines. Say what is most likely wrong, in plain words, and give the user up to five concrete steps to fix it, most likely first. Mention ADA's own buttons (Troubleshoot › Fix everything, Settings › Brains, Settings › Hands, Run setup again) where they help. No preamble." },
+              { role: "user", content: text.slice(0, 12000) },
+            ],
+            { maxTokens: 700, temperature: 0.2 },
+          )
+          .catch(() => "");
+        return send(res, 200, { answer: answer || "No brain could look at it right now. Use Fix everything, or send the report.", report: text });
+      }
+    }
 
     // the local brain's setup: where it is, and try again
     if (area === "setup" && method === "GET") return send(res, 200, setupStatus);
@@ -812,6 +848,60 @@ export function startServer(o: ServerOptions) {
     broadcastAll({ type: "brain-ready", model: st.model });
   }
   if (o.desktop) setTimeout(() => void setUpLocalBrain().catch((e) => log.warn("local brain setup failed", e.message)), 2500);
+
+  /* ---------------- troubleshoot: checks, repairs, and healing by itself ---------------- */
+  const healthDeps = () => ({
+    brains: () => config.get().brains.map((b) => ({ id: b.id, kind: b.kind, label: b.label, enabled: b.enabled, baseUrl: b.baseUrl, model: b.model, usable: ConfigStore.usable(b) })),
+    brainNow: () => ({ label: cortex.brain().label, offline: cortex.brain().offline }),
+    webDir,
+    desktop: !!o.desktop,
+    ps: process.platform === "win32" && o.desktop ? { alive: psHost.alive, broken: psHost.broken, started: psHost.started, served: psHost.served, ping: psPing } : undefined,
+    screen: o.desktop && config.get().hands.enabled ? async () => { const t = performance.now(); await screenContext(0); return Math.round(performance.now() - t); } : undefined,
+    mailAccounts: () => config.get().hands.mail.length,
+    setup: () => setupStatus,
+    logFile: process.env.ADA_LOG_FILE,
+  });
+  const repairs: Record<string, { label: string; run: () => Promise<void> }> = {
+    "ps-restart": { label: "restarted the screen helper", run: async () => psRestart() },
+    "brain-restart": { label: "restarted the brain", run: async () => { cortex.refresh(); await setUpLocalBrain(true).catch(() => {}); cortex.refresh(); } },
+    "brain-setup": { label: "set up the local brain", run: async () => { await setUpLocalBrain(true).catch(() => {}); } },
+    unstick: { label: "cleared a stuck task", run: async () => { cortex.stopAll("Reset."); beginRun(); } },
+  };
+  /** Check, fix everything fixable, check again. */
+  async function healAll(): Promise<{ checks: Check[]; fixed: string[]; say: string }> {
+    let checks = await runChecks(healthDeps());
+    const fixed: string[] = [];
+    const todo = [...new Set(checks.filter((c) => c.state === "fail" && c.fix).map((c) => c.fix!.id))];
+    for (const id of todo) {
+      const r = repairs[id];
+      if (!r) continue;
+      try {
+        await r.run();
+        fixed.push(r.label);
+      } catch (e) {
+        log.warn(`repair ${id} failed: ${(e as Error).message}`);
+      }
+    }
+    if (fixed.length) checks = await runChecks(healthDeps());
+    return { checks, fixed, say: healthSummary(checks, fixed) };
+  }
+  cortex.troubleshoot = async () => (await healAll()).say;
+  // every few minutes, quietly: if the brain or the screen helper has fallen over, bring it back
+  if (o.desktop) {
+    const watch = setInterval(async () => {
+      try {
+        if (process.platform === "win32" && psHost.broken > 0) (psRestart(), log.info("healed: screen helper restarted"));
+        if (cortex.brain().offline && config.get().brains.some((b) => b.id === "ollama" && b.enabled)) {
+          cortex.refresh();
+          await setUpLocalBrain(true).catch(() => {});
+          log.info("healed: local brain restarted");
+        }
+      } catch {
+        /* the watchdog never takes ADA down */
+      }
+    }, 3 * 60_000);
+    watch.unref?.();
+  }
 
   server.listen(o.port, o.host, () => {
     const shown = isLoopback(o.host) ? "localhost" : o.host;

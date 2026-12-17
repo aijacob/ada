@@ -10,6 +10,15 @@ import { skyFrag, skyVert, strokeFrag, strokeVert } from "./shaders";
 
 const WORLD_H = 2.5; // visible world units, top to bottom
 
+export type PerfMode = "light" | "balanced" | "full";
+type Perf = { dpr: number; maxWidth: number; fps: number; idleFps: number; bgFps: number; power: "low-power" | "high-performance" };
+/** Light keeps the computer responsive; full is for a strong graphics card. */
+export const PERF: Record<PerfMode, Perf> = {
+  light: { dpr: 1, maxWidth: 1600, fps: 30, idleFps: 12, bgFps: 3, power: "low-power" },
+  balanced: { dpr: 1.5, maxWidth: 2400, fps: 45, idleFps: 24, bgFps: 6, power: "high-performance" },
+  full: { dpr: 2, maxWidth: 4000, fps: 60, idleFps: 60, bgFps: 20, power: "high-performance" },
+};
+
 /**
  * The stage: a nebula sky, drifting silk ribbons, bloom, and one to four
  * light figures laid out side by side. Inactive characters dim and turn
@@ -38,6 +47,10 @@ export class Stage {
   quality: "high" | "low" = "high";
   private insetPx = 0;
   private shift = 0;
+  private perf: Perf = PERF.light;
+  private activeUntil = 0;
+  private focused = true;
+  private lastFrame = 0;
 
   /** Keep figures centred in the visible area when a side panel covers part of the screen. */
   setInset(rightPx: number) {
@@ -45,11 +58,11 @@ export class Stage {
   }
 
   constructor(private host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: this.perf.power, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.toneMapping = THREE.NeutralToneMapping; // keeps saturated light saturated (ACES bleaches it toward white)
-    this.renderer.toneMappingExposure = 1.4;
+    this.renderer.toneMappingExposure = 1.22;
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.OrthographicCamera(-1, 1, WORLD_H / 2, -WORLD_H / 2, -10, 10);
     this.camera.position.z = 5;
@@ -104,6 +117,7 @@ export class Stage {
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("pointermove", (e) => {
       this.pointer = { x: (e.clientX / window.innerWidth) * 2 - 1, y: (e.clientY / window.innerHeight) * 2 - 1, at: performance.now() };
+      this.poke(1500);
     });
     this.resize();
   }
@@ -126,7 +140,32 @@ export class Stage {
     this.scene.add(this.ribbons);
   }
 
+  /** How sharp to draw: capped, and never wider than the performance mode allows. */
+  private pixelRatio() {
+    const w = this.host.clientWidth || window.innerWidth;
+    return Math.max(0.5, Math.min(window.devicePixelRatio, this.perf.dpr, this.perf.maxWidth / Math.max(1, w)));
+  }
+
+  /** Light (the default), balanced or full: how hard ADA's window works the graphics card. */
+  setPerformance(mode: PerfMode) {
+    this.perf = PERF[mode] ?? PERF.light;
+    this.renderer.setPixelRatio(this.pixelRatio());
+    this.resize();
+  }
+
+  /** Something is happening (talking, listening, the pointer moved): draw at full rate for a while. */
+  poke(ms = 3000) {
+    this.activeUntil = Math.max(this.activeUntil, performance.now() + ms);
+  }
+
+  /** ADA's window is in front or not; behind other apps she barely draws. */
+  setFocused(on: boolean) {
+    this.focused = on;
+    if (on) this.poke(1500);
+  }
+
   resize() {
+    this.renderer.setPixelRatio(this.pixelRatio());
     const w = this.host.clientWidth || window.innerWidth,
       h = this.host.clientHeight || window.innerHeight;
     const aspect = w / h;
@@ -150,13 +189,17 @@ export class Stage {
     if (!n) return;
     const aspect = this.camera.right / (WORLD_H / 2);
     const worldW = WORLD_H * aspect;
-    const scale = n === 1 ? (aspect < 0.8 ? 0.85 : 1.2) : Math.min(0.9, ((worldW / n) * 0.96) / 1.95);
+    // alone, she stands a little further back: the whole head, shoulders and chest in view,
+    // clear of the top bar and the talk bar, instead of a close-up that fills the screen
+    const scale = n === 1 ? (aspect < 0.8 ? 0.8 : 0.98) : Math.min(0.9, ((worldW / n) * 0.96) / 1.95);
+    // a large figure blooms more, so the glow is eased off to keep her lines crisp
+    this.bloom.strength = n === 1 ? 0.62 : 0.8;
     const spacing = Math.min(worldW / n, 1.6 * scale + 0.15);
     this.order.forEach((id, i) => {
       const f = this.figures.get(id);
       if (!f) return;
       f.scale.setScalar(scale);
-      f.position.set((i - (n - 1) / 2) * spacing + this.shift, n === 1 ? -0.16 : -0.18, 0);
+      f.position.set((i - (n - 1) / 2) * spacing + this.shift, n === 1 ? -0.06 : -0.18, 0);
       f.setPixelScale(((this.renderer.domElement.height / WORLD_H) * scale) / (window.devicePixelRatio > 1 ? 1 : 1));
     });
   }
@@ -232,11 +275,22 @@ export class Stage {
   }
 
   start() {
-    const loop = () => {
+    // the frame rate follows what's happening: full while ADA talks or listens, a gentle idle
+    // rate otherwise, and only a few frames a second when her window is behind other apps
+    const loop = (t: number) => {
       this.raf = requestAnimationFrame(loop);
+      const fps = !this.focused ? this.perf.bgFps : t < this.activeUntil || this.busy() ? this.perf.fps : this.perf.idleFps;
+      if (t - this.lastFrame < 1000 / fps - 4) return;
+      this.lastFrame = t;
       this.frame();
     };
-    loop();
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  /** Any figure doing something (talking, listening, thinking, weaving in)? */
+  private busy() {
+    for (const f of this.figures.values()) if ((f as any).state && (f as any).state !== "idle") return true;
+    return false;
   }
 
   stop() {
@@ -244,7 +298,14 @@ export class Stage {
   }
 
   frame(dtOverride?: number) {
-    const dt = Math.min(0.05, dtOverride ?? this.clock.getDelta());
+    // at a low frame rate the time step is bigger; the figures still move in small steps
+    const total = Math.min(0.5, dtOverride ?? this.clock.getDelta());
+    const steps = Math.max(1, Math.ceil(total / 0.05));
+    for (let n = 0; n < steps - 1; n++) this.step(total / steps, false);
+    this.step(total / steps, true);
+  }
+
+  private step(dt: number, render: boolean) {
     const time = (this.skyU.uTime.value as number) + dt;
     this.skyU.uTime.value = time;
     const k = 1 - Math.exp(-dt * 1.5);
@@ -268,7 +329,7 @@ export class Stage {
       f.gazeAt(Math.max(-0.5, Math.min(0.5, (g.x - fx) * 0.45)), Math.max(-0.3, Math.min(0.3, g.y * 0.3)));
       f.update(dt, time + i++ * 0.7);
     }
-    this.composer.render();
+    if (render) this.composer.render();
   }
 
   snapshot(): string {

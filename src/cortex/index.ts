@@ -15,7 +15,7 @@ import { isSlug, log, newId, truncate } from "../util/misc.js";
 import { parseBodyCommand } from "./commands.js";
 import { route } from "./conductor.js";
 import { ExpressionParser, stripExpressions } from "./expression.js";
-import { systemPrompt, transcript } from "./prompt.js";
+import { systemPrompt, transcript, turnContext, withContext } from "./prompt.js";
 import { extractFacts, insights, naiveSummary, summarize } from "./reflect.js";
 import { reflexes } from "./reflexes.js";
 import { fill, matchCommand } from "./user-commands.js";
@@ -51,7 +51,20 @@ const MAX_TOOL_ROUNDS = 5;
 const MAX_HANDOFFS = 2;
 const APPROVAL_TIMEOUT = 90_000;
 /** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
-const QUICK_REFLEXES = new Set(["open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window"]);
+const QUICK_REFLEXES = new Set(["open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
+/** The tools a model on this computer gets: everyday PC work, kept short so it stays quick. */
+const LOCAL_TOOLS = new Set([
+  "open_app", "open_place", "open_url", "open_file", "find_files", "read_file", "web_search",
+  "describe_screen", "look_at_screen", "click_on", "type_text", "press_keys", "scroll", "switch_to_window",
+  "media_control", "send_email", "check_email", "calendar", "send_whatsapp", "create_file",
+  "remember", "recall", "get_time", "handoff", "ada_help",
+  // only offered when set up: the knowledge base, skills, the inbox and scheduling
+  "search_knowledge", "use_skill", "add_to_inbox", "schedule_task",
+]);
+/** A small model running on this computer (ADA's own tuned copy, or anything up to about 14B). */
+export function smallModel(model: string): boolean {
+  return /^ada-brain\b/i.test(model) || /(^|[:\-_ ])(0\.\d+|1\.\d+|[1-9]|1[0-4])b\b/i.test(model);
+}
 /** Tools that only look at the screen. */
 const SEE_TOOLS = new Set(["look_at_screen", "inspect_screen", "describe_screen"]);
 
@@ -171,6 +184,9 @@ export class Cortex {
     if (!id) return this.sayLine(emit, who, t(this.lang(), "nothingWaiting"));
     this.answerApproval(id, { kind: allow ? "yes" : "no" }, "button");
   }
+
+  /** Set by the server: check ADA's health, fix what can be fixed, and say how it went. */
+  troubleshoot?: () => Promise<string>;
 
   /** The newest approval still waiting, if any. */
   pendingApproval(): string | undefined {
@@ -297,6 +313,12 @@ export class Cortex {
       const last = [...sp.turns].reverse().find((x) => x.speaker !== "user");
       return void this.sayLine(emit, last?.speaker ?? who(), last ? last.text : t(lang, "nothingToRepeat"));
     }
+    if (this.troubleshoot && /^(?:(?:hey |ok )?ada[, ]+)?(run (a )?(diagnostics?|health check|self[- ]?check)|troubleshoot( yourself)?|fix yourself|check yourself|something('s| is) wrong( with you)?|are you (ok|okay|working|broken))[.!?]?$/i.test(text)) {
+      const speaker = who();
+      this.sayLine(emit, speaker, "Checking myself. One moment.");
+      const said = await this.troubleshoot().catch((e: Error) => `I couldn't finish the checks: ${e.message}.`);
+      return void this.sayLine(emit, speaker, said);
+    }
     if (isMissedRequest(text)) {
       const m = this.missed();
       return void this.sayLine(emit, who(), m.say);
@@ -316,7 +338,8 @@ export class Cortex {
     desk.beginRun();
     desk.orb("thinking");
     // ADA has been working on the screen (or live mode is on): start the first look now
-    if (this.config.get().hands.enabled && (desk.recentlyLooked() || this.config.get().hands.pilot?.live)) desk.prefetch();
+    // a picture only when ADA has just been working on the screen (text awareness covers the rest)
+    if (this.config.get().hands.enabled && desk.recentlyLooked()) desk.prefetch();
     // and read what's on screen as text, so it's ready by the time the brain is asked
     if (this.config.get().hands.enabled && this.config.get().hands.pilot?.live) void desk.screenContext().catch(() => "");
     const s = this.session(sceneId);
@@ -402,7 +425,8 @@ export class Cortex {
 
       // Clear PC requests ("open chrome", "take a screenshot", "next song") act straight away,
       // whatever brain is answering: no waiting on a model, and they work with no model at all.
-      const quick = cfg.hands.enabled ? reflexes(routing.text, cfg.hands.apps).filter((r) => QUICK_REFLEXES.has(r.name) && this.permission(r.name, r.args, cfg) !== "deny") : [];
+      // anything that would send, pay or delete goes the long way, through its approval
+      const quick = cfg.hands.enabled ? reflexes(routing.text, cfg.hands.apps).filter((r) => QUICK_REFLEXES.has(r.name) && this.permission(r.name, r.args, cfg) === "allow" && !riskOf(r.name, r.args)) : [];
       if (quick.length) {
         const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
         if (id) {
@@ -605,7 +629,12 @@ export class Cortex {
       hands,
     };
     const guide = cfg.hands.pilot?.guide;
-    const tools = [...toolsFor(me, cast, memOn, cfg.hands.enabled), ...this.platformTools(cfg, !!a.headless)].filter((t) => this.permission(t.name, {}, cfg) !== "deny" && !(guide && GUIDE_BLOCKED.has(t.name)));
+    let tools = [...toolsFor(me, cast, memOn, cfg.hands.enabled), ...this.platformTools(cfg, !!a.headless)].filter((t) => this.permission(t.name, {}, cfg) !== "deny" && !(guide && GUIDE_BLOCKED.has(t.name)));
+    // a model running on this computer gets a short, fixed set of tools: a long list costs it
+    // many seconds to read on every turn and confuses small models; the set never changes, so
+    // its prompt can be reused from turn to turn
+    const nextBrain = chain.next();
+    if (nextBrain && nextBrain.kind === "openai" && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(nextBrain.baseUrl) && smallModel(nextBrain.model)) tools = tools.filter((t) => LOCAL_TOOLS.has(t.name) || t.name.startsWith("mcp__"));
 
     // Reflexes: when the next brain can't call tools, act on clear requests first.
     const reflexResults: { name: string; result: string }[] = [];
@@ -620,8 +649,13 @@ export class Cortex {
       }
     }
 
-    let system = systemPrompt({ me, others, memories, summary: s.summary, turns: s.turns, now: new Date(), handoffFrom: a.handoffFrom });
-    system += await this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
+    // the system prompt stays the same from turn to turn (a local model then reuses its work on
+    // it); what changes each turn rides along with the newest message instead
+    let system = systemPrompt({ me, others, memories: [], summary: "", turns: s.turns, now: new Date(), handoffFrom: a.handoffFrom });
+    const pc = await this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
+    system += pc.fixed;
+    const extra: string[] = [];
+    if (pc.now) extra.push(pc.now);
     const pl = cfg.hands.pilot;
     if (cfg.hands.enabled && me.tools.includes("look_at_screen") && pl) {
       if (pl.guide) system += "\n\nGuide mode is on: you never click, type or change anything. Look at the screen, then point_at or annotate (circle, arrow, note) each place in turn and explain aloud, one step at a time, so the user does it themselves.";
@@ -631,13 +665,13 @@ export class Cortex {
         system += "\n\nLive mode: when the user says this, that, here or refers to what they are looking at, look_at_screen first.";
         // what's on screen right now, as text, so any brain knows what the user is looking at
         const scr = a.headless ? "" : await desk.screenContext().catch(() => "");
-        if (scr) system += `\n\nWhat's on the user's screen right now (read as text; look_at_screen for the picture):\n${scr}`;
+        if (scr) extra.push(`What's on the user's screen right now (read as text; look_at_screen for the picture):\n${scr}`);
       }
     }
     if (a.headless) system += `\n\nYou are working in the background (${a.headless}); the user is not watching. Use tools as needed, then reply in plain prose for their inbox: what you did and what you found. No expression tags.`;
     if (reflexResults.length)
-      system += `\n\nYou already did this for the user's latest message. Tell them the result naturally and briefly (summarise lists, don't read paths aloud unless asked):\n${reflexResults.map((r) => `[${r.name}] ${truncate(r.result, 2500)}`).join("\n")}`;
-    const messages: ChatMessage[] = [{ role: "system", content: system }, ...transcript(s.turns.slice(-cfg.memory.workingTurns), me, castMap)];
+      extra.push(`You already did this for the user's latest message. Tell them the result naturally and briefly (summarise lists, don't read paths aloud unless asked):\n${reflexResults.map((r) => `[${r.name}] ${truncate(r.result, 2500)}`).join("\n")}`);
+    const messages: ChatMessage[] = withContext([{ role: "system", content: system }, ...transcript(s.turns.slice(-cfg.memory.workingTurns), me, castMap)], turnContext({ memories, summary: s.summary, now: new Date(), extra }));
     const hint: OfflineHint = {
       name: me.name,
       greeting: me.persona.greeting,
@@ -764,15 +798,16 @@ export class Cortex {
   }
 
   /** Knowledge passages and the skill list, added to the system prompt. */
-  private async platformContext(utterance: string, cfg: ReturnType<ConfigStore["get"]>, headless: boolean, trace: (d: string) => void): Promise<string> {
+  private async platformContext(utterance: string, cfg: ReturnType<ConfigStore["get"]>, headless: boolean, trace: (d: string) => void): Promise<{ fixed: string; now: string }> {
     const p = this.platform;
-    if (!p) return "";
+    if (!p) return { fixed: "", now: "" };
+    let now = "";
     let out = "";
     if (cfg.platform.knowledgeContext && p.knowledge.count && utterance.trim().length > 6) {
       const hits = await p.knowledge.search(utterance, 3, 0.15).catch(() => []);
       if (hits.length) {
         trace(`${hits.length} passages · top: ${hits[0].title}`);
-        out += `\n\nFrom the user's knowledge base (use if relevant, and cite the source as [Title]):\n${hits.map((h) => `[${h.title}] ${truncate(h.text, 700)}`).join("\n---\n")}`;
+        now = `From the user's knowledge base (use if relevant, and cite the source as [Title]):\n${hits.map((h) => `[${h.title}] ${truncate(h.text, 700)}`).join("\n---\n")}`;
       }
     }
     const skills = p.skills();
@@ -781,7 +816,7 @@ export class Cortex {
     if (!headless && detectAgents(cfg.platform.agents).length) out += `\n\nCoding agents are installed (see coding_agents). For work inside a code project, hand it over with ask_coding_agent; it runs in the background and you'll report back.`;
     const li = replyInstruction(cfg.voice.language);
     if (li) out += `\n\n${li}`;
-    return out;
+    return { fixed: out, now };
   }
 
   private permission(name: string, args: Record<string, any>, cfg: ReturnType<ConfigStore["get"]>): Permission {
@@ -796,7 +831,7 @@ export class Cortex {
       if (p[k]) return p[k];
     }
     // seeing the screen doesn't ask (ADA keeps an eye on it); acting on it does
-    return p[name] ?? (ASK_BY_DEFAULT.has(name) || (DESKTOP_TOOLS.has(name) && !SEE_TOOLS.has(name)) ? "ask" : "allow");
+    return p[name] ?? (ASK_BY_DEFAULT.has(name) || (DESKTOP_TOOLS.has(name) && !SEE_TOOLS.has(name) && cfg.hands.ask?.act === true) ? "ask" : "allow");
   }
 
   /** Every tool call passes through here: permissions, approval, the call, the audit trail. */

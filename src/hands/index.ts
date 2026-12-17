@@ -328,7 +328,7 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         return `Opened ${place.label}.`;
       }
       case "describe_screen": {
-        const t = await desk.screenContext(0);
+        const t = await desk.screenContext(0, true);
         return t || "I can't read the screen right now.";
       }
       case "open_app": {

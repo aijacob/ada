@@ -63,6 +63,15 @@ On first launch ADA walks you through: your name and language, a microphone test
 Places by name: my PC (This PC), File Explorer or Finder, Downloads, Documents, Desktop, Pictures, Music, Videos, the Recycle Bin, Settings (and Wi-Fi, Bluetooth, Display, Sound), Installed apps, Control Panel, Task Manager, and drives ("open D drive").
 With access set to the whole computer (the default), ADA opens any installed app without asking and searches your own folders first, then your other drives. Passwords, keys and wallets stay off-limits, and system folders are read-only. Change it in Settings › Hands or in the setup.
 
+## Troubleshoot
+
+Settings › Troubleshoot runs the checks (brain and how fast it answers, the local brain, built-in speech, the screen and keyboard helper, seeing the screen, email, memory, recent problems). "Fix everything I can" restarts what's stuck; "Ask ADA to diagnose" has her brain read the report and explain; "Copy the report" and "Report it on GitHub" help get it fixed for good. Every few minutes she also checks herself quietly and restarts the brain or the screen helper if they've fallen over.
+If the computer feels slow: Settings › About › Performance › Light (the default) keeps her window gentle on the graphics card.
+
+## Keyboard and clicks by voice
+
+"Type hello world" types into the window in front. "Press control s", "press alt f4", "press windows", "hit enter" press keys. "Click Save" or "click on Downloads" clicks a button or link by its name. These run straight away, with any brain. Anything that sends, pays or deletes still asks first.
+
 ## Browsing
 
 Websites by name open at once: YouTube, Gmail, Google, Maps, Drive, LinkedIn, Instagram, GitHub, ChatGPT, WhatsApp Web and more, or any address ("open oldport.ae").

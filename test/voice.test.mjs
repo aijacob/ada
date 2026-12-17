@@ -274,3 +274,64 @@ test("ADA can see the screen without asking, but acting on it still asks", async
   const { DEFAULT_PILOT } = await import(`${d}/hands/desktop.js`);
   assert.equal(DEFAULT_PILOT.live, true, "keeps an eye on the screen by default");
 });
+
+test("keyboard and clicks by voice", async () => {
+  const { reflexes, spokenKeys } = await import(`${d}/cortex/reflexes.js`);
+  assert.equal(spokenKeys("control shift t"), "ctrl+shift+t");
+  assert.equal(spokenKeys("the windows key"), null, "only key words");
+  assert.equal(spokenKeys("windows"), "win");
+  assert.equal(spokenKeys("alt f4"), "alt+f4");
+  assert.equal(spokenKeys("page down"), "pagedown");
+  const one = (t) => reflexes(t, {})[0];
+  assert.deepEqual(one("type hello world"), { name: "type_text", args: { text: "hello world" } });
+  assert.deepEqual(one("Ada, type Meeting at 5 pm."), { name: "type_text", args: { text: "Meeting at 5 pm" } });
+  assert.deepEqual(one("press control s"), { name: "press_keys", args: { keys: "ctrl+s" } });
+  assert.deepEqual(one("click Save"), { name: "click_on", args: { name: "save" } });
+  assert.notEqual(one("write a thank you letter to Neha")?.name, "type_text", "writing a letter is a job, not typing");
+});
+
+test("local models: small ones get a short tool list, thinking stays hidden", async () => {
+  const { smallModel } = await import(`${d}/cortex/index.js`);
+  for (const m of ["ada-brain", "qwen3:4b-instruct-2507-q4_K_M", "qwen2.5:7b", "llama3.1:8b", "qwen2.5:1.5b"]) assert.ok(smallModel(m), m);
+  for (const m of ["qwen3:30b-a3b-instruct-2507-q4_K_M", "gpt-4o-mini", "mock-vl", "llama3.3:70b"]) assert.ok(!smallModel(m), m);
+  const { ThinkFilter } = await import(`${d}/providers/openai.js`);
+  const f = new ThinkFilter();
+  const out = ["<thi", "nk>planning the", " answer</th", "ink>\n\nHello", " there <", "b>"].map((c) => f.push(c)).join("");
+  assert.equal(out, "Hello there <b>");
+});
+
+test("brain choice follows the hardware, light on a CPU", async () => {
+  const { modelsFor } = await import(`${d}/hands/localbrain.js`);
+  assert.equal(modelsFor({ ramGB: 32, vramGB: 0, appleSilicon: false })[0], "qwen3:4b-instruct-2507-q4_K_M", "no graphics card: light and quick");
+  assert.equal(modelsFor({ ramGB: 32, vramGB: 24, appleSilicon: false })[0], "qwen3:30b-a3b-instruct-2507-q4_K_M");
+  assert.equal(modelsFor({ ramGB: 36, vramGB: 0, appleSilicon: true })[0], "qwen3:30b-a3b-instruct-2507-q4_K_M");
+  assert.equal(modelsFor({ ramGB: 6, vramGB: 0, appleSilicon: false })[0], "qwen2.5:1.5b");
+});
+
+test("troubleshoot: checks, a plain summary, and reports without secrets", async () => {
+  const h = await import(`${d}/platform/health.js`);
+  const checks = await h.runChecks({
+    brains: () => [{ id: "groq", kind: "openai", label: "Groq", enabled: true, baseUrl: "https://api.groq.com/openai/v1", model: "x", usable: true }],
+    brainNow: () => ({ label: "Groq", offline: false }),
+    webDir: "/nonexistent",
+    desktop: false,
+    mailAccounts: () => 0,
+    setup: () => ({ state: "idle", text: "" }),
+  });
+  assert.equal(checks.find((c) => c.id === "brain").state, "ok");
+  assert.equal(checks.find((c) => c.id === "email").state, "skip");
+  const down = await h.runChecks({
+    brains: () => [{ id: "ollama", kind: "openai", label: "Ollama", enabled: true, baseUrl: "http://127.0.0.1:9/v1", model: "ada-brain", usable: true }],
+    brainNow: () => ({ label: "Offline brain", offline: true }),
+    webDir: "/nonexistent",
+    desktop: false,
+    mailAccounts: () => 1,
+    setup: () => ({ state: "idle", text: "" }),
+  });
+  assert.equal(down.find((c) => c.id === "brain").fix.id, "brain-restart");
+  assert.equal(down.find((c) => c.id === "local-brain").state, "fail");
+  assert.match(h.summary(down, ["restarted the brain"]), /problem.*I tried: restarted the brain/);
+  assert.match(h.summary([{ id: "a", title: "A", state: "ok", detail: "" }], ["restarted the brain"]), /Everything checks out\. I fixed: restarted the brain/);
+  const rep = h.report([{ id: "x", title: "Test", state: "fail", detail: "api_key=sk-abcdef123 and password: hunter2" }], { version: "1", platform: "test" });
+  assert.ok(!/sk-abcdef123|hunter2/.test(rep), "secrets are masked");
+});

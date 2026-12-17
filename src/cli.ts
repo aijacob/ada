@@ -47,7 +47,7 @@ Models
   GROQ_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_HOST.`);
 }
 
-if (cmd === "version" || flag("version")) console.log("ada 1.6.0");
+if (cmd === "version" || flag("version")) console.log("ada 1.7.0");
 else if (cmd === "mcp" && flag("print-config")) {
   const { mcpConfig } = await import("./doctor.js");
   console.log(mcpConfig(fileURLToPath(import.meta.url)));

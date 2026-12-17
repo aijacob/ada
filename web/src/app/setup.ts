@@ -198,6 +198,9 @@ export async function runSetup(ctx: Ctx): Promise<void> {
 
   // 4. brain
   const keys: Record<string, string> = {};
+  // the Microsoft Store edition downloads the local brain only after this step has said what it is
+  const edition: { store?: boolean } = (await desktop()?.edition?.().catch(() => null)) ?? {};
+  let brainOk = cfg().brain?.autoSetup !== false;
   steps.push({
     title: "Brain",
     render: async () => {
@@ -217,13 +220,20 @@ export async function runSetup(ctx: Ctx): Promise<void> {
         "div",
         null,
         h("h2", null, "My brain"),
-        h("p", null, "I run a private model on this computer, set up for you on first launch. It works offline and nothing leaves your PC."),
+        edition.store
+          ? h("p", null, "I can run a private model on this computer. It works offline and nothing leaves your PC. To set it up I download Ollama (free, from ollama.com) and a model sized to your PC: a few GB, once.")
+          : h("p", null, "I run a private model on this computer, set up for you on first launch. It works offline and nothing leaves your PC."),
+        edition.store ? tog("Download my private local brain", brainOk, (v) => (brainOk = v)) : null,
         h("div", { class: "setup-meter" }, bar),
         status,
         h("details", null, h("summary", null, "Add a cloud brain for sharper answers (optional)"), keyField("groq", "Groq key", "Free tier; very fast. console.groq.com"), keyField("openai", "OpenAI key", "platform.openai.com"), keyField("anthropic", "Anthropic key", "console.anthropic.com")),
       );
     },
     leave: async () => {
+      if (edition.store) {
+        await save({ brain: { ...cfg().brain, autoSetup: brainOk } });
+        if (brainOk) void api.post("setup/retry").catch(() => {});
+      }
       const have = Object.entries(keys).filter(([, v]) => v);
       if (!have.length) return;
       const brains = (cfg().brains as any[]).map((b) => (keys[b.id] ? { ...b, apiKey: keys[b.id], enabled: true } : b));
@@ -235,7 +245,6 @@ export async function runSetup(ctx: Ctx): Promise<void> {
   const hands = () => cfg().hands;
   let handsOn = hands()?.enabled !== false;
   let access = hands()?.access ?? "everything";
-  let askOpen = !!hands()?.ask?.open;
   let live = hands()?.pilot?.live !== false;
   steps.push({
     title: "Your computer",
@@ -259,7 +268,6 @@ export async function runSetup(ctx: Ctx): Promise<void> {
           h("small", { class: "muted" }, "Passwords, keys and wallets are always off-limits, and system folders are read-only."),
         ),
         tog("Always keep an eye on the screen (so I know what you mean by “this”)", live, (v) => (live = v)),
-        tog("Ask before opening apps, files and websites", askOpen, (v) => (askOpen = v)),
         isMac
           ? h(
               "div",
@@ -272,7 +280,7 @@ export async function runSetup(ctx: Ctx): Promise<void> {
     },
     leave: async () => {
       const h0 = hands();
-      await save({ hands: { ...h0, enabled: handsOn, access, ask: { ...h0.ask, open: askOpen }, pilot: { ...h0.pilot, live } } });
+      await save({ hands: { ...h0, enabled: handsOn, access, pilot: { ...h0.pilot, live } } });
     },
   });
 

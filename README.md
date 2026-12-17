@@ -44,7 +44,7 @@ ADA works straight away with her built-in offline brain. For real conversation, 
 
 ### Desktop app for Windows and Mac
 
-Download the latest installer from [Releases](https://github.com/aijacob/ada/releases): **ADA-x.y.z-win-x64.exe** for Windows 10 and 11, **ADA-x.y.z-mac-arm64.dmg** for Apple silicon and **mac-x64.dmg** for Intel Macs. The builds are not code-signed yet: on Windows choose *More info → Run anyway*; on a Mac right-click ADA → *Open* the first time, then allow **Microphone**, **Screen Recording** and **Accessibility** in System Settings › Privacy & Security.
+Download the latest installer from [Releases](https://github.com/aijacob/ada/releases): **ADA-x.y.z-win-x64.exe** for Windows 10 and 11, **ADA-x.y.z-mac-arm64.dmg** for Apple silicon and **mac-x64.dmg** for Intel Macs. These installers are not code-signed: on Windows choose *More info → Run anyway* (or get ADA from the Microsoft Store once it's listed: Microsoft signs that one, so there's no warning); on a Mac right-click ADA → *Open* the first time, then allow **Microphone**, **Screen Recording** and **Accessibility** in System Settings › Privacy & Security.
 
 Or run and build it yourself:
 
@@ -54,7 +54,7 @@ npm run desktop:win      # builds the Windows installer into desktop/release
 npm run desktop:mac      # builds the Mac disk images (run this on a Mac)
 ```
 
-Every `v*` tag builds both on GitHub Actions and attaches them to the release. Each build is started once before it ships: its window has to show, and ADA has to say a sentence in her own voice and hear it back with her own recogniser.
+Every `v*` tag builds both on GitHub Actions and attaches them to the release, and also builds the Microsoft Store package ([how it's published](docs/MICROSOFT-STORE.md); [privacy policy](PRIVACY.md)). Each build is started once before it ships: its window has to show, and ADA has to say a sentence in her own voice and hear it back with her own recogniser.
 
 **First-run setup.** The first time ADA opens, she walks you through about two minutes of setup:
 - your name and language;
@@ -67,7 +67,7 @@ Every `v*` tag builds both on GitHub Actions and attaches them to the release. E
 
 Each step saves as you go and can be skipped. You can run it again from Settings › About.
 
-**Works out of the box.** The installer carries ADA's speech recogniser (Whisper base, multilingual) and her natural voice (Kokoro), so she listens and talks offline from the first launch, with nothing to download and no key. On first launch she also sets up her local brain by herself: she installs [Ollama](https://ollama.com) for your user only (the installer's signature is checked first; no admin prompt) and gets a model that suits your memory (qwen2.5 7B with 16 GB or more, 3B with 8 GB, 1.5B below that). A small card shows the progress. Switch it off with `brain.autoSetup` in Settings. On Linux she starts Ollama if it's installed and otherwise shows the one command to install it. Until a brain is ready, clear requests like "open Chrome", "take a screenshot" or "next song" still work, because they run without a model.
+**Works out of the box.** The installer carries ADA's speech recogniser (Whisper base, multilingual) and her natural voice (Kokoro), so she listens and talks offline from the first launch, with nothing to download and no key. On first launch she also sets up her local brain by herself: she installs [Ollama](https://ollama.com) for your user only (the installer's signature is checked first; no admin prompt) and gets a model that suits your computer (Qwen3 30B-A3B with a 16 GB graphics card, Qwen3 4B on a CPU, a 1.5B model on a PC with under 7 GB of memory). A small card shows the progress. Switch it off with `brain.autoSetup` in Settings. On Linux she starts Ollama if it's installed and otherwise shows the one command to install it. Until a brain is ready, clear requests like "open Chrome", "take a screenshot" or "next song" still work, because they run without a model.
 
 The desktop app opens full screen, lives in the system tray and starts with your computer (switch that off in the tray menu). After sign-in it waits quietly in the tray, listening; say her name and she appears as a small figure in the corner of the screen.
 

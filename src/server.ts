@@ -38,7 +38,7 @@ import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desk
 import { warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.7.0";
+export const VERSION = "1.7.1";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -828,6 +828,8 @@ export function startServer(o: ServerOptions) {
     const c = config.get();
     const spec = c.brains.find((b) => b.id === "ollama");
     if (!spec || !spec.enabled || (!force && !c.brain.autoSetup) || process.env.ADA_SMOKE) return;
+    // the Microsoft Store edition downloads Ollama only once the setup's Brain step has said so
+    if (!force && process.env.ADA_STORE === "1" && !c.setupDone) return;
     const st = await ensureLocalBrain({
       baseUrl: spec.baseUrl,
       model: spec.model,

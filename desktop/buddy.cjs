@@ -1,13 +1,16 @@
-// The desktop buddy: a small ADA who walks along the bottom of the screen, climbs its edges,
-// sits, naps when nothing is happening, and stops to listen when you talk to her.
+// The desktop buddy: a small ADA who lives in the bottom-right corner of the screen, just above
+// the taskbar. She strolls a little way along it, sits, naps when nothing is happening, and stops
+// to listen when you talk to her. Drag her to another screen and she settles in that one's corner.
 const { BrowserWindow, screen, ipcMain, Menu, dialog, app } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const W = 196;
 const H = 160;
-const SPEED = 55; // px per second walking
-const CLIMB = 35;
+const SPEED = 40; // px per second walking
+// how far from the right edge she strolls
+const RANGE = 420;
+const MARGIN = 24;
 
 let win = null;
 let timer = null;
@@ -17,7 +20,16 @@ let adaState = "idle";
 let lastActivity = Date.now();
 let dragging = null;
 
-const area = () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+// the screen she is on: chosen once (the main screen), and again only when she's dragged to another.
+// (Following the mouse pointer put her at another screen's floor height, in the middle of this one.)
+let displayId = null;
+function area() {
+  const all = screen.getAllDisplays();
+  const d = all.find((x) => x.id === displayId) ?? screen.getPrimaryDisplay();
+  displayId = d.id;
+  return d.workArea;
+}
+const home = (wa) => ({ left: Math.max(wa.x + MARGIN, wa.x + wa.width - W - RANGE), right: wa.x + wa.width - W - MARGIN });
 const floorY = (wa) => wa.y + wa.height - H;
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -95,32 +107,31 @@ function tick() {
     if (s.y >= fy) (s.y = fy), (s.vy = 0), set("stand", 1500);
   } else if (s.mode === "walk") {
     s.x += s.dir * SPEED * dt;
-    const left = wa.x;
-    const right = wa.x + wa.width - W;
-    if (s.x <= left || s.x >= right) {
-      s.x = Math.max(left, Math.min(right, s.x));
-      // at an edge: sometimes climb, otherwise turn around
-      if (Math.random() < 0.5) set("climb", rand(3000, 7000), s.dir);
-      else s.dir = -s.dir;
-    }
-  } else if (s.mode === "climb") {
-    s.y -= CLIMB * dt;
-    if (s.y <= wa.y + 40) s.y = wa.y + 40;
   }
+  // stay in her corner of the screen, on the taskbar's edge
+  const { left, right } = home(wa);
+  if (s.x < left || s.x > right) {
+    s.x = Math.max(left, Math.min(right, s.x));
+    if (s.mode === "walk") s.dir = -s.dir;
+  }
+  if (s.mode !== "fall") s.y = fy;
   if (Date.now() > s.until) {
-    if (s.mode === "climb") return set("fall", 3000);
     if (s.mode === "sleep" && adaState === "idle") return set("sleep", 600000);
     decide(wa);
   }
-  if (s.mode !== "climb" && s.mode !== "fall" && s.y < fy) set("fall", 3000);
-  win.setPosition(Math.round(s.x), Math.round(s.y));
+  const x = Math.round(s.x);
+  const y = Math.round(s.y);
+  const b = win.getBounds();
+  // setBounds, not setPosition: on scaled Windows screens moving a window can also creep its size
+  if (b.x !== x || b.y !== y || b.width !== W || b.height !== H) win.setBounds({ x, y, width: W, height: H });
 }
 
 function create(o) {
   hooks = o;
   if (win && !win.isDestroyed()) return;
+  displayId = null;
   const wa = area();
-  s = { x: wa.x + wa.width - W - 40, y: floorY(wa), mode: "stand", dir: -1, until: Date.now() + 3000 };
+  s = { x: home(wa).right, y: floorY(wa), mode: "stand", dir: -1, until: Date.now() + 3000 };
   win = new BrowserWindow({
     width: W,
     height: H,
@@ -204,6 +215,8 @@ function wire() {
     } else if (dragging) {
       clearInterval(dragging.t);
       dragging = null;
+      // dropped on another screen: she lives in that one's corner now
+      displayId = screen.getDisplayMatching(win.getBounds()).id;
       lastActivity = Date.now();
       set("fall", 3000);
     }

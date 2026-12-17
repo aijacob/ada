@@ -640,13 +640,14 @@ const wake = {
   names(): string[] {
     const names = app.cast().map((c) => c.name.toLowerCase());
     // how speech recognition tends to spell "Ada"
-    return [...new Set([...names, "ada", "aida", "ayda", "ader", "ada's", "adah", "adda", "aider", "eda", "edda", "ayda's", "ata"])];
+    return [...new Set([...names, "ada", "aida", "ayda", "ader", "ada's", "adah", "adda", "aider", "eda", "edda", "ayda's", "ata", "ida", "aada", "adha", "adar", "edah", "aeda"])];
   },
   /** The request without the name, or null when it wasn't meant for ADA. */
   filter(t: string): string | null {
     if (!this.on || !app.listener.handsFree) return t;
     const followUp = Date.now() - this.lastTalk < 9000 || app.speaker.busy || !!document.querySelector(".approval");
-    const re = new RegExp(`^\\s*(?:(?:hey|hi|ok|okay|hello|yo)[,\\s]+)?(${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[\\s,.!?:]*`, "i");
+    // her name first, after at most two words ("okay so Ada, …", "um, Ada …")
+    const re = new RegExp(`^\\s*(?:[^\\s,.!?]+[,.!?]?\\s+){0,2}?(${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[\\s,.!?:]*`, "i");
     // the name at the end works too: "open Chrome, Ada"
     const tail = new RegExp(`^(.*?)[\\s,]+(?:${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})[\\s.!?]*$`, "i").exec(t);
     if (!re.test(t) && tail && tail[1].trim().split(/\s+/).length >= 2) {
@@ -667,7 +668,12 @@ const wake = {
       (window as any).adaDesktop?.wake?.();
       return rest;
     }
-    return followUp ? t : null;
+    if (followUp) return t;
+    // not for her: show what she heard, so it's clear she's listening
+    capYou.textContent = `“${t}”  (say “Ada” first)`;
+    captions.classList.remove("fade");
+    trace("voice", `heard without her name: ${t}`, "");
+    return null;
   },
 };
 

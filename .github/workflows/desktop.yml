@@ -161,7 +161,7 @@ jobs:
           Start-Sleep 2
           Get-Process ADA -ErrorAction SilentlyContinue | Stop-Process -Force
           '----- main.log'; if (Test-Path $log) { Get-Content $log; Copy-Item $log (Join-Path $env:RUNNER_TEMP 'main-store.log') }
-          $ok = (Test-Path $png) -and (Select-String -Path $log -Pattern 'showing the window' -Quiet) -and (Select-String -Path $log -Pattern 'speech self-test ok' -Quiet) -and (Select-String -Path $log -Pattern 'Microsoft Store edition' -Quiet)
+          $ok = (Test-Path $png) -and (Select-String -Path $log -Pattern 'showing the window' -Quiet) -and (Select-String -Path $log -Pattern 'speech self-test ok' -Quiet) -and (Select-String -Path $log -Pattern 'Microsoft Store edition; start with the computer: Enabled' -Quiet)
           if (-not $ok) { throw 'the installed Store package did not pass the smoke test' }
           'the Store package installs, starts inside its package, shows its window and speaks and hears'
       - uses: actions/upload-artifact@v4

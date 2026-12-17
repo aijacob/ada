@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
 function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $null = $t.Wait(-1); $t.Result }
-$null = [Windows.ApplicationModel.StartupTask, Windows.ApplicationModel, ContentType = WindowsRuntime]
+$null = [Windows.ApplicationModel.StartupTask,Windows.ApplicationModel,ContentType=WindowsRuntime]
 $task = Await ([Windows.ApplicationModel.StartupTask]::GetAsync('${TASK}')) ([Windows.ApplicationModel.StartupTask])
 if ($env:ADA_WANT -eq 'on') { (Await ($task.RequestEnableAsync()) ([Windows.ApplicationModel.StartupTaskState])).ToString(); return }
 if ($env:ADA_WANT -eq 'off') { $task.Disable() }
@@ -25,9 +25,13 @@ function storeTask(want) {
   return new Promise((resolve) => {
     execFile(
       "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT],
+      // encoded: a multi-line script survives the command line exactly
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(SCRIPT, "utf16le").toString("base64")],
       { windowsHide: true, timeout: 20_000, env: { ...process.env, ADA_WANT: want || "" } },
-      (err, out) => resolve(err ? `Unknown (${String(err.message || err).split("\n")[0]})` : String(out).trim().split(/\r?\n/).pop() || "Unknown"),
+      (err, out, errOut) => {
+        const last = (t) => String(t || "").trim().split(/\r?\n/).filter(Boolean).pop() || "";
+        resolve(err ? `Unknown (${last(errOut) || last(err.message)})` : last(out) || "Unknown");
+      },
     );
   });
 }

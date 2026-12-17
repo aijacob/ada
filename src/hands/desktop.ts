@@ -304,8 +304,16 @@ while ($true) {
     };
     child.once("exit", gone);
     child.once("error", gone);
+    // the helper never keeps ADA (or a test run) alive by itself: a waiting request has its own timer
+    child.unref();
+    for (const st of [child.stdin, child.stdout, child.stderr] as any[]) st?.unref?.();
     this.child = child;
+    if (!PsHost.exitHooked) {
+      PsHost.exitHooked = true;
+      process.once("exit", () => psHost.kill());
+    }
   }
+  static exitHooked = false;
 
   /** Run one script; one at a time, in order. */
   run(script: string, env: Record<string, string>, timeout = 20000): Promise<string> {

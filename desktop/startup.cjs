@@ -9,16 +9,25 @@ const STORE = process.platform === "win32" && !!process.windowsStore;
 const TASK = "AdaStartup";
 
 // Windows PowerShell can call the startup task API (WinRT) for the package it was started from
+// (asked for the whole package: a helper process has the package's identity but isn't ADA's own app,
+// so asking for "this app's" task by name finds nothing)
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
-function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $null = $t.Wait(-1); $t.Result }
-$null = [Windows.ApplicationModel.StartupTask,Windows.ApplicationModel,ContentType=WindowsRuntime]
-$task = Await ([Windows.ApplicationModel.StartupTask]::GetAsync('${TASK}')) ([Windows.ApplicationModel.StartupTask])
-if ($env:ADA_WANT -eq 'on') { (Await ($task.RequestEnableAsync()) ([Windows.ApplicationModel.StartupTaskState])).ToString(); return }
-if ($env:ADA_WANT -eq 'off') { $task.Disable() }
-$task.State.ToString()
+$ProgressPreference = 'SilentlyContinue'
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
+  function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $null = $t.Wait(-1); $t.Result }
+  $null = [Windows.ApplicationModel.StartupTask,Windows.ApplicationModel,ContentType=WindowsRuntime]
+  $all = Await ([Windows.ApplicationModel.StartupTask]::GetForCurrentPackageAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.ApplicationModel.StartupTask]])
+  $task = $all | Where-Object { $_.TaskId -eq '${TASK}' } | Select-Object -First 1
+  if (-not $task) { 'Unknown (the package has no ${TASK} startup task)'; return }
+  if ($env:ADA_WANT -eq 'on') { (Await ($task.RequestEnableAsync()) ([Windows.ApplicationModel.StartupTaskState])).ToString(); return }
+  if ($env:ADA_WANT -eq 'off') { $task.Disable() }
+  $task.State.ToString()
+} catch {
+  'Unknown (' + $_.Exception.Message.Trim() + ')'
+}
 `;
 
 function storeTask(want) {

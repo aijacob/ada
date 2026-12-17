@@ -62,7 +62,7 @@ export class Stage {
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.toneMapping = THREE.NeutralToneMapping; // keeps saturated light saturated (ACES bleaches it toward white)
-    this.renderer.toneMappingExposure = 1.4;
+    this.renderer.toneMappingExposure = 1.22;
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.OrthographicCamera(-1, 1, WORLD_H / 2, -WORLD_H / 2, -10, 10);
     this.camera.position.z = 5;
@@ -189,13 +189,17 @@ export class Stage {
     if (!n) return;
     const aspect = this.camera.right / (WORLD_H / 2);
     const worldW = WORLD_H * aspect;
-    const scale = n === 1 ? (aspect < 0.8 ? 0.85 : 1.2) : Math.min(0.9, ((worldW / n) * 0.96) / 1.95);
+    // alone, she stands a little further back: the whole head, shoulders and chest in view,
+    // clear of the top bar and the talk bar, instead of a close-up that fills the screen
+    const scale = n === 1 ? (aspect < 0.8 ? 0.8 : 0.98) : Math.min(0.9, ((worldW / n) * 0.96) / 1.95);
+    // a large figure blooms more, so the glow is eased off to keep her lines crisp
+    this.bloom.strength = n === 1 ? 0.62 : 0.8;
     const spacing = Math.min(worldW / n, 1.6 * scale + 0.15);
     this.order.forEach((id, i) => {
       const f = this.figures.get(id);
       if (!f) return;
       f.scale.setScalar(scale);
-      f.position.set((i - (n - 1) / 2) * spacing + this.shift, n === 1 ? -0.16 : -0.18, 0);
+      f.position.set((i - (n - 1) / 2) * spacing + this.shift, n === 1 ? -0.06 : -0.18, 0);
       f.setPixelScale(((this.renderer.domElement.height / WORLD_H) * scale) / (window.devicePixelRatio > 1 ? 1 : 1));
     });
   }

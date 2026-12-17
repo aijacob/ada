@@ -3,6 +3,7 @@ import { api, Link } from "./app/api";
 import { $, h, icon, store, toast } from "./app/dom";
 import { openPanel, closePanel, panelOpen } from "./app/panels";
 import { Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
+import { localModels, resample } from "./app/localmodels";
 import { InWindowModel } from "./app/webllm";
 import { kokoro } from "./app/kokoro";
 import { Stage } from "./figure/stage";
@@ -432,6 +433,28 @@ app.link.on("notice", (e) => {
   const c = app.char(e.characterId);
   if (e.speak && c && app.entered) app.speaker.say(c.id, String(e.text).slice(0, 600), c.voice);
 });
+/* the local brain setting itself up: a small card with progress, gone once it's ready */
+const setupCard = h("div", { class: "setup-card", role: "status", "aria-live": "polite" });
+document.body.append(setupCard);
+let setupHide: ReturnType<typeof setTimeout> | null = null;
+app.link.on("setup", (e) => {
+  if (e.state === "off" || e.state === "idle") return;
+  if (setupHide) clearTimeout(setupHide);
+  setupCard.className = `setup-card show ${e.state}`;
+  setupCard.replaceChildren(
+    ...[h("b", null, e.state === "ready" ? "Local brain ready" : e.state === "failed" ? "Local brain" : e.state === "manual" ? "Local brain" : "Setting up the local brain"),
+    h("span", null, e.text),
+    typeof e.pct === "number" ? h("i", { class: "setup-bar" }, h("i", { style: `width:${Math.max(2, e.pct)}%` })) : null,
+    e.state === "failed"
+      ? h("div", { class: "row" }, h("button", { class: "b primary", onclick: () => void api.post("setup/retry", {}) }, "Try again"), h("button", { class: "b", onclick: () => setupCard.classList.remove("show") }, "Hide"))
+      : null,
+    ].filter((x): x is HTMLElement => !!x),
+  );
+  if (e.state === "ready") setupHide = setTimeout(() => setupCard.classList.remove("show"), 6000);
+  if (e.state === "ready" || e.state === "failed") trace("brain", e.text, e.state === "failed" ? "err" : "");
+});
+app.link.on("brain-ready", () => void app.refresh());
+
 app.link.on("link", (e) => {
   if (!e.up) setBrain("reconnecting…", false);
   else void app.refresh();
@@ -554,13 +577,20 @@ const wake = {
   lastTalk: 0,
   names(): string[] {
     const names = app.cast().map((c) => c.name.toLowerCase());
-    return [...new Set([...names, "ada", "aida", "ayda", "ader", "ada's"])];
+    // how speech recognition tends to spell "Ada"
+    return [...new Set([...names, "ada", "aida", "ayda", "ader", "ada's", "adah", "adda", "aider", "eda", "edda", "ayda's", "ata"])];
   },
   /** The request without the name, or null when it wasn't meant for ADA. */
   filter(t: string): string | null {
     if (!this.on || !app.listener.handsFree) return t;
     const followUp = Date.now() - this.lastTalk < 9000 || app.speaker.busy || !!document.querySelector(".approval");
     const re = new RegExp(`^\\s*(?:(?:hey|hi|ok|okay|hello|yo)[,\\s]+)?(${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[\\s,.!?:]*`, "i");
+    // the name at the end works too: "open Chrome, Ada"
+    const tail = new RegExp(`^(.*?)[\\s,]+(?:${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})[\\s.!?]*$`, "i").exec(t);
+    if (!re.test(t) && tail && tail[1].trim().split(/\s+/).length >= 2) {
+      (window as any).adaDesktop?.wake?.();
+      return tail[1].trim();
+    }
     const m = re.exec(t);
     if (m) {
       const rest = t.slice(m[0].length).trim();
@@ -672,7 +702,14 @@ function enter() {
   app.stage.summonAll(false);
   // greet once the figures have finished weaving
   setTimeout(greetAll, 3600);
-  if (store.get("handsFree", false)) hfBtn.click();
+  // the desktop app listens all the time and answers to her name ("Ada, open Chrome")
+  const desktop = !!(window as any).adaDesktop;
+  app.listener.warm();
+  if (store.get("handsFree", desktop)) hfBtn.click();
+  if (desktop && store.get("handsFree", true) && !store.get("toldWake", false)) {
+    store.set("toldWake", true);
+    setTimeout(() => toast("I'm listening. Start with my name: “Ada, open Chrome.”"), 4200);
+  }
 }
 
 async function boot() {
@@ -717,5 +754,25 @@ async function boot() {
   // the desktop app (and a ?go link) skips the Enter click
   if ((window as any).adaDesktop || new URLSearchParams(location.search).has("go")) setTimeout(enter, 400);
 }
+
+/**
+ * End-to-end check of the built-in speech: ADA says a sentence with her own voice, then
+ * listens to it with her own recogniser. The desktop build runs this before it ships.
+ */
+(window as any).__adaSelfTest = async (sentence = "Hello Ada, please open the calendar.") => {
+  const t0 = performance.now();
+  const local = await localModels();
+  const voiceOk = await kokoro.ready(180_000);
+  if (!voiceOk) return { ok: false, local, stage: "voice", error: kokoro.error };
+  const out = await kokoro.speak(sentence, "af_heart", 1);
+  if (!out) return { ok: false, local, stage: "voice", error: "no audio" };
+  const t1 = performance.now();
+  const heard = await app.listener.transcribePcm(resample(out.pcm, out.rate, 16000)).catch((e: Error) => `error: ${e.message}`);
+  const words = (x: string) => x.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  const want = words(sentence);
+  const got = new Set(words(heard));
+  const score = want.filter((w) => got.has(w)).length / want.length;
+  return { ok: score >= 0.6, local, heard, score, voiceMs: Math.round(t1 - t0), listenMs: Math.round(performance.now() - t1), isolated: (globalThis as any).crossOriginIsolated === true };
+};
 
 void boot();

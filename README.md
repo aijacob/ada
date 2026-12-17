@@ -54,7 +54,9 @@ npm run desktop:win      # builds the Windows installer into desktop/release
 npm run desktop:mac      # builds the Mac disk images (run this on a Mac)
 ```
 
-Every `v*` tag builds both on GitHub Actions and attaches them to the release.
+Every `v*` tag builds both on GitHub Actions and attaches them to the release. Each build is started once before it ships: its window has to show, and ADA has to say a sentence in her own voice and hear it back with her own recogniser.
+
+**Works out of the box.** The installer carries ADA's speech recogniser (Whisper base, multilingual) and her natural voice (Kokoro), so she listens and talks offline from the first launch, with nothing to download and no key. On first launch she also sets up her local brain by herself: she installs [Ollama](https://ollama.com) for your user only (the installer's signature is checked first; no admin prompt) and gets a model that suits your memory (qwen2.5 7B with 16 GB or more, 3B with 8 GB, 1.5B below that). A small card shows the progress. Switch it off with `brain.autoSetup` in Settings. On Linux she starts Ollama if it's installed and otherwise shows the one command to install it. Until a brain is ready, clear requests like "open Chrome", "take a screenshot" or "next song" still work, because they run without a model.
 
 The desktop app opens full screen, lives in the system tray and starts with your computer (switch that off in the tray menu). After sign-in it waits quietly in the tray, listening; say her name and she appears as a small figure in the corner of the screen.
 
@@ -283,9 +285,9 @@ Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow
 
 ### Voice
 
-- **Listening**: the browser's speech recognition, Whisper through Groq or OpenAI, or Whisper running privately in the window. Hands-free mode keeps listening; start talking and ADA stops to listen.
+- **Listening**: Whisper running privately in the window (built into the desktop app), Whisper through Groq or OpenAI, or the browser's speech recognition. Hands-free mode keeps listening; start talking and ADA stops to listen.
 - **Speaking**: every character has a natural voice that runs in the window itself, free and private ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0, about 90 MB downloaded once; WebGPU when available). Pick from 27 voices in Studio. While it loads, the browser voice covers. OpenAI and ElevenLabs voices are there too. The loudness of the voice drives the glow that pulses from the heart.
-- **Her name**: in hands-free mode on the desktop, ADA answers only when you start with her name ("ADA, what's next?"), plus follow-ups right after she speaks. Turn that off in **Settings → Voice**.
+- **Always listening, answers to her name**: the desktop app keeps the microphone on from the start and answers when you say her name, at the start or the end ("Ada, open Chrome", "open Chrome, Ada"), plus follow-ups right after she speaks. Turn hands-free off with the button by the mic, or the name rule off in **Settings → Voice**. If Windows or macOS is blocking the microphone, ADA says so and opens the right privacy page.
 - **Dictation**: "start dictation" types what you say into the app in front; "new line", "new paragraph", "comma" and "full stop" work; "stop dictation" ends it.
 - **Shortcuts**: <kbd>Space</kbd> talk · <kbd>Esc</kbd> stop · <kbd>Ctrl</kbd> <kbd>K</kbd> type · <kbd>Z</kbd> zen mode · <kbd>F11</kbd> full screen.
 

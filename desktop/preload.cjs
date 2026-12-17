@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   orb: (state) => ipcRenderer.invoke("orb", String(state)),
   stopAll: () => ipcRenderer.invoke("stop-all"),
   caption: (text) => ipcRenderer.invoke("caption", String(text || "").slice(0, 400)),
+  micSettings: () => ipcRenderer.invoke("mic-settings"),
   onTalk: (fn) => {
     ipcRenderer.removeAllListeners("talk");
     ipcRenderer.on("talk", () => fn());

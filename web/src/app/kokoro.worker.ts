@@ -4,14 +4,19 @@
  * figures keep animating while it speaks. Weights download once from Hugging Face and
  * are cached by the browser.
  */
-const KOKORO_URL = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
+import { localModels, preferLocalModels, setupRuntime } from "./localmodels";
+
 const MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
 
 let tts: any = null;
 let loading: Promise<void> | null = null;
 
+// the desktop app ships the voice model; answer its downloads from there
+preferLocalModels(self);
+
 async function load(device: "webgpu" | "wasm") {
-  const { KokoroTTS } = await import(/* @vite-ignore */ KOKORO_URL);
+  const [{ KokoroTTS }, tf] = await Promise.all([import("kokoro-js"), import("@huggingface/transformers")]);
+  await setupRuntime(tf.env);
   tts = await KokoroTTS.from_pretrained(MODEL, { dtype: device === "webgpu" ? "fp32" : "q8", device });
 }
 
@@ -19,7 +24,8 @@ self.onmessage = async (ev: MessageEvent) => {
   const m = ev.data;
   if (m.type === "load") {
     loading ??= (async () => {
-      const gpu = m.device !== "wasm" && "gpu" in navigator && !!(await (navigator as any).gpu.requestAdapter().catch(() => null));
+      // the shipped model is the small one, which runs on the CPU; WebGPU only for a downloaded full model
+      const gpu = !(await localModels()) && m.device !== "wasm" && "gpu" in navigator && !!(await (navigator as any).gpu.requestAdapter().catch(() => null));
       try {
         await load(gpu ? "webgpu" : "wasm");
       } catch (e) {

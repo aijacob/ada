@@ -17,6 +17,14 @@ if (!existsSync(join(root, "dist", "web", "index.html"))) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const d of ["dist", "characters", "scenes", "skills"]) cpSync(join(root, d), join(out, d), { recursive: true });
+// the speech models ship inside the app, so listening and the natural voice work offline at once
+const models = join(root, ".cache", "models");
+if (!existsSync(join(models, "manifest.json"))) {
+  console.log("Fetching the speech models…");
+  execSync(`node "${join(root, "scripts", "fetch-models.mjs")}"`, { cwd: root, stdio: "inherit" });
+}
+cpSync(models, join(out, "dist", "web", "models"), { recursive: true });
+if (!existsSync(join(out, "dist", "web", "ort", "ort-wasm-simd-threaded.jsep.wasm"))) throw new Error("the speech runtime (dist/web/ort) is missing; rebuild the web app");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 writeFileSync(join(out, "package.json"), JSON.stringify({ name: pkg.name, version: pkg.version, type: "module" }, null, 2));
 

@@ -44,6 +44,8 @@ const scopeOf = (id: string) => `character:${id}`;
 const MAX_TOOL_ROUNDS = 5;
 const MAX_HANDOFFS = 2;
 const APPROVAL_TIMEOUT = 90_000;
+/** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
+const QUICK_REFLEXES = new Set(["open_app", "open_url", "open_file", "take_screenshot", "media_control", "switch_to_window"]);
 
 /**
  * The cortex turns an utterance into one or more spoken replies.
@@ -307,6 +309,34 @@ export class Cortex {
           emit({ type: "reply", turnId, characterId: id, text: say });
           s.turns.push({ id: turnId, speaker: id, text: say, ts: Date.now() });
           desk.orb(ok ? "done" : "error");
+          this.save(sceneId);
+          return;
+        }
+      }
+
+      // Clear PC requests ("open chrome", "take a screenshot", "next song") act straight away,
+      // whatever brain is answering: no waiting on a model, and they work with no model at all.
+      const quick = cfg.hands.enabled ? reflexes(routing.text, cfg.hands.apps).filter((r) => QUICK_REFLEXES.has(r.name) && this.permission(r.name, r.args, cfg) !== "deny") : [];
+      if (quick.length) {
+        const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
+        if (id) {
+          emit({ type: "route", turnId, speakers: [id], reason: "quick action" });
+          emit({ type: "speaking", turnId, characterId: id });
+          const hands: HandContext = { config: cfg, approve: (title, detail) => this.requestApproval(emit, id, ctrl.signal, title, detail) };
+          const said: string[] = [];
+          for (const r of quick) {
+            const result = stripImages(await runHand(r.name, r.args, hands).catch((e: Error) => `Couldn't do that: ${e.message}`));
+            const ok = !/^(failed|error|couldn|i couldn)/i.test(result);
+            this.platform?.audit.record({ kind: "tool", actor: id, name: r.name, args: r.args, result, ok });
+            emit({ type: "tool", turnId, characterId: id, name: r.name, args: r.args, result: truncate(result, 300) });
+            said.push(stripExpressions(speakResult(r.name, result)));
+            desk.orb(ok ? "done" : "error");
+          }
+          const say = said.join(" ");
+          emit({ type: "token", turnId, characterId: id, text: say });
+          emit({ type: "reply", turnId, characterId: id, text: say });
+          s.turns.push({ id: turnId, speaker: id, text: say, ts: Date.now() });
+          s.active = id;
           this.save(sceneId);
           return;
         }

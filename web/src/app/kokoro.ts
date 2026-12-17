@@ -71,6 +71,21 @@ class Kokoro {
     this.onState(s);
   }
 
+  /** Load the voice and wait until it's ready (or has failed). */
+  ready(timeoutMs = 120_000): Promise<boolean> {
+    if (this.state === "ready") return Promise.resolve(true);
+    this.load();
+    return new Promise((ok) => {
+      const t0 = Date.now();
+      const tick = () => {
+        if (this.state === "ready") return ok(true);
+        if (this.state === "failed" || Date.now() - t0 > timeoutMs) return ok(false);
+        setTimeout(tick, 200);
+      };
+      tick();
+    });
+  }
+
   /** Synthesize one sentence; null if the voice isn't ready (the caller falls back). */
   speak(text: string, voice: string, speed: number): Promise<{ pcm: Float32Array; rate: number } | null> {
     if (this.state !== "ready" || !this.worker) {

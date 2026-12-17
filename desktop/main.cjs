@@ -1,5 +1,5 @@
 // ADA desktop: runs ADA's server inside the app and shows it full screen.
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog, systemPreferences } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -479,6 +479,14 @@ app.whenReady().then(async () => {
   ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
   // ADA's answer, shown on the screen when her window is out of the way
   ipcMain.handle("caption", (_e, text) => caption(String(text || ""), 9));
+  // the microphone is blocked by the system: open the right privacy page (once per run)
+  let micShown = false;
+  ipcMain.handle("mic-settings", () => {
+    if (micShown) return;
+    micShown = true;
+    const page = process.platform === "win32" ? "ms-settings:privacy-microphone" : process.platform === "darwin" ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone" : "";
+    if (page) void shell.openExternal(page).catch(() => {});
+  });
   // her name was heard while she was tucked away: appear in the corner, without taking focus
   ipcMain.handle("wake", () => {
     if (win && !win.isVisible()) {
@@ -521,11 +529,30 @@ app.whenReady().then(async () => {
   });
   if (!talkOk) log(`shortcut ${TALK} is taken by another app`);
 
-  // CI smoke test: ADA_SMOKE=<png path> captures the window after boot and quits.
+  // macOS asks once for the microphone; without this the page just gets "not allowed"
+  if (process.platform === "darwin" && !process.env.ADA_SMOKE) {
+    try {
+      if (systemPreferences.getMediaAccessStatus("microphone") !== "granted") void systemPreferences.askForMediaAccess("microphone");
+    } catch (e) {
+      log("microphone access check failed:", e);
+    }
+  }
+
+  // CI smoke test: ADA_SMOKE=<png path> captures the window after boot, checks the built-in
+  // speech end to end (ADA speaks a sentence and hears it back), and quits.
   if (process.env.ADA_SMOKE) {
     setTimeout(async () => {
       const img = await win.webContents.capturePage();
       require("node:fs").writeFileSync(process.env.ADA_SMOKE, img.toPNG());
+      try {
+        const r = await Promise.race([
+          win.webContents.executeJavaScript("window.__adaSelfTest ? window.__adaSelfTest() : { ok: false, stage: 'missing' }"),
+          new Promise((ok) => setTimeout(() => ok({ ok: false, stage: "timeout" }), 300000)),
+        ]);
+        log(`speech self-test ${r && r.ok ? "ok" : "FAILED"}: ${JSON.stringify(r)}`);
+      } catch (e) {
+        log("speech self-test FAILED:", e);
+      }
       quitting = true;
       app.quit();
     }, Number(process.env.ADA_SMOKE_MS || 9000));

@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -26,9 +26,10 @@ import { McpHub } from "./platform/mcp.js";
 import { runShell, screenCommand } from "./platform/screen.js";
 import { loadSkills, type Skill } from "./platform/skills.js";
 import { readText } from "./hands/files.js";
+import { ensureLocalBrain, type SetupStatus } from "./hands/localbrain.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.4.2";
+export const VERSION = "1.4.3";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -60,6 +61,11 @@ const MIME: Record<string, string> = {
   ".json": "application/json",
   ".woff2": "font/woff2",
   ".webmanifest": "application/manifest+json",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".onnx": "application/octet-stream",
+  ".bin": "application/octet-stream",
+  ".txt": "text/plain; charset=utf-8",
 };
 
 const CSP = [
@@ -207,6 +213,13 @@ export function startServer(o: ServerOptions) {
     const [area, id] = parts;
 
     if (area === "health") return send(res, 200, { ok: true, version: VERSION });
+
+    // the local brain's setup: where it is, and try again
+    if (area === "setup" && method === "GET") return send(res, 200, setupStatus);
+    if (area === "setup" && id === "retry" && method === "POST") {
+      void setUpLocalBrain(true);
+      return send(res, 200, { ok: true });
+    }
 
     // screenshots ADA took, shown in the window
     if (area === "shot" && method === "GET") {
@@ -592,18 +605,34 @@ export function startServer(o: ServerOptions) {
     if (p === "/") p = "/index.html";
     const file = normalize(join(webDir, p));
     const safe = file.startsWith(resolve(webDir));
-    const target = safe && existsSync(file) && statSync(file).isFile() ? file : join(webDir, "index.html");
+    const exists = safe && existsSync(file) && statSync(file).isFile();
+    // models and the model runtime are real files or nothing: never the app page in their place
+    if (!exists && /^\/(models|ort)\//.test(p)) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      return res.end("not shipped with this build");
+    }
+    const target = exists ? file : join(webDir, "index.html");
     if (!existsSync(target)) {
       res.writeHead(503, { "content-type": "text/plain" });
       return res.end("The web app is not built yet. Run: npm run build");
     }
     const ext = extname(target);
+    const size = statSync(target).size;
     res.writeHead(200, {
       "content-type": MIME[ext] ?? "application/octet-stream",
-      "cache-control": target.includes(`${join("web", "assets")}`) ? "public, max-age=31536000, immutable" : "no-cache",
+      "content-length": size,
+      "cache-control": target.includes(`${join("web", "assets")}`) || /^\/(models|ort)\//.test(p) ? "public, max-age=31536000, immutable" : "no-cache",
+      // cross-origin isolation lets the speech models use several CPU threads
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-embedder-policy": "credentialless",
+      "cross-origin-resource-policy": "same-origin",
     });
+    if (req.method === "HEAD") return res.end();
+    // big files (the speech models) stream instead of loading whole into memory
+    if (size > 2_000_000) return void createReadStream(target).pipe(res);
     res.end(readFileSync(target));
   }
+
 
   const server = createServer(async (req, res) => {
     res.setHeader("content-security-policy", CSP);
@@ -651,6 +680,8 @@ export function startServer(o: ServerOptions) {
   wss.on("connection", (ws: WebSocket) => {
     const meta = { sceneId: characters.scenes[0]?.id ?? "solo" };
     sockets.set(ws, meta);
+    // a window that opens mid-setup sees where it is
+    if (setupStatus.state !== "idle" && setupStatus.state !== "off") ws.send(JSON.stringify({ type: "setup", ...setupStatus }));
     ws.on("message", (raw) => {
       let m: any;
       try {
@@ -694,6 +725,33 @@ export function startServer(o: ServerOptions) {
       bridge.drop(ws);
     });
   });
+
+  /* ---------------- the local brain sets itself up (desktop app) ---------------- */
+  let setupStatus: SetupStatus = { state: "idle", text: "" };
+  async function setUpLocalBrain(force = false) {
+    const c = config.get();
+    const spec = c.brains.find((b) => b.id === "ollama");
+    if (!spec || !spec.enabled || (!force && !c.brain.autoSetup) || process.env.ADA_SMOKE) return;
+    const st = await ensureLocalBrain({
+      baseUrl: spec.baseUrl,
+      model: spec.model,
+      install: true,
+      onStatus: (x) => {
+        setupStatus = x;
+        broadcastAll({ type: "setup", ...x });
+      },
+    });
+    if (st.state !== "ready") return;
+    if (st.model && st.model !== spec.model) {
+      // use the model that was set up (masked keys mean "unchanged", so no key is written to disk)
+      const brains = ((config.redacted() as any).brains as any[]).map((b) => (b.id === "ollama" ? { ...b, model: st.model } : b));
+      config.update({ brains });
+    }
+    // forget that the local brain was unreachable a moment ago
+    cortex.refresh();
+    broadcastAll({ type: "brain-ready", model: st.model });
+  }
+  if (o.desktop) setTimeout(() => void setUpLocalBrain().catch((e) => log.warn("local brain setup failed", e.message)), 2500);
 
   server.listen(o.port, o.host, () => {
     const shown = isLoopback(o.host) ? "localhost" : o.host;

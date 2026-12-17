@@ -12,7 +12,16 @@ export interface Reflex {
   args: Record<string, unknown>;
 }
 
-const strip = (s: string) => s.replace(/^(please|hey|ok|okay|ada|can you|could you|would you|will you)[,\s]+/gi, "").replace(/[.!?]+$/, "").trim();
+/** Drop the polite and wake-word bits from the front ("hey ada, could you please ..."), however many there are. */
+const strip = (s: string) => {
+  let x = s.trim().replace(/[.!?]+$/, "");
+  for (let i = 0; i < 6; i++) {
+    const y = x.replace(/^(please|hey|hi|ok|okay|ada|aida|ayda|can you|could you|would you|will you|i want you to|i need you to|go ahead and|just)[,\s]+/i, "");
+    if (y === x) break;
+    x = y;
+  }
+  return x.replace(/\s+(please|for me|now|thanks|thank you)$/i, "").trim();
+};
 
 export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   const t = strip(text.toLowerCase().replace(/^[a-z]+,\s*/, (m) => (/^(please|hey|ok)/.test(m) ? m : "")));
@@ -77,14 +86,20 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   // Open: app, website, or file
   const open = t.match(/^(?:open|launch|start|run|show me|pull up)(?: up)? (?:the |my )?(.{2,100})$/);
   if (open) {
-    const what = open[1].replace(/\b(app|application|program|please|for me|on my (computer|pc|laptop))\b/g, "").trim();
-    const app = Object.keys(apps).find((k) => what === k || what.replace(/\s+/g, "") === k.replace(/\s+/g, ""));
+    const what = open[1].replace(/\b(the |an? )?(app|application|program|browser|please|for me|on my (computer|pc|laptop))\b/g, "").replace(/\s+/g, " ").trim();
+    const flat = (x: string) => x.replace(/\s+/g, "");
+    // "chrome", "google chrome", "chrome browser": a saved app whose name is the request or a whole word of it
+    const app =
+      Object.keys(apps).find((k) => what === k || flat(what) === flat(k)) ??
+      Object.keys(apps).find((k) => new RegExp(`(^|\\s)${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(what));
     if (app) out.push({ name: "open_app", args: { name: app } });
     else {
       const url = looksLikeUrl(what.replace(/^(website |site |page )/, ""));
       if (url) out.push({ name: "open_url", args: { url } });
       else if (/\b(file|folder|document|doc|pdf|photo|picture|cv|resume|invoice|spreadsheet|presentation|deck|notes?|downloads|desktop|documents)\b/.test(what) || /\.\w{2,4}$/.test(what))
         out.push({ name: "open_file", args: { path: what.replace(/\b(file|folder|document)\b/g, "").trim() || what } });
+      // anything else that reads like a name: look for an installed app by that name (it asks before launching)
+      else if (/^(open|launch|start|run)\b/.test(t) && what && what.split(" ").length <= 3 && !/\b(it|this|that|them|these|those|door|window|mind|up|where|how|what|why|when|a|the)\b/.test(what)) out.push({ name: "open_app", args: { name: what } });
     }
     return out;
   }

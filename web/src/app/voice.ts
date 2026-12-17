@@ -1,3 +1,4 @@
+import { localModels, preferLocalModels, setupRuntime } from "./localmodels";
 import { store } from "./dom";
 import { kokoro } from "./kokoro";
 
@@ -272,7 +273,7 @@ export class Listener {
     } catch (e) {
       this.live = false;
       this.ev.onState(false);
-      this.ev.onError((e as Error).message || "microphone unavailable");
+      this.ev.onError(micProblem(e));
     }
   }
 
@@ -394,22 +395,54 @@ export class Listener {
     return j.text;
   }
 
+  /** Start loading the recogniser now, so the first request isn't slow. */
+  warm() {
+    if (this.resolved(false) === "local") void this.loadWhisper().catch(() => {});
+  }
+
   private loadWhisper() {
     this.whisperLoading ??= (async () => {
-      const url = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2";
-      const tf: any = await import(/* @vite-ignore */ url);
-      const device = (navigator as any).gpu ? "webgpu" : "wasm";
+      preferLocalModels();
+      const tf: any = await import("@huggingface/transformers");
+      await setupRuntime(tf.env);
+      // the desktop app ships the quantised model, which runs on the CPU; otherwise use the GPU when there is one
+      const local = await localModels();
+      const device = !local && (navigator as any).gpu ? "webgpu" : "wasm";
       this.whisper = await tf.pipeline("automatic-speech-recognition", "onnx-community/whisper-base", { device, dtype: device === "webgpu" ? "fp32" : "q8" });
       return this.whisper;
     })();
+    this.whisperLoading.catch(() => (this.whisperLoading = null));
     return this.whisperLoading;
+  }
+
+  /** Spoken language for the recogniser ("english", "german", "arabic"). */
+  language = "english";
+
+  async transcribePcm(pcm: Float32Array): Promise<string> {
+    return this.transcribeLocal(pcm);
   }
 
   private async transcribeLocal(pcm: Float32Array): Promise<string> {
     const asr = this.whisper ?? (await this.loadWhisper());
-    const out = await asr(pcm, { language: "english", task: "transcribe" });
+    const out = await asr(pcm, { language: this.language, task: "transcribe" });
     return String(out?.text ?? "").trim();
   }
+}
+
+/** A microphone failure in words the user can act on. */
+export function micProblem(e: unknown): string {
+  const name = (e as any)?.name ?? "";
+  const win = /Windows/.test(navigator.userAgent);
+  const mac = /Mac OS X|Macintosh/.test(navigator.userAgent);
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    (window as any).adaDesktop?.micSettings?.();
+    if (win) return "Windows is blocking the microphone. In Settings › Privacy & security › Microphone, turn on “Microphone access” and “Let desktop apps access your microphone”, then try again.";
+    if (mac) return "macOS is blocking the microphone. In System Settings › Privacy & Security › Microphone, turn on ADA, then try again.";
+    return "The microphone is blocked. Allow it for ADA and try again.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone found. Plug one in, or pick one as the input device in your sound settings.";
+  if (name === "NotReadableError" || name === "AbortError") return "Another app is holding the microphone (a call or a recorder). Close it and try again.";
+  return (e as Error)?.message || "The microphone isn't available.";
 }
 
 function wav(pcm: Float32Array, rate: number): Blob {

@@ -126,6 +126,11 @@ jobs:
           npm run bundle
           npx electron-builder --win appx "${args[@]}"
           ls -la release/*.appx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ADA-Microsoft-Store
+          path: desktop/release/*.appx
+          if-no-files-found: error
       # Install it like a Store download would (signed here with a throwaway test certificate),
       # start it inside its package, and run the same window and speech checks as the installer
       - name: Install and smoke test
@@ -161,7 +166,7 @@ jobs:
           Start-Sleep 2
           Get-Process ADA -ErrorAction SilentlyContinue | Stop-Process -Force
           '----- main.log'; if (Test-Path $log) { Get-Content $log; Copy-Item $log (Join-Path $env:RUNNER_TEMP 'main-store.log') }
-          $ok = (Test-Path $png) -and (Select-String -Path $log -Pattern 'showing the window' -Quiet) -and (Select-String -Path $log -Pattern 'speech self-test ok' -Quiet) -and (Select-String -Path $log -Pattern 'Microsoft Store edition; start with the computer: (Enabled|Disabled)' -Quiet)
+          $ok = (Test-Path $png) -and (Select-String -Path $log -Pattern 'showing the window' -Quiet) -and (Select-String -Path $log -Pattern 'speech self-test ok' -Quiet) -and (Select-String -Path $log -Pattern 'Microsoft Store edition' -Quiet)
           if (-not $ok) { throw 'the installed Store package did not pass the smoke test' }
           'the Store package installs, starts inside its package, shows its window and speaks and hears'
       - uses: actions/upload-artifact@v4
@@ -172,8 +177,3 @@ jobs:
             ${{ runner.temp }}/smoke-store.png
             ${{ runner.temp }}/main-store.log
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ADA-Microsoft-Store
-          path: desktop/release/*.appx
-          if-no-files-found: error

@@ -97,6 +97,8 @@
     "point_at",
     "drag",
     "inspect_screen",
-    "wait"
+    "wait",
+    "annotate",
+    "wait_for_change"
   ]
 }

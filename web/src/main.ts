@@ -281,6 +281,8 @@ app.link.on("reply", (e) => {
     buffers.delete(e.characterId);
   }
   caption(app.char(e.characterId)?.name ?? "", e.text);
+  // on the screen too, when ADA's window is out of the way
+  (window as any).adaDesktop?.caption?.(e.text);
   if (!app.speaker.busy) settle();
 });
 app.link.on("expression", (e) => {
@@ -372,6 +374,14 @@ const runlog = (() => {
     },
   };
 })();
+
+/** You started talking: if ADA has been working on the screen, her first look starts now. */
+let warmedAt = 0;
+function warmLook() {
+  if (!(window as any).adaDesktop || Date.now() - warmedAt < 3000) return;
+  warmedAt = Date.now();
+  void fetch("/api/pilot/prefetch", { method: "POST" }).catch(() => {});
+}
 
 /** Stop everything: the running turn, any countdown, every screen action. */
 function stopAll() {
@@ -520,6 +530,7 @@ app.listener = new Listener({
     }
     for (const c of app.cast()) app.stage.get(c.id)?.setState("listening");
     (window as any).adaDesktop?.orb?.("listening");
+    warmLook();
   },
   onState: (live, busy) => {
     micBtn.classList.toggle("live", live);
@@ -692,6 +703,7 @@ async function boot() {
     if (!app.entered) enter();
     if (!app.listener.isLive) toggleMic();
     (window as any).adaDesktop?.orb?.("listening");
+    warmLook();
   });
   // compact: a small ADA in the corner of the screen while she works in other apps
   (window as any).adaDesktop?.onCompact?.((on: boolean) => {

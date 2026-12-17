@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
  * bypasses what the user allowed.
  */
 
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 
 interface Endpoint {
   url: string;
@@ -49,7 +49,7 @@ const TOOLS = [
   {
     name: "ada_act",
     description:
-      "Do one thing on the user's screen through ADA: click_on {name}, click {x,y}, type_text {text, enter}, press_keys {keys}, scroll {direction}, drag {x1,y1,x2,y2}, switch_to_window {title}, list_windows, inspect_screen {x,y,width,height}, wait {seconds}, take_screenshot. ADA applies the user's permissions, approvals and countdowns.",
+      "Do one thing on the user's screen through ADA: click_on {name}, click {x,y}, type_text {text, enter}, press_keys {keys}, scroll {direction}, drag {x1,y1,x2,y2}, switch_to_window {title}, list_windows, inspect_screen {x,y,width,height}, wait_for_change {seconds}, wait {seconds}, annotate {marks:[{shape,x,y,w,h,x2,y2,text}]}, take_screenshot. Each result says which window is in front afterwards. ADA applies the user's permissions, approvals and countdowns.",
     inputSchema: {
       type: "object",
       properties: { tool: { type: "string" }, args: { type: "object" } },

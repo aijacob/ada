@@ -48,7 +48,7 @@ export function systemPrompt(p: PromptInput): string {
   if (me.tools.includes("look_at_screen")) {
     lines.push(
       "",
-      "The computer: you can work on the user's computer. To do something in an app: open_app or switch_to_window, then look_at_screen to see it, then click_on a labelled button (or click at a position on the screenshot), type_text and press_keys. Look again after each step that changes the screen. Prefer a direct tool (create_file, draft_email, open_url, send_email) over clicking through an app. take_screenshot is for when the user asks for a screenshot. Never type passwords, card numbers or codes, and never press buy, pay or send in a web page; ask the user to do that.",
+      "The computer: you can work on the user's computer. To do something in an app: open_app or switch_to_window, then look_at_screen to see it, then click_on a labelled button (or click at a position on the screenshot), type_text and press_keys. After each step the result says which window is in front; look again when the screen itself matters, and use wait_for_change rather than a fixed wait while something loads. To show the user something, annotate (circle, box, arrow, note) or point_at. Prefer a direct tool (create_file, draft_email, open_url, send_email) over clicking through an app. take_screenshot is for when the user asks for a screenshot. Never type passwords, card numbers or codes, and never press buy, pay or send in a web page; ask the user to do that.",
     );
   }
   if (p.memories.length) {

@@ -12,7 +12,7 @@ Many characters, one cortex, long-term memory, a knowledge base, work that runs 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
 <img alt="Node 20+" src="https://img.shields.io/badge/node-20%2B-9B5CFF?style=flat-square&labelColor=140A24">
-<img alt="Tests" src="https://img.shields.io/badge/tests-57%20passing-9B5CFF?style=flat-square&labelColor=140A24">
+<img alt="Tests" src="https://img.shields.io/badge/tests-63%20passing-9B5CFF?style=flat-square&labelColor=140A24">
 <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline%20too-FFB347?style=flat-square&labelColor=140A24">
 <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-FFB347?style=flat-square&labelColor=140A24">
 </p>
@@ -114,6 +114,14 @@ Ask for something in an app ("open my meeting notes and add the action items") a
 - **Stop.** Press **Esc twice**, press **Stop** in the step log, or say "stop". Say "carry on" to continue.
 - **Say the mode.** "Turn on guide mode", "dry run off", "switch to drive mode".
 
+- **She draws to show you.** Circles round the button to press, boxes, arrows and notes, right on top of the app, plus her answer as a caption at the top of the screen while her window is out of the way. Pick the caption colours in Settings.
+- **Pointer speed.** In drive style, slow enough to follow with your eyes, normal, or straight there.
+- **Quicker.** Her first look at the screen starts the moment you start talking, she waits for a page to finish changing instead of a fixed pause, and every step tells her which window is now in front, so she looks again only when she needs to.
+- **Nothing kept.** The pictures she takes to look at your screen live in memory and are gone when she closes, unless you choose to keep them. Screenshots you ask for are still saved to Pictures.
+- **Deleting for good always asks.** "Delete forever", "Empty Trash" and Shift+Delete need your yes every time, with no countdown, like payments.
+
+<img src="docs/screenshots/guide.webp" alt="In guide mode ADA boxes the Product layer, draws an arrow with the note Select the Product layer first, circles the mask button with the note Add a layer mask, and shows a caption at the top of the screen">
+
 All of these are in **Settings → Hands → Working on your screen**.
 
 ### Let other agents use ADA's hands
@@ -130,7 +138,16 @@ or in any MCP client's config:
 { "mcpServers": { "ada": { "command": "node", "args": ["/path/to/ada/dist/server/cli.js", "mcp"] } } }
 ```
 
-It finds the ADA that is running (the desktop app or `ada start`) by itself. Tools: `ada_observe`, `ada_act`, `ada_point`, `ada_stop`, `ada_status`, `ada_set_mode`.
+It finds the ADA that is running (the desktop app or `ada start`) by itself. Tools: `ada_observe`, `ada_act`, `ada_point`, `ada_stop`, `ada_status`, `ada_set_mode`. `ada mcp --print-config` prints ready-made settings for Claude Code, Codex, Cursor and OpenCode, and [`integrations/skills/ada-desktop`](integrations/skills/ada-desktop/SKILL.md) is a skill that teaches an agent how to work through ADA safely.
+
+### From the terminal
+
+```bash
+ada doctor               # what's ready and what to fix (screen control, permissions, brains, the running ADA)
+ada doctor --json        # the same for scripts and CI
+ada ask "what's on my screen?"   # talk to the running ADA and print her answer
+ada bench                # how fast this computer's screen looks and stops are
+```
 
 ## What it does
 

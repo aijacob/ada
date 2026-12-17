@@ -26,9 +26,9 @@ import { McpHub } from "./platform/mcp.js";
 import { runShell, screenCommand } from "./platform/screen.js";
 import { loadSkills, type Skill } from "./platform/skills.js";
 import { readText } from "./hands/files.js";
-import { configureDesktop, isStopped, shotDir, typeText, type DesktopHooks } from "./hands/desktop.js";
+import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.3.0";
+export const VERSION = "1.4.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -80,7 +80,7 @@ const CSP = [
 const isLoopback = (h: string) => ["127.0.0.1", "localhost", "::1"].includes(h);
 
 /** What other agents may ask ADA to do on the screen. */
-const PILOT_TOOLS = new Set(["look_at_screen", "inspect_screen", "take_screenshot", "click", "click_on", "type_text", "press_keys", "scroll", "drag", "point_at", "list_windows", "switch_to_window", "wait"]);
+const PILOT_TOOLS = new Set(["look_at_screen", "inspect_screen", "take_screenshot", "click", "click_on", "type_text", "press_keys", "scroll", "drag", "point_at", "list_windows", "switch_to_window", "wait", "wait_for_change", "annotate"]);
 
 export function startServer(o: ServerOptions) {
   if (!isLoopback(o.host) && !o.token) {
@@ -210,11 +210,10 @@ export function startServer(o: ServerOptions) {
 
     // screenshots ADA took, shown in the window
     if (area === "shot" && method === "GET") {
-      if (!id || !/^shot-[\w]+\.(jpg|png)$/.test(id)) return send(res, 404, { error: "not found" });
-      const file = join(shotDir(), id);
-      if (!existsSync(file)) return send(res, 404, { error: "not found" });
-      res.writeHead(200, { "content-type": id.endsWith(".png") ? "image/png" : "image/jpeg", "cache-control": "private, max-age=3600" });
-      return res.end(readFileSync(file));
+      const shot = id ? shotBytes(id) : null;
+      if (!shot) return send(res, 404, { error: "not found" });
+      res.writeHead(200, { "content-type": shot.mime, "cache-control": "private, no-store" });
+      return res.end(shot.buf);
     }
 
     // the screen pilot: modes, and a stop button for everything ADA is doing
@@ -224,6 +223,17 @@ export function startServer(o: ServerOptions) {
         const body = await json(req);
         config.update({ hands: { ...config.get().hands, pilot: { ...config.get().hands.pilot, ...(body ?? {}) } } } as any);
         return send(res, 200, { pilot: config.get().hands.pilot });
+      }
+      // the user started talking: take the first look at the screen now, so it's ready
+      if (method === "POST" && id === "prefetch") {
+        const cfg = config.get();
+        const go = cfg.hands.enabled && (recentlyLooked() || cfg.hands.pilot.live) && prefetch();
+        return send(res, 200, { warming: !!go });
+      }
+      // how fast this computer captures the screen (ada bench)
+      if (method === "POST" && id === "bench") {
+        const body = await json(req);
+        return send(res, 200, await bench(Math.max(3, Math.min(30, Number(body.n) || 10))));
       }
       if (method === "POST" && id === "stop") {
         cortex.stopAll("Stopped.");

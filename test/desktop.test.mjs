@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -77,8 +77,10 @@ const api = async (path, method = "GET", body) => (await fetch(`${base}/api/${pa
 // a 2x2 JPEG stands in for the screen
 const JPEG = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAACAAIBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==", "base64");
 let captures = 0;
+let sigChecks = 0;
 let screenSig = Buffer.alloc(64, 10);
 const orbs = [];
+const drawn = [];
 
 before(async () => {
   process.env.ADA_LOG = "error";
@@ -93,9 +95,10 @@ before(async () => {
     dataDir: data,
     rootDir: root,
     desktop: {
-      capture: async () => (captures++, { png: JPEG, jpeg: JPEG, width: 2, height: 2, pointW: 4, pointH: 4, sig: screenSig }),
+      capture: async (o) => (o?.sigOnly ? (sigChecks++, { png: Buffer.alloc(0), width: 0, height: 0, pointW: 0, pointH: 0, sig: sigChecks > 2 ? Buffer.alloc(64, 90) : Buffer.alloc(64, 1) }) : (captures++, { png: JPEG, jpeg: JPEG, width: 2, height: 2, pointW: 4, pointH: 4, sig: screenSig })),
       stepAside: async () => {},
       orb: (o) => orbs.push(o.state),
+      draw: (marks, seconds) => drawn.push({ marks, seconds }),
     },
   });
   await new Promise((r) => app.server.once("listening", r));
@@ -268,7 +271,10 @@ test("spoken mode switches", () => {
 
 test("risk: sending, deleting and paying are told apart", () => {
   assert.equal(riskOf("click_on", { name: "Send" }), "send");
-  assert.equal(riskOf("click_on", { name: "Delete forever" }), "send");
+  assert.equal(riskOf("click_on", { name: "Delete forever" }), "permanent");
+  assert.equal(riskOf("click_on", { name: "Empty Trash" }), "permanent");
+  assert.equal(riskOf("press_keys", { keys: "shift+delete" }), "permanent");
+  assert.equal(riskOf("click_on", { name: "Delete" }), "send");
   assert.equal(riskOf("click_on", { name: "Place order" }), "money");
   assert.equal(riskOf("click_on", { name: "Pay now" }), "money");
   assert.equal(riskOf("click_on", { name: "Bold" }), null);
@@ -376,4 +382,68 @@ test("ada mcp: other agents see and act through ADA, with ADA's permissions", as
   const bad = await callTool(ep, "ada_act", { tool: "delete_file", args: { path: "/" } });
   assert.equal(bad.isError, true);
   await callTool(ep, "ada_set_mode", { dryRun: false });
+});
+
+
+test("screen looks stay in memory unless kept", async () => {
+  screenSig = Buffer.alloc(64, 77);
+  script.push({ tool: "look_at_screen" }, { text: "Seen." });
+  const seen = await say("look at this");
+  const img = seen.find((e) => e.name === "look_at_screen").images[0];
+  assert.ok(img);
+  assert.equal((await fetch(base + img)).status, 200);
+  const disk = existsSync(join(data, "shots")) ? readdirSync(join(data, "shots")).filter((f) => img.endsWith(f)) : [];
+  assert.equal(disk.length, 0, "not written to disk");
+});
+
+test("annotate: circles and arrows drawn where the brain points, scaled to the screen", async () => {
+  script.push({ tool: "annotate", args: { marks: [{ shape: "circle", x: 1, y: 1, text: "Here" }, { shape: "arrow", x: 0, y: 0, x2: 1, y2: 1 }], seconds: 5 } }, { text: "Drawn." });
+  const seen = await say("show me where");
+  assert.match(seen.find((e) => e.name === "annotate").result, /Drew 2 marks/);
+  const last = drawn[drawn.length - 1];
+  assert.equal(last.seconds, 5);
+  assert.equal(last.marks[0].text, "Here");
+  assert.deepEqual([last.marks[1].x2, last.marks[1].y2], [2, 2]);
+});
+
+test("wait_for_change returns as soon as the screen changes", async () => {
+  sigChecks = 0;
+  script.push({ tool: "wait_for_change", args: { seconds: 5 } }, { text: "Loaded." });
+  const t0 = Date.now();
+  const seen = await say("wait for the page");
+  assert.match(seen.find((e) => e.name === "wait_for_change").result, /changed after/);
+  assert.ok(Date.now() - t0 < 4000);
+});
+
+test("warm look: after recent screen work, the first look starts as soon as you talk", async () => {
+  const before = captures;
+  const r = await api("pilot/prefetch", "POST", {});
+  assert.equal(r.warming, true);
+  script.push({ tool: "look_at_screen" }, { text: "Ready." });
+  await say("what now");
+  assert.equal(captures - before, 1, "the warm look was used, not a second capture");
+});
+
+test("bench reports timings", async () => {
+  const b = await api("pilot/bench", "POST", { n: 3 });
+  assert.equal(b.desktopApp, true);
+  assert.ok(b.look_ms.p50 >= 0);
+  assert.ok(b.change_check_ms.p50 >= 0);
+  assert.equal((await api("pilot")).stopped, false);
+});
+
+test("ada ask and ada doctor from the terminal", async () => {
+  const { execFile } = await import("node:child_process");
+  const run = (args) =>
+    new Promise((ok) => execFile(process.execPath, [join(root, "dist/server/cli.js"), ...args], { env: { ...process.env, ADA_URL: base, ADA_DATA: data }, timeout: 60000 }, (err, stdout, stderr) => ok({ code: err?.code ?? 0, stdout, stderr })));
+  script.push({ text: "It is all quiet." });
+  const a = await run(["ask", "how", "are", "things?"]);
+  assert.equal(a.code, 0);
+  assert.match(a.stdout, /It is all quiet\./);
+  const d = await run(["doctor", "--json", "--data", data]);
+  const j = JSON.parse(d.stdout);
+  assert.ok(j.checks.some((c) => c.name === "running ADA" && c.ok));
+  const cfg = await run(["mcp", "--print-config"]);
+  assert.match(cfg.stdout, /claude mcp add ada/);
+  assert.match(cfg.stdout, /\[mcp_servers\.ada\]/);
 });

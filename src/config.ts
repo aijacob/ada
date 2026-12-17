@@ -389,6 +389,11 @@ export class ConfigStore {
       stopOnInput: pl.stopOnInput === "assistive" || pl.stopOnInput === "off" ? pl.stopOnInput : "normal",
       skipUnchanged: pl.skipUnchanged !== false,
       live: pl.live === true,
+      pointerSpeed: pl.pointerSpeed === "slow" || pl.pointerSpeed === "fastest" ? pl.pointerSpeed : "normal",
+      keepScreens: pl.keepScreens === true,
+      captions: pl.captions !== false,
+      overlayText: typeof pl.overlayText === "string" && /^#[0-9a-f]{6}$/i.test(pl.overlayText) ? pl.overlayText : DEFAULT_PILOT.overlayText,
+      overlayBg: typeof pl.overlayBg === "string" && /^#[0-9a-f]{6}$/i.test(pl.overlayBg) ? pl.overlayBg : DEFAULT_PILOT.overlayBg,
     };
     c.hands.folders = c.hands.folders.filter((f) => typeof f === "string" && f.length < 400).slice(0, 30);
     c.hands.calendars = (c.hands.calendars as any[])

@@ -228,12 +228,15 @@ export class OfflineProvider implements Provider {
         ],
         seed,
       );
+    // Sounds like a request for something on the computer that wasn't clear enough to act on
+    if (/^(please |can you |could you )?(open|launch|start|run|close|click|type|go to|show|play|find|search|send|email|message|check|read)\b/.test(low))
+      return "[[mood:curious]] I didn't catch which one. Say it like: open Chrome, open youtube.com, find my CV, or search the web for flights to Kochi.";
     const mem = hint?.memories[0];
     return pick(
       [
-        "[[gesture:nod]] I hear you. Tell me more.",
-        "[[mood:curious]] Interesting. What made you think of that?",
-        mem ? `[[look:user]] Noted. That reminds me: ${toYou(mem)}.` : "[[mood:calm]] Mm. Go on.",
+        "[[gesture:nod]] I hear you. Right now I can open apps and websites, find files, search the web, and check your calendar and email. For a real conversation, my local brain is still getting ready.",
+        "[[mood:curious]] Tell me more. While my local brain gets ready I'm best at doing things: opening apps, finding files, searching the web.",
+        mem ? `[[look:user]] Noted. That reminds me: ${toYou(mem)}.` : "[[mood:calm]] I'm listening. Ask me to open something, find a file or search the web.",
       ],
       seed,
     );

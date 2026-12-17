@@ -249,3 +249,14 @@ body.compact .runlog-steps li { font-size: 11px; padding: 3px 2px; }
 .pill-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent-2); transform-origin: left; animation: pill-run linear forwards; }
 @keyframes pill-run { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .pill-bar { animation: none; } }
+
+/* the local brain setting itself up */
+.setup-card { position: fixed; right: 16px; bottom: 96px; width: min(340px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 14px; background: var(--glass-strong); border: 1px solid var(--line); display: none; flex-direction: column; gap: 6px; font-size: 13px; z-index: 30; }
+.setup-card.show { display: flex; }
+.setup-card b { font-weight: 600; }
+.setup-card span { opacity: 0.85; line-height: 1.4; }
+.setup-card.failed { border-color: color-mix(in srgb, #ff6b6b 55%, transparent); }
+.setup-bar { display: block; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.setup-bar > i { display: block; height: 100%; background: var(--accent, #7fd6ff); transition: width 0.4s; }
+.setup-card .row { display: flex; gap: 8px; margin-top: 4px; }
+body.compact .setup-card { display: none; }

@@ -60,7 +60,8 @@ export interface UserCommand {
 
 export interface AdaConfig {
   brains: BrainSpec[];
-  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string };
+  /** autoSetup: the desktop app installs and starts a local brain (Ollama and a model) by itself. */
+  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean };
   elevenlabs: { apiKey: string };
   memory: {
     enabled: boolean;
@@ -163,7 +164,7 @@ export const DEFAULT_BRAINS: BrainSpec[] = [
 
 export const DEFAULT_CONFIG: AdaConfig = {
   brains: DEFAULT_BRAINS,
-  brain: { temperature: 0.8, reflectBrain: "", embeddingBrain: "", embeddingModel: "" },
+  brain: { temperature: 0.8, reflectBrain: "", embeddingBrain: "", embeddingModel: "", autoSetup: true },
   elevenlabs: { apiKey: "" },
   memory: { enabled: true, embedder: "auto", workingTurns: 16, recallK: 6, reflectEvery: 12 },
   hands: {

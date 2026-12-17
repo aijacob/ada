@@ -447,3 +447,40 @@ test("ada ask and ada doctor from the terminal", async () => {
   assert.match(cfg.stdout, /claude mcp add ada/);
   assert.match(cfg.stdout, /\[mcp_servers\.ada\]/);
 });
+
+/* ---------------- 1.4.3: works out of the box ---------------- */
+
+test("open commands find saved apps however they are said", async () => {
+  const { reflexes } = await import("../dist/server/cortex/reflexes.js");
+  const apps = { chrome: "chrome", "vs code": "code", notepad: "notepad.exe" };
+  const one = (t) => reflexes(t, apps)[0];
+  assert.deepEqual(one("open chrome"), { name: "open_app", args: { name: "chrome" } });
+  assert.deepEqual(one("Hey ADA, open Chrome."), { name: "open_app", args: { name: "chrome" } });
+  assert.deepEqual(one("could you please open google chrome for me"), { name: "open_app", args: { name: "chrome" } });
+  assert.deepEqual(one("launch vs code"), { name: "open_app", args: { name: "vs code" } });
+  assert.deepEqual(one("open spotify"), { name: "open_app", args: { name: "spotify" } }); // looked up among installed apps
+  assert.equal(one("open youtube.com").name, "open_url");
+  assert.equal(reflexes("open it", apps).length, 0);
+});
+
+test("the offline brain never answers with a bare filler", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/providers/offline.ts", import.meta.url), "utf8");
+  assert.ok(!/"\[\[mood:calm\]\] Mm\./.test(src));
+});
+
+test("local brain: model size follows memory, remote brains are left alone", async () => {
+  const { modelForMemory, ensureLocalBrain } = await import("../dist/server/hands/localbrain.js");
+  const GB = 1024 ** 3;
+  assert.equal(modelForMemory(32 * GB), "qwen2.5:7b");
+  assert.equal(modelForMemory(8 * GB), "qwen2.5:3b");
+  assert.equal(modelForMemory(4 * GB), "qwen2.5:1.5b");
+  const seen = [];
+  const st = await ensureLocalBrain({ baseUrl: "https://example.com/v1", model: "x", install: false, onStatus: (s) => seen.push(s.state) });
+  assert.equal(st.state, "off");
+});
+
+test("models and the model runtime are never answered with the app page", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
+  assert.match(src, /\(models\|ort\)/);
+  assert.match(src, /cross-origin-embedder-policy/);
+});

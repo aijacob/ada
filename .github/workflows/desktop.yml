@@ -29,6 +29,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # the speech models ship inside the app (about 190 MB); keep them between runs
+      - uses: actions/cache@v4
+        with:
+          path: .cache/models
+          key: speech-models-${{ hashFiles('scripts/fetch-models.mjs') }}
+      - run: node scripts/fetch-models.mjs
       - run: npm ci
         working-directory: desktop
       - run: npm run ${{ matrix.script }}
@@ -36,7 +42,7 @@ jobs:
         env:
           # unsigned builds: no certificates needed
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      # Start the installed-style app once and make sure its window shows up
+      # Start the installed-style app once: its window must show up and its built-in speech must work
       - name: Smoke test
         shell: bash
         env:
@@ -48,12 +54,13 @@ jobs:
           else cp -R "$(ls -d desktop/release/mac*/ADA.app | head -1)" "$RUNNER_TEMP/ADA.app"; app="$RUNNER_TEMP/ADA.app/Contents/MacOS/ADA"; log="$HOME/Library/Logs/ADA/main.log"; fi
           "$app" > "$RUNNER_TEMP/stdout.txt" 2>&1 &
           pid=$!
-          for i in $(seq 1 60); do [ -f "$ADA_SMOKE" ] && break; sleep 1; done
+          # the window, then the built-in speech: ADA says a sentence and must hear it back
+          for i in $(seq 1 420); do grep -q "speech self-test" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
           kill $pid 2>/dev/null || true
           echo "----- main.log"; cat "$log" || true
           echo "----- stdout"; tail -40 "$RUNNER_TEMP/stdout.txt" || true
           cp "$log" "$RUNNER_TEMP/main.log" 2>/dev/null || true
-          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log"
+          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

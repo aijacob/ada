@@ -1,6 +1,6 @@
 {
   "name": "ada-ally",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "ADA (Adaptive Digital Ally): a multi-agent companion platform with living light-figure avatars, a cortex that thinks in stages, and long-term memory. Every character, persona, voice and look is yours to customise.",
   "type": "module",
   "bin": {
@@ -65,10 +65,12 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@huggingface/transformers": "^3.7.6",
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^8.0.2",
     "@types/three": "0.171.0",
     "@types/ws": "^8.5.13",
+    "kokoro-js": "^1.2.1",
     "three": "0.171.0",
     "typescript": "5.9.3",
     "vite": "6.4.6"

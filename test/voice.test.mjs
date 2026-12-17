@@ -252,3 +252,25 @@ test("browsing by voice: sites by name and searches on a site", async () => {
   assert.equal(reflexes("open outlook", { outlook: "outlook" })[0].name, "open_app", "a saved app wins over the website");
   assert.equal(reflexes("search for the best biryani", {})[0].name, "web_search", "a plain search is answered, not opened");
 });
+
+test("places on the computer by name", async () => {
+  const { placeFor } = await import(`${d}/hands/places.js`);
+  assert.deepEqual(placeFor("my pc", "win32"), { label: "This PC", target: "shell:MyComputerFolder", kind: "shell" });
+  assert.equal(placeFor("this computer", "win32").target, "shell:MyComputerFolder");
+  assert.equal(placeFor("pc", "darwin").target, "/");
+  assert.equal(placeFor("downloads", "win32").kind, "folder");
+  assert.match(placeFor("downloads", "win32").target, /Downloads$/);
+  assert.equal(placeFor("the recycle bin", "win32").target, "shell:RecycleBinFolder");
+  assert.equal(placeFor("settings", "win32").target, "ms-settings:");
+  assert.equal(placeFor("wifi settings", "win32").target, "ms-settings:network-wifi");
+  assert.equal(placeFor("d drive", "win32").target, "D:\\");
+  assert.equal(placeFor("file explorer", "darwin").target, "Finder");
+  assert.equal(placeFor("chrome", "win32"), null, "apps are not places");
+});
+
+test("ADA can see the screen without asking, but acting on it still asks", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/cortex/index.ts", import.meta.url), "utf8");
+  assert.match(src, /SEE_TOOLS = new Set\(\["look_at_screen", "inspect_screen", "describe_screen"\]\)/);
+  const { DEFAULT_PILOT } = await import(`${d}/hands/desktop.js`);
+  assert.equal(DEFAULT_PILOT.live, true, "keeps an eye on the screen by default");
+});

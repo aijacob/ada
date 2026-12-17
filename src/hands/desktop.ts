@@ -90,7 +90,7 @@ export interface Pilot {
   overlayBg: string;
 }
 
-export const DEFAULT_PILOT: Pilot = { mode: "background", dryRun: false, guide: false, privateApp: "", countdown: 4, stopOnInput: "normal", skipUnchanged: true, live: false, pointerSpeed: "normal", keepScreens: false, captions: true, overlayText: "#f4ecff", overlayBg: "#120822" };
+export const DEFAULT_PILOT: Pilot = { mode: "background", dryRun: false, guide: false, privateApp: "", countdown: 4, stopOnInput: "normal", skipUnchanged: true, live: true, pointerSpeed: "normal", keepScreens: false, captions: true, overlayText: "#f4ecff", overlayBg: "#120822" };
 
 const state: {
   shotDir: string;
@@ -318,6 +318,30 @@ $fb.ToString()`);
   } catch {
     return "";
   }
+}
+
+/**
+ * What's on the screen right now, as text: the window in front, the other open windows and
+ * the buttons, links and fields visible in the front window. Cheap enough to read on every
+ * turn, so ADA always knows what you're looking at, with any brain (no image needed).
+ */
+let screenCache: { at: number; text: string } | null = null;
+export async function screenContext(maxAgeMs = 2000): Promise<string> {
+  if (screenCache && Date.now() - screenCache.at < maxAgeMs) return screenCache.text;
+  const timeout = <T>(p: Promise<T>, ms: number, fallback: T) => Promise.race([p.catch(() => fallback), new Promise<T>((ok) => setTimeout(() => ok(fallback), ms))]);
+  const priv = state.pilot.privateApp;
+  const [front, windows, items] = await Promise.all([timeout(frontWindow(), 2500, ""), timeout(listWindows(), 2500, [] as string[]), timeout(screenItems(30), 3500, [] as string[])]);
+  const lines: string[] = [];
+  const f = front.replace(/^ADA$/, "").trim();
+  if (priv) lines.push(`Private mode: only ${priv} can be seen.`);
+  if (f && (!priv || f.toLowerCase().includes(priv.toLowerCase()))) lines.push(`In front: ${f.slice(0, 160)}`);
+  const others = windows.filter((w) => !/^ADA\b|: ADA$/.test(w) && (!priv || w.toLowerCase().includes(priv.toLowerCase()))).slice(0, 15);
+  if (others.length) lines.push(`Open windows: ${others.map((w) => w.slice(0, 80)).join("; ")}`);
+  const visible = items.filter((i) => !i.startsWith("WINDOW ")).slice(0, 30);
+  if (visible.length && (!priv || f.toLowerCase().includes(priv.toLowerCase()))) lines.push(`In the front window: ${visible.map((i) => i.replace(/ at \d+,\d+$/, "")).join(", ")}`);
+  const text = lines.join("\n");
+  screenCache = { at: Date.now(), text };
+  return text;
 }
 
 /** Run AppleScript or JavaScript for Automation with arguments passed as argv. */

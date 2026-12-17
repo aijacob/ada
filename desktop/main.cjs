@@ -554,6 +554,28 @@ app.whenReady().then(async () => {
   ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
   // ADA's answer, shown on the screen when her window is out of the way
   ipcMain.handle("caption", (_e, text) => caption(String(text || ""), 9));
+  // first-run setup: start with the computer, and the Mac privacy pages ADA needs
+  ipcMain.handle("login-item", (_e, on) => {
+    if (typeof on === "boolean") setStartAtLogin(on);
+    return app.getLoginItemSettings().openAtLogin;
+  });
+  ipcMain.handle("privacy", (_e, kind) => {
+    const pages = {
+      win32: { microphone: "ms-settings:privacy-microphone", screen: "ms-settings:privacy-graphicsCaptureProgrammatic" },
+      darwin: {
+        microphone: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+        screen: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+        accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+      },
+    }[process.platform];
+    const page = pages && pages[String(kind)];
+    if (page) void shell.openExternal(page).catch(() => {});
+    return !!page;
+  });
+  ipcMain.handle("is-trusted", () => {
+    if (process.platform !== "darwin") return { accessibility: true, screen: true };
+    return { accessibility: systemPreferences.isTrustedAccessibilityClient(false), screen: systemPreferences.getMediaAccessStatus("screen") === "granted" };
+  });
   // the microphone is blocked by the system: open the right privacy page (once per run)
   let micShown = false;
   ipcMain.handle("mic-settings", () => {

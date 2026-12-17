@@ -38,7 +38,8 @@ export async function openWithSystem(target: string): Promise<void> {
  */
 export async function launchApp(command: string): Promise<void> {
   if (UNSAFE.test(command)) throw new Error("that app command is not allowed");
-  if (/^shell:AppsFolder\\/i.test(command)) return run("explorer.exe", [command]);
+  // shell: locations (an installed app, This PC, the Recycle Bin) open through Explorer
+  if (/^shell:[A-Za-z]+(\\.*)?$/i.test(command)) return run("explorer.exe", [command]);
   if (/^[a-z][a-z0-9+.-]{1,30}:(\/\/)?[^\s]*$/i.test(command) && !/^[a-z]:\\/i.test(command)) return openWithSystem(command);
   if (process.platform === "win32") return run("cmd.exe", ["/d", "/c", "start", "", command]);
   if (process.platform === "darwin") return run("open", ["-a", command]);

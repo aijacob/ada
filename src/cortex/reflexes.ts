@@ -1,4 +1,5 @@
 import { looksLikeUrl } from "../hands/web.js";
+import { placeFor } from "../hands/places.js";
 
 /**
  * Reflexes: clear requests ("open my CV", "what's on my calendar tomorrow",
@@ -152,12 +153,18 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
     return out;
   }
 
+  // What's on the screen, as text
+  if (/^(what('s| is) (on )?(my|the) screen|what am i looking at|read (my|the) screen|what('s| is) open)$/.test(t)) return [{ name: "describe_screen", args: {} }];
+
   // Open: app, website, or file
   const open = t.match(/^(?:open|launch|start|run|show me|pull up|go to|visit|browse to|take me to|bring up)(?: up)? (?:the |my )?(.{2,100})$/);
   if (open) {
     const what = open[1].replace(/\b(the |an? )?(app|application|program|browser|please|for me|on my (computer|pc|laptop))\b/g, "").replace(/\s+/g, " ").trim();
     const flat = (x: string) => x.replace(/\s+/g, "");
     // "chrome", "google chrome", "chrome browser": a saved app whose name is the request or a whole word of it
+    // places on the computer first: my PC, Downloads, Settings, the Recycle Bin
+    const place = placeFor(open[1]);
+    if (place) return [{ name: "open_place", args: { place: open[1] } }];
     const app =
       Object.keys(apps).find((k) => what === k || flat(what) === flat(k)) ??
       Object.keys(apps).find((k) => new RegExp(`(^|\\s)${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(what));

@@ -144,6 +144,8 @@ export interface AdaConfig {
   commands: UserCommand[];
   platform: PlatformConfig;
   voice: VoiceSettings;
+  /** The first-run setup has been finished (or skipped). */
+  setupDone: boolean;
 }
 
 export type Permission = "ask" | "allow" | "deny";
@@ -237,6 +239,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
   },
   platform: { automation: true, knowledgeContext: true, shell: { enabled: false, folder: join(home, "Documents"), timeoutSeconds: 30 }, mcp: [], permissions: {}, agents: { ...DEFAULT_AGENTS } },
   voice: DEFAULT_VOICE,
+  setupDone: false,
   commands: [
     {
       id: "good-morning",
@@ -447,7 +450,8 @@ export class ConfigStore {
       countdown: Math.max(0, Math.min(15, Math.round(Number(pl.countdown ?? DEFAULT_PILOT.countdown)) || 0)),
       stopOnInput: pl.stopOnInput === "assistive" || pl.stopOnInput === "off" ? pl.stopOnInput : "normal",
       skipUnchanged: pl.skipUnchanged !== false,
-      live: pl.live === true,
+      // ADA keeps an eye on what's in front unless you switch it off
+      live: pl.live !== false,
       pointerSpeed: pl.pointerSpeed === "slow" || pl.pointerSpeed === "fastest" ? pl.pointerSpeed : "normal",
       keepScreens: pl.keepScreens === true,
       captions: pl.captions !== false,

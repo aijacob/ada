@@ -166,14 +166,13 @@ test("reflexes: screenshot, music and windows without a model", () => {
   assert.deepEqual(reflexes("switch to orion", {}), []);
 });
 
-test("look at the screen: asks, 'Always allow' sticks, the brain sees the picture", async () => {
+test("look at the screen: no question (seeing isn't acting), the brain sees the picture", async () => {
+  // these screen tests count captures exactly, so the always-on look-ahead is switched off for them
+  await api("pilot", "PUT", { live: false });
   requests.length = 0;
   script.push({ tool: "look_at_screen" }, { text: "I can see your screen." });
   const seen = await say("what's on my screen?", { ok: true, always: true });
-  const ap = seen.find((e) => e.type === "approval");
-  assert.ok(ap, "asked first");
-  assert.equal(ap.title, "Look at your screen");
-  assert.equal(ap.always, true);
+  assert.ok(!seen.some((e) => e.type === "approval"), "looking doesn't ask");
   const tool = seen.find((e) => e.type === "tool" && e.name === "look_at_screen");
   assert.match(tool.result, /2×2 image/);
   assert.ok(tool.images?.[0]?.startsWith("/api/shot/shot-"));
@@ -185,9 +184,8 @@ test("look at the screen: asks, 'Always allow' sticks, the brain sees the pictur
   const pic = follow.find((m) => m.role === "user" && Array.isArray(m.content));
   assert.ok(pic, "image message sent");
   assert.match(pic.content[1].image_url.url, /^data:image\/jpeg;base64,/);
-  assert.equal(app.config.get().platform.permissions.look_at_screen, "allow");
 
-  // second time: no question
+  // second time: still no question
   script.push({ tool: "look_at_screen" }, { text: "Same as before." });
   const again = await say("look again");
   assert.ok(!again.some((e) => e.type === "approval"));

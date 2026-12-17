@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { transcribe } from "../voice/index.js";
 import { approvalLevel, type Level } from "../cortex/confirm.js";
 import { composeLink, looksLikeCompose, sendKeys } from "./mailsetup.js";
+import { placeFor } from "./places.js";
 import * as desk from "./desktop.js";
 import { accessRoots, allowed, findFiles, human, listFolder, makeFolder, moveItem, readText, searchRoots, trashItem, writable, writeDocument } from "./files.js";
 import { listMail, readMail, saveDraft, sendMail } from "./mail.js";
@@ -37,6 +38,16 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
     name: "open_file",
     description: "Open a file or folder on the user's computer with its default app. Use a path from find_files.",
     parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  },
+  open_place: {
+    name: "open_place",
+    description: "Open a place on the computer by name: 'my PC' (This PC), File Explorer or Finder, Downloads, Documents, Desktop, Pictures, the Recycle Bin, Settings (or Wi-Fi, Bluetooth, Display, Sound settings), Task Manager, a drive like 'D drive'.",
+    parameters: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
+  },
+  describe_screen: {
+    name: "describe_screen",
+    description: "Read what's on the screen as text: the window in front, the other open windows, and the buttons, links and fields visible. Fast, and works with any model; use look_at_screen when you need to see the picture.",
+    parameters: { type: "object", properties: {} },
   },
   open_app: {
     name: "open_app",
@@ -307,6 +318,19 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         await openWithSystem(real);
         return `Opened ${real}`;
       }
+      case "open_place": {
+        const place = placeFor(String(args.place ?? ""));
+        if (!place) return `I don't know a place called "${args.place}". Try: my PC, Downloads, Documents, Desktop, Settings, the Recycle Bin.`;
+        await gate(ask.open, "Open on your computer", place.label);
+        await desk.stepAside();
+        if (place.kind === "folder") await openWithSystem(place.target);
+        else await launchApp(place.target);
+        return `Opened ${place.label}.`;
+      }
+      case "describe_screen": {
+        const t = await desk.screenContext(0);
+        return t || "I can't read the screen right now.";
+      }
       case "open_app": {
         const want = String(args.name ?? "").toLowerCase().trim();
         const apps = cfg.hands.apps;
@@ -315,7 +339,8 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
           // not in the list: look it up among the installed apps, and always ask before launching it
           const found = access === "folders" ? null : await findInstalledApp(want);
           if (!found) return `I couldn't find an app called "${want}". Your saved apps: ${Object.keys(apps).join(", ")}.`;
-          await gate(true, "Open an app", `${found.label}\n(not in your saved apps yet; add it in Settings → Apps to skip this question)`);
+          // with access to the whole computer, any installed app opens like a saved one
+          await gate(ask.open || access !== "everything", "Open an app", `${found.label}\n(not in your saved apps yet; add it in Settings → Apps to skip this question)`);
           await desk.stepAside();
           await launchApp(found.command);
           return `Opened ${found.label}.`;

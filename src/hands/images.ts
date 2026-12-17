@@ -1,6 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { shotDir } from "./desktop.js";
+import { shotBytes } from "./desktop.js";
 
 export interface ToolImage {
   name: string;
@@ -14,8 +12,8 @@ const MARK = /\s*\[\[image:([\w.-]+)\]\]/g;
 export function takeImages(result: string): { text: string; images: ToolImage[] } {
   const images: ToolImage[] = [];
   const text = result.replace(MARK, (_m, name: string) => {
-    const file = join(shotDir(), name);
-    if (/^shot-[\w]+\.(jpg|png)$/.test(name) && existsSync(file)) images.push({ name, mime: name.endsWith(".png") ? "image/png" : "image/jpeg", data: readFileSync(file).toString("base64") });
+    const shot = shotBytes(name);
+    if (shot) images.push({ name, mime: shot.mime, data: shot.buf.toString("base64") });
     return "";
   });
   return { text: text.trim(), images };

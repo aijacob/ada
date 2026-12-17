@@ -142,6 +142,66 @@
           transform: scale(1.9);
         }
       }
+      /* drawings: circles, boxes, arrows and notes ADA puts on the screen to show you something */
+      svg.marks {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+      svg.marks.on {
+        opacity: 1;
+      }
+      svg.marks .stroke {
+        fill: none;
+        stroke: #ffb35c;
+        stroke-width: 4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        filter: drop-shadow(0 0 6px rgba(255, 160, 60, 0.7));
+        stroke-dasharray: 1600;
+        stroke-dashoffset: 1600;
+        animation: draw 0.6s ease-out forwards;
+      }
+      @keyframes draw {
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      .note {
+        position: absolute;
+        max-width: 340px;
+        padding: 7px 12px;
+        border-radius: 12px;
+        font-size: 14px;
+        line-height: 1.35;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      }
+      /* captions: ADA's answer or current step, at the top of the screen */
+      .caption {
+        position: absolute;
+        left: 50%;
+        top: 18px;
+        transform: translate(-50%, -8px);
+        max-width: min(760px, 80vw);
+        padding: 10px 18px;
+        border-radius: 999px;
+        font-size: 15px;
+        line-height: 1.4;
+        text-align: center;
+        opacity: 0;
+        transition:
+          opacity 0.25s,
+          transform 0.25s;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      }
+      .caption.on {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
       @media (prefers-reduced-motion: reduce) {
         .orb {
           transition: opacity 0.2s;
@@ -154,6 +214,9 @@
     </style>
   </head>
   <body>
+    <svg class="marks"></svg>
+    <div class="notes"></div>
+    <div class="caption"></div>
     <div class="orb" data-s="idle"><div class="ring"></div><div class="core"></div><div class="label"></div></div>
     <script>
       const orb = document.querySelector(".orb");
@@ -167,11 +230,14 @@
       window.setOrb = (o) => {
         clearTimeout(fade);
         orb.dataset.s = o.state;
+        if (o.speed) orb.style.transitionDuration = `${o.speed}ms, 0.35s`;
         if (typeof o.x === "number" && typeof o.y === "number") {
           x = Math.max(20, Math.min(innerWidth - 20, o.x));
           y = Math.max(20, Math.min(innerHeight - 20, o.y));
         } else if (o.state === "listening" || o.state === "thinking") [x, y] = home();
-        orb.style.transform = `translate(${x}px, ${y}px)`;
+        // pointing: sit just beside the target so the thing itself stays visible
+        const off = o.state === "guide" && typeof o.x === "number" ? 30 : 0;
+        orb.style.transform = `translate(${x + off}px, ${y + off}px)`;
         // label flips to the left near the right edge
         label.style.left = x > innerWidth - 400 ? "auto" : "28px";
         label.style.right = x > innerWidth - 400 ? "28px" : "auto";
@@ -185,6 +251,64 @@
         // done and error fade by themselves
         if (o.state === "done" || o.state === "error") fade = setTimeout(() => window.setOrb({ state: "idle" }), o.state === "done" ? 1400 : 3500);
         if (o.state === "guide") fade = setTimeout(() => window.setOrb({ state: "idle" }), 10000);
+      };
+      // drawings
+      const svg = document.querySelector("svg.marks");
+      const notes = document.querySelector(".notes");
+      const NS = "http://www.w3.org/2000/svg";
+      let clearMarks = 0;
+      const el = (tag, attrs) => {
+        const e = document.createElementNS(NS, tag);
+        for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+        e.setAttribute("class", "stroke");
+        return e;
+      };
+      const note = (x, y, text, colours) => {
+        const n = document.createElement("div");
+        n.className = "note";
+        n.textContent = text;
+        n.style.color = colours.text;
+        n.style.background = colours.bg + "e6";
+        n.style.border = "1px solid #ffb35c";
+        n.style.left = Math.max(8, Math.min(innerWidth - 360, x)) + "px";
+        n.style.top = Math.max(8, Math.min(innerHeight - 60, y)) + "px";
+        notes.append(n);
+      };
+      window.drawMarks = ({ marks, seconds, colours }) => {
+        clearTimeout(clearMarks);
+        svg.textContent = "";
+        notes.textContent = "";
+        if (!marks.length) return svg.classList.remove("on");
+        for (const m of marks) {
+          if (m.shape === "box") svg.append(el("rect", { x: m.x, y: m.y, width: m.w, height: m.h, rx: 10 }));
+          else if (m.shape === "circle") svg.append(el("ellipse", { cx: m.x + m.w / 2, cy: m.y + m.h / 2, rx: m.w / 2 + 8, ry: m.h / 2 + 8 }));
+          else if (m.shape === "arrow") {
+            const a = Math.atan2(m.y2 - m.y, m.x2 - m.x);
+            const h = (d) => `${m.x2 - 18 * Math.cos(a + d)},${m.y2 - 18 * Math.sin(a + d)}`;
+            svg.append(el("path", { d: `M${m.x},${m.y} L${m.x2},${m.y2} M${h(0.5)} L${m.x2},${m.y2} L${h(-0.5)}` }));
+          }
+          if (m.text) {
+            const right = m.shape === "arrow" ? [m.x + 10, m.y + 10] : [m.x + (m.w || 0) + 16, m.y];
+            note(right[0], right[1], m.text, colours);
+          }
+        }
+        svg.classList.add("on");
+        clearMarks = setTimeout(() => {
+          svg.classList.remove("on");
+          notes.textContent = "";
+        }, seconds * 1000);
+      };
+      // captions
+      const cap = document.querySelector(".caption");
+      let hideCap = 0;
+      window.showCaption = ({ text, seconds, colours }) => {
+        clearTimeout(hideCap);
+        cap.textContent = text;
+        cap.style.color = colours.text;
+        cap.style.background = colours.bg + "eb";
+        cap.style.border = "1px solid rgba(185, 140, 255, 0.5)";
+        cap.classList.add("on");
+        hideCap = setTimeout(() => cap.classList.remove("on"), Math.max(3, Math.min(20, seconds)) * 1000);
       };
     </script>
   </body>

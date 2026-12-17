@@ -630,7 +630,7 @@ function handsTab(body: HTMLElement) {
       }),
       h("button", { class: "b small", onclick: () => (hands.mail.push({ id: `mail-${hands.mail.length + 1}`, label: "Email", address: "", imapHost: "", imapPort: 993, smtpHost: "", smtpPort: 465, user: "", password: "" }), renderMail()) }, icon("plus"), " Add email account"),
     );
-  const pilot = (hands.pilot ??= { mode: "background", dryRun: false, guide: false, privateApp: "", countdown: 4, stopOnInput: "normal", skipUnchanged: true, live: false });
+  const pilot = (hands.pilot ??= { mode: "background", dryRun: false, guide: false, privateApp: "", countdown: 4, stopOnInput: "normal", skipUnchanged: true, live: false, pointerSpeed: "normal", keepScreens: false, captions: true, overlayText: "#f4ecff", overlayBg: "#120822" });
   const calStatus = h("span", { class: "muted" });
   body.append(
     sec("Hands", "What ADA can reach on this computer. Anything that changes something asks you first.", toggle("Let ADA use this computer", hands.enabled, (v) => (hands.enabled = v))),
@@ -670,6 +670,25 @@ function handsTab(body: HTMLElement) {
         ),
       ),
       toggle("Only send a new picture of the screen when something changed (saves time and cost)", pilot.skipUnchanged, (v) => (pilot.skipUnchanged = v)),
+      h(
+        "div",
+        { class: "two" },
+        field(
+          "Pointer speed (drive style)",
+          select(pilot.pointerSpeed ?? "normal", [["slow", "Slow: easy to follow"], ["normal", "Normal"], ["fastest", "Fastest: straight there"]], (v) => (pilot.pointerSpeed = v)),
+        ),
+        field(
+          "Caption colours",
+          h(
+            "span",
+            { class: "row" },
+            h("input", { type: "color", value: pilot.overlayText ?? "#f4ecff", title: "Text", oninput: (e: Event) => (pilot.overlayText = (e.target as HTMLInputElement).value) }),
+            h("input", { type: "color", value: pilot.overlayBg ?? "#120822", title: "Background", oninput: (e: Event) => (pilot.overlayBg = (e.target as HTMLInputElement).value) }),
+          ),
+        ),
+      ),
+      toggle("Show ADA's answers as captions on the screen when her window is out of the way", pilot.captions ?? true, (v) => (pilot.captions = v)),
+      toggle("Keep the pictures she takes to look at the screen (off: they stay in memory only and are gone when she closes)", pilot.keepScreens ?? false, (v) => (pilot.keepScreens = v)),
       h("p", { class: "muted" }, "Instant commands need no model: next tab, new tab, close tab, scroll down, page down, go back, refresh, copy, paste, undo, save it, zoom in, switch app, pause the music. Payments and password boxes are never done for you."),
     ),
     sec(

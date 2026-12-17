@@ -229,6 +229,8 @@ export class Cortex {
     desk.setPilot(this.config.get().hands.pilot);
     desk.beginRun();
     desk.orb("thinking");
+    // ADA has been working on the screen (or live mode is on): start the first look now
+    if (this.config.get().hands.enabled && (desk.recentlyLooked() || this.config.get().hands.pilot?.live)) desk.prefetch();
     const s = this.session(sceneId);
     const cast = this.cast(scene);
     const castMap = new Map(cast.map((c) => [c.id, c]));
@@ -358,6 +360,7 @@ export class Cortex {
       }
     } finally {
       if (this.running.get(sceneId) === ctrl) this.running.delete(sceneId);
+      desk.dropWarm();
       desk.orb(desk.isStopped() ? "paused" : ctrl.signal.aborted ? "idle" : "done");
       emit({ type: "done", turnId });
     }
@@ -487,7 +490,7 @@ export class Cortex {
     system += await this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
     const pl = cfg.hands.pilot;
     if (cfg.hands.enabled && me.tools.includes("look_at_screen") && pl) {
-      if (pl.guide) system += "\n\nGuide mode is on: you never click, type or change anything. Look at the screen, then point_at each place in turn and explain aloud, one step at a time, so the user does it themselves.";
+      if (pl.guide) system += "\n\nGuide mode is on: you never click, type or change anything. Look at the screen, then point_at or annotate (circle, arrow, note) each place in turn and explain aloud, one step at a time, so the user does it themselves.";
       else if (pl.dryRun) system += "\n\nDry run is on: your clicks and typing are only shown, not done. Plan the steps and walk the user through what you would do.";
       if (pl.privateApp) system += `\n\nPrivate mode: you can only see the ${pl.privateApp} window.`;
       if (pl.live) system += "\n\nLive mode: when the user says this, that, here or refers to what they are looking at, look_at_screen first.";
@@ -672,7 +675,7 @@ export class Cortex {
       const title = name === "run_command" ? "Run a terminal command" : name.startsWith("mcp__") ? `Use ${name.split("__")[1]}: ${name.split("__")[2]}` : `${o.me.name} wants to use ${name.replace(/_/g, " ")}`;
       const detail = name === "run_command" ? `${String(args.command ?? "")}\n\n${args.why ? `Why: ${args.why}\n` : ""}In: ${cfg.platform.shell.folder}` : JSON.stringify(args, null, 2);
       const card = DESKTOP_TOOLS.has(name) ? describeDesktop(name, args) : null;
-      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card?.title ?? title, card?.detail ?? detail, name === "run_command" || riskOf(name, args) === "money" ? undefined : name);
+      const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card?.title ?? title, card?.detail ?? detail, name === "run_command" || ["money", "permanent"].includes(riskOf(name, args) ?? "") ? undefined : name);
       if (!ok) {
         audit("declined", false);
         return "The user said no (or didn't answer), so it was not done.";
@@ -684,8 +687,9 @@ export class Cortex {
       const pilot = cfg.hands.pilot;
       if (risk && !pilot?.dryRun && !pilot?.guide) {
         const card = describeDesktop(name, args);
-        const seconds = risk === "money" ? 0 : pilot?.countdown ?? 4;
-        const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card.title, `${card.detail}\n\n${risk === "money" ? "This looks like it spends money." : "This sends, posts or deletes something."}`, undefined, seconds);
+        const seconds = risk === "send" ? pilot?.countdown ?? 4 : 0;
+        const why = risk === "money" ? "This looks like it spends money." : risk === "permanent" ? "This deletes something for good: it can't be undone." : "This sends, posts or deletes something.";
+        const ok = await this.requestApproval(o.emit, o.me.id, o.signal, card.title, `${card.detail}\n\n${why}`, undefined, seconds);
         if (!ok) {
           audit("cancelled", false);
           return "The user cancelled it, so it was not done.";
@@ -943,9 +947,11 @@ function describeDesktop(name: string, args: Record<string, any>): { title: stri
 }
 
 /** Clicks and keystrokes that send, delete or spend: these get a countdown even when always allowed. */
-export function riskOf(name: string, args: Record<string, any>): "send" | "money" | null {
+export function riskOf(name: string, args: Record<string, any>): "send" | "money" | "permanent" | null {
+  if (name === "press_keys" && /shift\s*\+\s*del(ete)?\b/i.test(String(args.keys ?? ""))) return "permanent";
   const label = name === "click_on" ? String(args.name ?? "") : name === "type_text" && args.enter ? String(args.text ?? "") + " ⏎" : "";
   if (!label) return null;
+  if (name === "click_on" && /\b(delete (forever|permanently)|permanently delete|empty (the )?(trash|bin|recycle bin)|erase (all|everything)|factory reset|format (disk|drive)|wipe)\b/i.test(label)) return "permanent";
   if (name === "click_on" && /\b(pay|buy|purchase|check ?out|place (the |my )?order|order now|subscribe|donate|book now|confirm (and |& )?pay|add (a )?card|transfer)\b/i.test(label)) return "money";
   if (name === "click_on" && /\b(send|post|publish|submit|reply( all)?|forward|delete|remove|discard|erase|empty (the )?(trash|bin)|unsubscribe|share|confirm|sign out|log ?out|uninstall)\b/i.test(label)) return "send";
   if (name === "type_text") return "send";

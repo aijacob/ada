@@ -145,11 +145,50 @@ function pointer() {
   return { x: Math.round(p.x * f), y: Math.round(p.y * f) };
 }
 
+let lastOrb = null;
+const overlayRun = (code) => {
+  if (overlay && !overlay.isDestroyed()) overlay.webContents.executeJavaScript(code).catch(() => {});
+};
+/** Caption and drawing colours from ADA's settings. */
+function overlayColours() {
+  const p = (ada && ada.config.get().hands.pilot) || {};
+  return { text: p.overlayText || "#f4ecff", bg: p.overlayBg || "#120822", captions: p.captions !== false };
+}
+
+/** Draw marks (mouse units) over the screen, for a while. */
+function draw(marks, seconds) {
+  const m = marks.map((k) => {
+    const [x, y] = toOverlay(k.x, k.y);
+    const o = { shape: k.shape, x, y, text: k.text };
+    if (typeof k.w === "number") {
+      const [x2, y2] = toOverlay(k.x + k.w, k.y + k.h);
+      o.w = x2 - x;
+      o.h = y2 - y;
+    }
+    if (typeof k.x2 === "number") [o.x2, o.y2] = toOverlay(k.x2, k.y2);
+    return o;
+  });
+  overlayRun(`window.drawMarks && window.drawMarks(${JSON.stringify({ marks: m, seconds, colours: overlayColours() })})`);
+}
+
+/** A caption on the screen (ADA's answer or current step) while her own window is out of the way. */
+function caption(text, seconds) {
+  const c = overlayColours();
+  if (!c.captions || !text) return;
+  const away = !win || !win.isVisible() || compact || !win.isFocused();
+  if (!away) return;
+  overlayRun(`window.showCaption && window.showCaption(${JSON.stringify({ text: String(text).slice(0, 400), seconds: seconds || 8, colours: c })})`);
+}
+
 function setOrb(o) {
   orbState = o.state;
   if (overlay && !overlay.isDestroyed()) {
-    const msg = { state: o.state, label: o.label };
-    if (typeof o.x === "number" && typeof o.y === "number") [msg.x, msg.y] = toOverlay(o.x, o.y);
+    const msg = { state: o.state, label: o.label, speed: o.speed };
+    if (typeof o.x === "number" && typeof o.y === "number") {
+      [msg.x, msg.y] = toOverlay(o.x, o.y);
+      lastOrb = [msg.x, msg.y];
+    }
+    if (o.label && o.state === "working") caption(o.label, 4);
     overlay.webContents.executeJavaScript(`window.setOrb && window.setOrb(${JSON.stringify(msg)})`).catch(() => {});
   }
   // Esc twice stops everything, but only while ADA is busy (so Esc stays yours the rest of the time)
@@ -174,7 +213,32 @@ function armEsc(on) {
 }
 
 /** The primary screen (or, in private mode, one app's window), without ADA's own windows in the picture. */
+/** A tiny thumbnail with ADA's own window and the companion blanked out, to tell if anything else changed. */
+async function quickSig() {
+  const d = screen.getPrimaryDisplay();
+  const W = 160;
+  const H = Math.round((W * d.size.height) / d.size.width);
+  const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: W, height: H } });
+  const src = sources.find((x) => x.display_id === String(d.id)) || sources[0];
+  const img = src.thumbnail;
+  const size = img.getSize();
+  const bmp = Buffer.from(img.toBitmap());
+  const blank = (b) => {
+    const fx = size.width / d.bounds.width,
+      fy = size.height / d.bounds.height;
+    const x0 = Math.max(0, Math.floor((b.x - d.bounds.x) * fx)),
+      y0 = Math.max(0, Math.floor((b.y - d.bounds.y) * fy));
+    const x1 = Math.min(size.width, Math.ceil((b.x + b.width - d.bounds.x) * fx)),
+      y1 = Math.min(size.height, Math.ceil((b.y + b.height - d.bounds.y) * fy));
+    for (let y = y0; y < y1; y++) bmp.fill(0, (y * size.width + x0) * 4, (y * size.width + x1) * 4);
+  };
+  if (win && win.isVisible()) blank(win.getBounds());
+  if (lastOrb) blank({ x: d.bounds.x + lastOrb[0] - 60, y: d.bounds.y + lastOrb[1] - 60, width: 420, height: 120 });
+  return { png: Buffer.alloc(0), width: size.width, height: size.height, pointW: 0, pointH: 0, sig: bmp };
+}
+
 async function captureScreen(o) {
+  if (o && o.sigOnly) return quickSig();
   const d = screen.getPrimaryDisplay();
   const px = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
   const hide = [win, overlay].filter((w) => w && !w.isDestroyed() && w.isVisible());
@@ -233,7 +297,7 @@ async function startAda() {
     dataDir: path.join(app.getPath("userData"), "data"),
     rootDir: ROOT,
     token,
-    desktop: { capture: captureScreen, stepAside, pointer, orb: setOrb, crop },
+    desktop: { capture: captureScreen, stepAside, pointer, orb: setOrb, crop, draw },
   });
   await new Promise((r) => ada.server.once("listening", r));
   const port = ada.server.address().port;
@@ -339,6 +403,8 @@ app.whenReady().then(async () => {
     if (["idle", "listening", "thinking", "done", "error"].includes(state)) setOrb({ state });
   });
   ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
+  // ADA's answer, shown on the screen when her window is out of the way
+  ipcMain.handle("caption", (_e, text) => caption(String(text || ""), 9));
   // her name was heard while she was tucked away: appear in the corner, without taking focus
   ipcMain.handle("wake", () => {
     if (win && !win.isVisible()) {

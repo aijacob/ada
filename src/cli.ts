@@ -25,7 +25,11 @@ Usage
   ada [start]          start ADA and open it in your browser
   ada doctor           check your setup
   ada snapshot         back up your data folder (do this before upgrading)
+  ada doctor --json    the same, as JSON (for scripts and CI)
+  ada ask "<request>"  say something to the running ADA and print her answer
+  ada bench            time screen looks and stops on the running ADA (--json, --n 20)
   ada mcp              let other agents (Claude Code, Cursor...) see and use the screen through ADA
+  ada mcp --print-config   ready-made settings for Claude Code, Codex, Cursor and OpenCode
 
 Options
   --port <n>           port (default 4317, or ADA_PORT)
@@ -40,43 +44,45 @@ Models
   GROQ_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_HOST.`);
 }
 
-async function doctor() {
-  const cfg = new ConfigStore(dataDir);
-  const c = cfg.get();
-  const ok = (b: boolean) => (b ? "ok " : "-- ");
-  console.log(`ADA doctor\n`);
-  console.log(`${ok(Number(process.versions.node.split(".")[0]) >= 20)} Node ${process.versions.node} (needs 20.10+)`);
-  console.log(`${ok(existsSync(join(root, "dist", "web", "index.html")))} web app built`);
-  console.log(`${ok(true)} data folder ${dataDir}`);
-  console.log(`\nBrain chain (tried top to bottom):`);
-  for (const b of c.brains) {
-    if (!ConfigStore.usable(b)) {
-      console.log(`   ${b.label}: ${b.enabled ? "no key" : "off"}`);
-      continue;
-    }
-    if (b.kind !== "openai") {
-      console.log(`${ok(true)} ${b.label}`);
-      continue;
-    }
-    try {
-      const r = await fetch(b.baseUrl.replace(/\/+$/, "") + "/models", { headers: b.apiKey ? { authorization: `Bearer ${b.apiKey}` } : {}, signal: AbortSignal.timeout(5000) });
-      console.log(`${ok(r.ok)} ${b.label}: answered ${r.status}`);
-    } catch (e) {
-      console.log(`-- ${b.label}: unreachable (${(e as Error).message})`);
-    }
-  }
-  console.log(`\n${ok(c.hands.enabled)} hands: ${c.hands.folders.length} folders, ${Object.keys(c.hands.apps).length} apps, ${c.hands.calendars.length} calendars, ${c.hands.mail.length} mail accounts`);
-  console.log(`${ok(!!c.elevenlabs.apiKey)} ElevenLabs voices ${c.elevenlabs.apiKey ? "available" : "not set (browser voices still work)"}`);
-}
-
-if (cmd === "version" || flag("version")) console.log("ada 1.3.0");
-else if (cmd === "mcp") {
+if (cmd === "version" || flag("version")) console.log("ada 1.4.0");
+else if (cmd === "mcp" && flag("print-config")) {
+  const { mcpConfig } = await import("./doctor.js");
+  console.log(mcpConfig(fileURLToPath(import.meta.url)));
+} else if (cmd === "mcp") {
   // ADA as an MCP server for other agents: stdout is the protocol, so nothing else is printed
   const { serveMcp } = await import("./mcp-server.js");
   serveMcp();
+} else if (cmd === "ask") {
+  const text = args.filter((a) => !a.startsWith("--")).join(" ").trim();
+  if (!text) {
+    console.error('Usage: ada ask "what\'s on my screen?"');
+    process.exit(2);
+  }
+  const { ask } = await import("./doctor.js");
+  process.exit(await ask(text, flag("scene") ?? "solo"));
+} else if (cmd === "bench") {
+  const { findAda } = await import("./mcp-server.js");
+  const ep = findAda();
+  try {
+    const r = await fetch(`${ep.url}/api/pilot/bench`, { method: "POST", headers: { "content-type": "application/json", ...(ep.token ? { authorization: `Bearer ${ep.token}` } : {}) }, body: JSON.stringify({ n: Number(flag("n")) || 10 }) });
+    const out = await r.json();
+    if (flag("json")) console.log(JSON.stringify(out, null, 2));
+    else {
+      console.log("ADA bench (on the running ADA)\n");
+      for (const [k, v] of Object.entries(out)) console.log(`  ${k.padEnd(16)} ${typeof v === "object" ? JSON.stringify(v) : v}`);
+    }
+  } catch {
+    console.error(`Couldn't reach ADA at ${ep.url}. Open the ADA app or run ada start.`);
+    process.exit(1);
+  }
 }
 else if (cmd === "help" || flag("help")) help();
-else if (cmd === "doctor") await doctor();
+else if (cmd === "doctor") {
+  const { runDoctor, printDoctor } = await import("./doctor.js");
+  const checks = await runDoctor(dataDir, root);
+  printDoctor(checks, flag("json") === "true");
+  if (flag("json") && !checks.every((c) => c.ok)) process.exitCode = 1;
+}
 else if (cmd === "snapshot") {
   const { snapshot } = await import("./server.js");
   mkdirSync(dataDir, { recursive: true });

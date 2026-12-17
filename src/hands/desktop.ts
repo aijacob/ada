@@ -32,17 +32,31 @@ export interface Capture {
   windowOnly?: boolean;
 }
 
+/** A drawing on the screen, in the mouse's units. */
+export interface Mark {
+  shape: "circle" | "box" | "arrow" | "text";
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  x2?: number;
+  y2?: number;
+  text?: string;
+}
+
 export type OrbState = "idle" | "listening" | "thinking" | "working" | "guide" | "paused" | "error" | "done";
 
 export interface DesktopHooks {
   /** Capture the primary screen without ADA's own window in it; with app, only that app's window. */
-  capture?: (o?: { app?: string }) => Promise<Capture>;
+  capture?: (o?: { app?: string; sigOnly?: boolean }) => Promise<Capture>;
   /** Step out of the way (go compact, give focus back) before acting on another app. */
   stepAside?: () => Promise<void>;
   /** Where the pointer is now, in the mouse's units. */
   pointer?: () => { x: number; y: number };
   /** Move the on-screen companion (x, y in the mouse's units) and set what it is doing. */
-  orb?: (o: { state: OrbState; x?: number; y?: number; label?: string }) => void;
+  orb?: (o: { state: OrbState; x?: number; y?: number; label?: string; speed?: number }) => void;
+  /** Draw marks over the screen (mouse units): circles, boxes, arrows and notes. An empty list clears them. */
+  draw?: (marks: Mark[], seconds: number) => void;
   /** Cut a region out of a PNG and return a JPEG at most maxW wide. */
   crop?: (png: Buffer, r: { x: number; y: number; w: number; h: number }, maxW: number) => Promise<{ jpeg: Buffer; width: number; height: number }>;
 }
@@ -65,9 +79,18 @@ export interface Pilot {
   skipUnchanged: boolean;
   /** Live: always listening (no wake word), and ADA looks at the screen when you say "this" or "here". */
   live: boolean;
+  /** How fast the pointer travels in drive style: slow enough to follow, or straight there. */
+  pointerSpeed: "slow" | "normal" | "fastest";
+  /** Keep the pictures ADA takes to look at the screen on disk. Off: they live only in memory and vanish. */
+  keepScreens: boolean;
+  /** Show ADA's answers and steps as captions on the screen when her window is out of the way. */
+  captions: boolean;
+  /** Caption and drawing colours. */
+  overlayText: string;
+  overlayBg: string;
 }
 
-export const DEFAULT_PILOT: Pilot = { mode: "background", dryRun: false, guide: false, privateApp: "", countdown: 4, stopOnInput: "normal", skipUnchanged: true, live: false };
+export const DEFAULT_PILOT: Pilot = { mode: "background", dryRun: false, guide: false, privateApp: "", countdown: 4, stopOnInput: "normal", skipUnchanged: true, live: false, pointerSpeed: "normal", keepScreens: false, captions: true, overlayText: "#f4ecff", overlayBg: "#120822" };
 
 const state: {
   shotDir: string;
@@ -102,10 +125,43 @@ export const pilot = () => state.pilot;
 /** Show the companion. Quietly does nothing outside the desktop app. */
 export function orb(s: OrbState, at?: [number, number], label?: string) {
   try {
-    state.hooks.orb?.({ state: s, x: at?.[0], y: at?.[1], label });
+    const speed = state.pilot.pointerSpeed === "slow" ? 700 : state.pilot.pointerSpeed === "fastest" ? 90 : 380;
+    state.hooks.orb?.({ state: s, x: at?.[0], y: at?.[1], label, speed });
   } catch {
     /* the overlay is a nicety */
   }
+}
+
+/**
+ * Draw on the screen: circle where to click, box an area, an arrow, a note. Positions come from
+ * the last look (image pixels). Nothing is clicked. An empty list clears the drawings.
+ */
+export function annotate(raw: unknown, seconds = 12): string {
+  const list = Array.isArray(raw) ? raw.slice(0, 12) : [];
+  if (!state.hooks.draw) return "Drawing on the screen needs the ADA desktop app.";
+  if (!list.length) {
+    state.hooks.draw([], 0);
+    return "Cleared the drawings.";
+  }
+  const marks: Mark[] = list.map((m: any) => {
+    const shape = ["circle", "box", "arrow", "text"].includes(m?.shape) ? m.shape : "circle";
+    const [x, y] = toScreen(num(m.x, "x"), num(m.y, "y"));
+    const mark: Mark = { shape, x, y, text: m.text ? String(m.text).slice(0, 140) : undefined };
+    if (shape === "box" || shape === "circle") {
+      const [x2, y2] = toScreen(num(m.x, "x") + Math.max(8, Number(m.w) || 40), num(m.y, "y") + Math.max(8, Number(m.h) || 40));
+      mark.w = x2 - x;
+      mark.h = y2 - y;
+      if (shape === "circle" && !m.w) {
+        // a circle given by its centre: draw it round the point
+        mark.x = x - mark.w / 2;
+        mark.y = y - mark.h / 2;
+      }
+    }
+    if (shape === "arrow") [mark.x2, mark.y2] = toScreen(num(m.x2, "x2"), num(m.y2, "y2"));
+    return mark;
+  });
+  state.hooks.draw(marks, Math.max(2, Math.min(60, seconds || 12)));
+  return `Drew ${marks.length} mark${marks.length === 1 ? "" : "s"} on the screen.`;
 }
 
 /** Stop everything ADA is doing on the screen (Esc twice, the Stop button, or your own mouse). */
@@ -201,6 +257,42 @@ public static class AdaU {
 }
 [AdaU]::SetProcessDPIAware() | Out-Null
 `;
+
+/** After an action: which window is in front now (Windows reads it in the same script). */
+const FRONT_PS = `
+Start-Sleep -Milliseconds 120
+$fb = New-Object System.Text.StringBuilder 300
+[AdaU]::GetWindowText([AdaU]::GetForegroundWindow(), $fb, 300) | Out-Null
+"FRONT:" + $fb.ToString()`;
+let lastFront = "";
+const psAct = async (script: string, env: Record<string, string> = {}) => {
+  const out = await ps(script + FRONT_PS, env);
+  lastFront = /FRONT:(.*)$/m.exec(out)?.[1]?.trim() ?? "";
+  return out.replace(/\r?\n?FRONT:.*$/m, "");
+};
+
+/** Glide the pointer to ADA_X, ADA_Y in ADA_GLIDE steps first, so you can follow it (drive style). */
+const GLIDE_PS = `Add-Type -AssemblyName System.Windows.Forms
+$g = [int]$env:ADA_GLIDE
+if ($g -gt 0) { $s0 = [System.Windows.Forms.Cursor]::Position; for ($i = 1; $i -le $g; $i++) { [AdaU]::SetCursorPos([int]($s0.X + ([int]$env:ADA_X - $s0.X) * $i / $g), [int]($s0.Y + ([int]$env:ADA_Y - $s0.Y) * $i / $g)) | Out-Null; Start-Sleep -Milliseconds 14 } }
+`;
+
+/** Glide steps for the current style: drive mode moves visibly, background goes straight there. */
+const glideSteps = () => (state.pilot.mode !== "drive" ? 0 : state.pilot.pointerSpeed === "slow" ? 28 : state.pilot.pointerSpeed === "normal" ? 8 : 0);
+
+/** One sentence telling the brain which window ended up in front, so it often needn't look again. */
+async function frontNote(): Promise<string> {
+  let t = "";
+  try {
+    if (OS === "win32") t = lastFront;
+    else if (OS === "darwin") t = await osa(['tell application "System Events" to get name of first application process whose frontmost is true']);
+    else t = await exec("xdotool", ["getactivewindow", "getwindowname"], { timeout: 3000 });
+  } catch {
+    /* not essential */
+  }
+  lastFront = "";
+  return t && !/^ADA$/.test(t) ? ` Now in front: ${t.slice(0, 120)}.` : "";
+}
 
 /** Run AppleScript or JavaScript for Automation with arguments passed as argv. */
 const osa = (lines: string[], argv: string[] = [], js = false) => exec("osascript", [...(js ? ["-l", "JavaScript"] : []), ...lines.flatMap((l) => ["-e", l]), ...argv]);
@@ -301,13 +393,84 @@ $small.Save($env:ADA_JPG, [System.Drawing.Imaging.ImageFormat]::Jpeg)
   return { png: buf, jpeg, width: w, height: h, pointW: W, pointH: H };
 }
 
-async function capture(): Promise<Capture> {
+async function rawCapture(): Promise<Capture> {
   const app = state.pilot.privateApp.trim();
   if (app && !state.hooks.capture) throw new Error("private mode needs the ADA desktop app, which can capture a single window");
-  const c = state.hooks.capture ? await state.hooks.capture(app ? { app } : undefined) : await captureWithOs();
+  return state.hooks.capture ? await state.hooks.capture(app ? { app } : undefined) : await captureWithOs();
+}
+
+/** A look taken ahead of time (while you are still talking), used once if it is fresh. */
+let warm: { at: number; p: Promise<Capture> } | null = null;
+let lastLookAt = 0;
+
+/** Start looking at the screen now, so the first look of the next request is instant. */
+export function prefetch(): boolean {
+  if (!state.hooks.capture) return false;
+  if (warm && Date.now() - warm.at < 1500) return true;
+  const p = rawCapture();
+  p.catch(() => {});
+  warm = { at: Date.now(), p };
+  return true;
+}
+
+/** A request finished: a warm look it didn't use is thrown away, never reused later. */
+export function dropWarm() {
+  warm = null;
+}
+
+/** ADA looked at the screen in the last couple of minutes (so a warm look is worth taking). */
+export const recentlyLooked = () => Date.now() - lastLookAt < 120_000;
+
+async function capture(): Promise<Capture> {
+  let c: Capture | null = null;
+  if (warm && Date.now() - warm.at < 2500) c = await warm.p.catch(() => null);
+  warm = null;
+  c ??= await rawCapture();
   state.last = { width: c.width, height: c.height, pointW: c.pointW, pointH: c.pointH, windowOnly: c.windowOnly };
   state.lastPng = c.png;
+  lastLookAt = Date.now();
   return c;
+}
+
+/** Wait until the screen changes (a page loads, a dialog opens), up to a limit. */
+export async function waitForChange(seconds: number): Promise<string> {
+  const limit = Math.max(0.5, Math.min(15, seconds || 5)) * 1000;
+  const started = Date.now();
+  if (!state.hooks.capture) {
+    await new Promise((r) => setTimeout(r, Math.min(limit, 2000)));
+    return "Waited 2 seconds (watching for changes needs the ADA desktop app). Look again to see the screen.";
+  }
+  const base = (await state.hooks.capture({ sigOnly: true })).sig;
+  while (Date.now() - started < limit) {
+    guard();
+    await new Promise((r) => setTimeout(r, 250));
+    const now = (await state.hooks.capture({ sigOnly: true })).sig;
+    if (base && now && sigDiff(base, now) >= 1.2) return `The screen changed after ${((Date.now() - started) / 1000).toFixed(1)} s. Look again to see it.`;
+  }
+  return `Nothing changed in ${(limit / 1000).toFixed(0)} s.`;
+}
+
+/** Pictures ADA took to look at the screen: kept in memory only, unless the user chose to keep them. */
+const memShots = new Map<string, { mime: string; buf: Buffer }>();
+
+function putShot(name: string, buf: Buffer) {
+  if (state.pilot.keepScreens) {
+    mkdirSync(state.shotDir, { recursive: true });
+    prune(state.shotDir);
+    writeFileSync(join(state.shotDir, name), buf);
+    return;
+  }
+  memShots.set(name, { mime: name.endsWith(".png") ? "image/png" : "image/jpeg", buf });
+  while (memShots.size > 12) memShots.delete(memShots.keys().next().value as string);
+}
+
+/** A picture ADA took, by name: from memory first, then from disk. */
+export function shotBytes(name: string): { mime: string; buf: Buffer } | null {
+  if (!/^shot-[\w]+\.(jpg|png)$/.test(name)) return null;
+  const m = memShots.get(name);
+  if (m) return m;
+  const file = join(state.shotDir, name);
+  return existsSync(file) ? { mime: name.endsWith(".png") ? "image/png" : "image/jpeg", buf: readFileSync(file) } : null;
 }
 
 /** Mean difference between two grey thumbnails, 0-255. */
@@ -350,11 +513,9 @@ export async function screenshot(keep: boolean): Promise<Shot> {
     state.lastSig = c.sig;
     if (same) return { preview: "", previewName: "", width: c.width, height: c.height, unchanged: true };
   }
-  mkdirSync(state.shotDir, { recursive: true });
-  prune(state.shotDir);
   const name = `shot-${Date.now().toString(36)}.${c.jpeg ? "jpg" : "png"}`;
   const preview = join(state.shotDir, name);
-  writeFileSync(preview, c.jpeg ?? c.png);
+  putShot(name, c.jpeg ?? c.png);
   let saved: string | undefined;
   if (keep) {
     saved = join(picturesFolder(), `Screenshot ${stamp()}.png`);
@@ -419,25 +580,27 @@ export async function click(xIn: unknown, yIn: unknown, button: "left" | "right"
   const what = `${double ? "double-click" : button === "right" ? "right-click" : "click"} at ${x}, ${y}`;
   if (state.pilot.dryRun) return dry(what, [x, y]);
   guard();
-  orb("working", [x, y]);
+  orb("working", [x, y], undefined);
   await aside();
   const n = double ? 2 : 1;
   await withPointer(async () => {
     if (OS === "win32") {
-      await ps(
-        `[AdaU]::SetCursorPos([int]$env:ADA_X, [int]$env:ADA_Y) | Out-Null
+      await psAct(
+        GLIDE_PS +
+          `[AdaU]::SetCursorPos([int]$env:ADA_X, [int]$env:ADA_Y) | Out-Null
 Start-Sleep -Milliseconds 60
 $down = if ($env:ADA_BTN -eq 'right') { 0x08 } else { 0x02 }
 $up = if ($env:ADA_BTN -eq 'right') { 0x10 } else { 0x04 }
 for ($i = 0; $i -lt [int]$env:ADA_N; $i++) { [AdaU]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero); [AdaU]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70 }`,
-        { ADA_X: String(x), ADA_Y: String(y), ADA_BTN: button, ADA_N: String(n) },
+        { ADA_X: String(x), ADA_Y: String(y), ADA_BTN: button, ADA_N: String(n), ADA_GLIDE: String(glideSteps()) },
       );
     } else if (OS === "darwin") {
       await osa(
         [
           "ObjC.import('CoreGraphics');",
           "function run(a) {",
-          "  const p = $.CGPointMake(+a[0], +a[1]); const right = a[2] === 'right'; const n = +a[3];",
+          "  const p = $.CGPointMake(+a[0], +a[1]); const right = a[2] === 'right'; const n = +a[3]; const g = +a[4];",
+          "  if (g > 0) { const c = $.CGEventGetLocation($.CGEventCreate(null)); for (let i = 1; i <= g; i++) { $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, $.CGPointMake(c.x + ((+a[0] - c.x) * i) / g, c.y + ((+a[1] - c.y) * i) / g), 0)); delay(0.014); } }",
           "  $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, p, 0)); delay(0.05);",
           "  for (let i = 1; i <= n; i++) {",
           "    const d = $.CGEventCreateMouseEvent(null, right ? $.kCGEventRightMouseDown : $.kCGEventLeftMouseDown, p, right ? 1 : 0);",
@@ -447,14 +610,14 @@ for ($i = 0; $i -lt [int]$env:ADA_N; $i++) { [AdaU]::mouse_event($down, 0, 0, 0,
           "  }",
           "}",
         ],
-        [String(x), String(y), button, String(n)],
+        [String(x), String(y), button, String(n), String(glideSteps())],
         true,
       );
     } else {
       await exec("xdotool", ["mousemove", String(x), String(y), "click", ...(double ? ["--repeat", "2"] : []), button === "right" ? "3" : "1"]);
     }
   });
-  return `${double ? "Double-clicked" : button === "right" ? "Right-clicked" : "Clicked"} at ${x}, ${y}.`;
+  return `${double ? "Double-clicked" : button === "right" ? "Right-clicked" : "Clicked"} at ${x}, ${y}.${await frontNote()}`;
 }
 
 /** Press, move and release: drag a slider, a file, a selection. */
@@ -468,7 +631,7 @@ export async function drag(x1In: unknown, y1In: unknown, x2In: unknown, y2In: un
   await aside();
   await withPointer(async () => {
     if (OS === "win32")
-      await ps(
+      await psAct(
         `$x1 = [int]$env:ADA_X1; $y1 = [int]$env:ADA_Y1; $x2 = [int]$env:ADA_X2; $y2 = [int]$env:ADA_Y2
 [AdaU]::SetCursorPos($x1, $y1) | Out-Null; Start-Sleep -Milliseconds 60
 [AdaU]::mouse_event(0x02, 0, 0, 0, [UIntPtr]::Zero)
@@ -493,7 +656,7 @@ for ($i = 1; $i -le 20; $i++) { [AdaU]::SetCursorPos([int]($x1 + ($x2 - $x1) * $
     else await exec("xdotool", ["mousemove", String(x1), String(y1), "mousedown", "1", "mousemove", "--sync", String(x2), String(y2), "mouseup", "1"]);
   });
   orb("working", [x2, y2]);
-  return `Dragged from ${x1}, ${y1} to ${x2}, ${y2}.`;
+  return `Dragged from ${x1}, ${y1} to ${x2}, ${y2}.${await frontNote()}`;
 }
 
 /** Look closer at part of the last screenshot (coordinates in that image), for small text. */
@@ -509,9 +672,8 @@ export async function inspect(xIn: unknown, yIn: unknown, wIn: unknown, hIn: unk
   const w = Math.min(W - x, Math.max(16, Math.round(num(wIn, "width") * f))),
     h = Math.min(H - y, Math.max(16, Math.round(num(hIn, "height") * f)));
   const out = await state.hooks.crop(state.lastPng, { x, y, w, h }, 1024);
-  mkdirSync(state.shotDir, { recursive: true });
   const name = `shot-${Date.now().toString(36)}z.jpg`;
-  writeFileSync(join(state.shotDir, name), out.jpeg);
+  putShot(name, out.jpeg);
   return { preview: join(state.shotDir, name), previewName: name, width: out.width, height: out.height };
 }
 
@@ -553,12 +715,12 @@ export async function scroll(direction: string, amountIn: unknown): Promise<stri
   guard();
   orb("working");
   await aside();
-  if (OS === "win32") await ps(`[AdaU]::mouse_event(0x0800, 0, 0, [int]$env:ADA_D, [UIntPtr]::Zero)`, { ADA_D: String((down ? -1 : 1) * amount * 120) });
+  if (OS === "win32") await psAct(`[AdaU]::mouse_event(0x0800, 0, 0, [int]$env:ADA_D, [UIntPtr]::Zero)`, { ADA_D: String((down ? -1 : 1) * amount * 120) });
   else if (OS === "darwin") {
     const code = down ? 125 : 126; // arrow keys: the most dependable scroll on a Mac
     await osa(["on run argv", "repeat (item 2 of argv as integer) times", 'tell application "System Events" to key code (item 1 of argv as integer)', "end repeat", "end run"], [String(code), String(amount * 3)]);
   } else await exec("xdotool", ["click", "--repeat", String(amount), down ? "5" : "4"]);
-  return `Scrolled ${down ? "down" : "up"}.`;
+  return `Scrolled ${down ? "down" : "up"}.${await frontNote()}`;
 }
 
 // ---------------------------------------------------------------- the keyboard
@@ -634,9 +796,9 @@ export async function pressKeys(combo: string): Promise<string> {
     const vks = [...mods.map((m) => MODS[m].vk), ...(key ? [KEYS[key]?.vk ?? key.toUpperCase().charCodeAt(0)] : [])];
     if (key && !KEYS[key] && !/^[a-z0-9]$/.test(key)) {
       // punctuation: let Windows map the character to its key
-      await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:ADA_SK)`, { ADA_SK: mods.map((m) => ({ ctrl: "^", control: "^", shift: "+", alt: "%", option: "%" })[m] ?? "").join("") + escapeSendKeys(key) });
+      await psAct(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:ADA_SK)`, { ADA_SK: mods.map((m) => ({ ctrl: "^", control: "^", shift: "+", alt: "%", option: "%" })[m] ?? "").join("") + escapeSendKeys(key) });
     } else
-      await ps(
+      await psAct(
         `$k = @($env:ADA_VK.Split(',') | ForEach-Object { [byte][int]$_ })
 foreach ($v in $k) { [AdaU]::keybd_event($v, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 20 }
 [array]::Reverse($k)
@@ -655,7 +817,7 @@ foreach ($v in $k) { [AdaU]::keybd_event($v, 0, 2, [UIntPtr]::Zero); Start-Sleep
   } else {
     await exec("xdotool", ["key", "--clearmodifiers", [...mods.map((m) => MODS[m].x), key ? (KEYS[key]?.x ?? key) : ""].filter(Boolean).join("+")]);
   }
-  return `Pressed ${[...mods, key].filter(Boolean).join("+")}.`;
+  return `Pressed ${[...mods, key].filter(Boolean).join("+")}.${await frontNote()}`;
 }
 
 const escapeSendKeys = (s: string) =>
@@ -674,7 +836,7 @@ export async function typeText(text: string, enter = false): Promise<string> {
     // Long or non-ASCII text goes through the clipboard (restored afterwards); short text is typed.
     const viaClipboard = t.length > 120 || /[^\x20-\x7e\r\n\t]/.test(t);
     if (viaClipboard)
-      await ps(
+      await psAct(
         `Add-Type -AssemblyName System.Windows.Forms
 $old = $null; try { $old = Get-Clipboard -Raw } catch {}
 Set-Clipboard -Value $env:ADA_TEXT
@@ -686,7 +848,7 @@ if ($old) { Set-Clipboard -Value $old }`,
         { ADA_TEXT: t, ADA_ENTER: enter ? "1" : "0" },
       );
     else
-      await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:ADA_SK)`, { ADA_SK: escapeSendKeys(t) + (enter ? "{ENTER}" : "") });
+      await psAct(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:ADA_SK)`, { ADA_SK: escapeSendKeys(t) + (enter ? "{ENTER}" : "") });
   } else if (OS === "darwin") {
     if (t) await osa(["on run argv", 'tell application "System Events" to keystroke (item 1 of argv)', "end run"], [t]);
     if (enter) await osa(['tell application "System Events" to key code 36']);
@@ -694,7 +856,7 @@ if ($old) { Set-Clipboard -Value $old }`,
     if (t) await exec("xdotool", ["type", "--delay", "8", "--", t]);
     if (enter) await exec("xdotool", ["key", "Return"]);
   }
-  return `Typed ${t.length} characters${enter ? " and pressed Enter" : ""}.`;
+  return `Typed ${t.length} characters${enter ? " and pressed Enter" : ""}.${await frontNote()}`;
 }
 
 // ---------------------------------------------------------------- windows and controls
@@ -902,4 +1064,43 @@ export async function media(action: string): Promise<string> {
     else await osa([`tell application "Music" to ${key === "playpause" ? "playpause" : key === "next" ? "next track" : "previous track"}`]).catch(() => osa([`tell application "Spotify" to ${key === "playpause" ? "playpause" : key === "next" ? "next track" : "previous track"}`]));
   } else await exec("xdotool", ["key", KEYS[key].x]);
   return { playpause: "Toggled play/pause.", next: "Skipped to the next track.", previous: "Went back a track.", volumeup: "Turned the volume up.", volumedown: "Turned the volume down.", mute: "Toggled mute." }[key]!;
+}
+
+/** Timings for `ada bench`: a full look, a change check, and how fast a stop is noticed. */
+export async function bench(n: number): Promise<Record<string, unknown>> {
+  const pct = (xs: number[], q: number) => {
+    const a = [...xs].sort((x, y) => x - y);
+    return Math.round(a[Math.min(a.length - 1, Math.floor(q * a.length))] * 10) / 10;
+  };
+  const time = async (fn: () => Promise<unknown>) => {
+    const t = performance.now();
+    await fn();
+    return performance.now() - t;
+  };
+  const out: Record<string, unknown> = { platform: process.platform, desktopApp: !!state.hooks.capture, samples: n };
+  try {
+    const looks: number[] = [];
+    for (let i = 0; i < n; i++) looks.push(await time(() => rawCapture()));
+    out.look_ms = { p50: pct(looks, 0.5), p95: pct(looks, 0.95) };
+  } catch (e) {
+    out.look_error = (e as Error).message;
+  }
+  if (state.hooks.capture) {
+    const sigs: number[] = [];
+    for (let i = 0; i < n; i++) sigs.push(await time(() => state.hooks.capture!({ sigOnly: true })));
+    out.change_check_ms = { p50: pct(sigs, 0.5), p95: pct(sigs, 0.95) };
+  }
+  const was = state.stopped;
+  const t = performance.now();
+  stop("bench");
+  let noticed = 0;
+  try {
+    guard();
+  } catch {
+    noticed = performance.now() - t;
+  }
+  state.stopped = was;
+  orb("idle");
+  out.stop_ack_ms = Math.round(noticed * 1000) / 1000;
+  return out;
 }

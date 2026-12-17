@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   wake: () => ipcRenderer.invoke("wake"),
   orb: (state) => ipcRenderer.invoke("orb", String(state)),
   stopAll: () => ipcRenderer.invoke("stop-all"),
+  caption: (text) => ipcRenderer.invoke("caption", String(text || "").slice(0, 400)),
   onTalk: (fn) => {
     ipcRenderer.removeAllListeners("talk");
     ipcRenderer.on("talk", () => fn());

@@ -193,6 +193,40 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
     description: "Zoom into part of the last look_at_screen image (x, y, width, height in its pixels) to read small text or tell icons apart.",
     parameters: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } }, required: ["x", "y", "width", "height"] },
   },
+  annotate: {
+    name: "annotate",
+    description:
+      "Draw on the user's screen to show them something: circle where to click, box an area, an arrow, or a short note. Positions come from the last look_at_screen image. Nothing is clicked. Pass an empty marks list to clear.",
+    parameters: {
+      type: "object",
+      properties: {
+        marks: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              shape: { type: "string", enum: ["circle", "box", "arrow", "text"] },
+              x: { type: "number" },
+              y: { type: "number" },
+              w: { type: "number" },
+              h: { type: "number" },
+              x2: { type: "number", description: "arrow end" },
+              y2: { type: "number", description: "arrow end" },
+              text: { type: "string" },
+            },
+            required: ["shape", "x", "y"],
+          },
+        },
+        seconds: { type: "number", description: "How long to keep them (default 12)" },
+      },
+      required: ["marks"],
+    },
+  },
+  wait_for_change: {
+    name: "wait_for_change",
+    description: "Wait until something on the screen changes (a page loads, a dialog opens), up to a number of seconds. Faster than a fixed wait. Then look_at_screen.",
+    parameters: { type: "object", properties: { seconds: { type: "number", description: "Longest to wait, up to 15" } }, required: ["seconds"] },
+  },
   wait: {
     name: "wait",
     description: "Wait a moment (up to 10 seconds) for a page or app to load before looking again.",
@@ -399,6 +433,10 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const shot = await desk.inspect(args.x, args.y, args.width, args.height);
         return `A closer look at that part of the screen (${shot.width}×${shot.height}). [[image:${shot.previewName}]]`;
       }
+      case "annotate":
+        return desk.annotate(args.marks, Number(args.seconds) || 12);
+      case "wait_for_change":
+        return await desk.waitForChange(Number(args.seconds) || 5);
       case "wait": {
         const s = Math.max(0.2, Math.min(10, Number(args.seconds) || 1));
         await new Promise((r) => setTimeout(r, s * 1000));

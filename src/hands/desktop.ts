@@ -408,6 +408,15 @@ public static class AdaU {
 "@
 }
 [AdaU]::SetProcessDPIAware() | Out-Null
+# UI Automation in PowerShell only sees inside ordinary Windows controls (menus, buttons, text boxes)
+# once their client-side providers are registered; without them a window is just a couple of panes
+if (-not $global:AdaUia) {
+  $global:AdaUia = 1
+  try {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders
+    [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly([UIAutomationClientsideProviders.UIAutomationClientSideProviders].Assembly.GetName())
+  } catch {}
+}
 `;
 
 /** After an action: which window is in front now (Windows reads it in the same script). */

@@ -290,7 +290,10 @@ while ($true) {
           clearTimeout(w.timer);
           this.served += 1;
           if (r.ok) w.ok(String(r.out ?? "").trim());
-          else w.fail(new Error(String(r.out ?? "PowerShell error").trim().split("\n").slice(-3).join(" ").slice(0, 300)));
+          else {
+            const msg = String(r.out ?? "PowerShell error").trim();
+            w.fail(new Error((/COMPILE \[/.test(msg) ? msg.slice(msg.indexOf("COMPILE [")) : msg.split("\n").slice(-3).join(" ")).slice(0, 900)));
+          }
         } catch {
           /* a stray line */
         }
@@ -1331,6 +1334,8 @@ public static class AdaTlb {
 }
 if (-not ('AdaNative' -as [type])) {
   $ref = [AdaUiaInterop.CUIAutomation8Class].Assembly.Location
+  $Error.Clear()
+  try {
   Add-Type -ReferencedAssemblies $ref -TypeDefinition @"
 using System; using System.Collections.Generic; using AdaUiaInterop;
 public static class AdaNative {
@@ -1359,6 +1364,10 @@ public static class AdaNative {
   }
 }
 "@
+  } catch {
+    $why = @($Error | ForEach-Object { $_.ToString() -split '\\r?\\n' } | Where-Object { $_ -notmatch '>>>' } | ForEach-Object { ($_ -replace '^.*?\\.cs\\(', 'line ') } | Select-Object -First 4) -join ' | '
+    throw ("COMPILE [ref " + $ref + "] " + $why)
+  }
 }
 `;
 
@@ -1377,8 +1386,7 @@ async function clickableTargets(limit = 99): Promise<Omit<Target, "n">[]> {
       const r = native.split(/\r?\n/).filter((l) => l.includes("\t"));
       if (r.length) return targetsFrom(r, limit);
     } catch (e) {
-      const m = (e as Error).message;
-      nativeUiaError = ((m.match(/error CS\d+:[^\r\n]*/g) ?? []).slice(0, 4).join(" | ") || m).slice(0, 600);
+      nativeUiaError = (e as Error).message;
     }
     const out = await ps(
       `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes

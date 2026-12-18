@@ -735,7 +735,7 @@ app.whenReady().then(async () => {
               const ctx = new AudioContext();
               const buf = await ctx.decodeAudioData(bytes);
               const dest = ctx.createMediaStreamDestination();
-              const play = () => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
+              const play = () => { if (window.__adaSmokeStop) return; const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
               play();
               navigator.mediaDevices.getUserMedia = async () => dest.stream;
               const l = window.ada.listener;
@@ -755,6 +755,8 @@ app.whenReady().then(async () => {
         const hit = heard.find((x) => x.sent && /time/i.test(x.sent));
         const state = await win.webContents.executeJavaScript("JSON.stringify({ live: window.ada?.listener?.isLive, handsFree: window.ada?.listener?.handsFree, level: window.ada?.listener?.lastLevel })").catch(() => "{}");
         log(hit ? `voice command ok: heard "${hit.text}", sent "${hit.sent}"` : `voice command FAILED: heard ${JSON.stringify(heard)} ${state}`);
+        // the recording stops repeating: the next checks have the computer to themselves
+        await win.webContents.executeJavaScript("window.__adaSmokeStop = true; window.ada?.listener?.stop(); true").catch(() => {});
       }
       // the hands check: numbering the window in front (UI Automation / Accessibility) and reading the screen (OCR)
       // on Windows, a real Notepad window in front, so there are menus and a text box to number

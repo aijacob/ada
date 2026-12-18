@@ -70,7 +70,7 @@ jobs:
           else cp -R "$(ls -d desktop/release/mac*/ADA.app | head -1)" "$RUNNER_TEMP/ADA.app"; app="$RUNNER_TEMP/ADA.app/Contents/MacOS/ADA"; log="$HOME/Library/Logs/ADA/main.log"; fi
           # set up already, so listening starts straight away (first use waits for the setup to finish)
           if [ "$RUNNER_OS" = "Windows" ]; then data="$APPDATA/ADA/data"; else data="$HOME/Library/Application Support/ADA/data"; fi
-          mkdir -p "$data" && echo '{"setupDone":true}' > "$data/config.json"
+          mkdir -p "$data" && echo '{"setupDone":true,"brain":{"autoSetup":false}}' > "$data/config.json"
           "$app" > "$RUNNER_TEMP/stdout.txt" 2>&1 &
           pid=$!
           # the window, then the built-in speech (ADA says a sentence and must hear it back),

@@ -459,7 +459,21 @@ async function frontNote(): Promise<string> {
 }
 
 /** The title of the window in front (on a Mac, the front app and its window). */
-export async function frontWindow(): Promise<string> {
+/** A request still under way is shared by everyone who asks meanwhile, not queued again. */
+const inFlight = new Map<string, Promise<unknown>>();
+function shared<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const p = inFlight.get(key) as Promise<T> | undefined;
+  if (p) return p;
+  const q = fn();
+  inFlight.set(key, q);
+  void q.finally(() => inFlight.get(key) === q && inFlight.delete(key)).catch(() => {});
+  return q;
+}
+
+export function frontWindow(): Promise<string> {
+  return shared("frontWindow", readFrontWindow);
+}
+async function readFrontWindow(): Promise<string> {
   try {
     if (OS === "win32") {
       const out = await ps(`$fb = New-Object System.Text.StringBuilder 400
@@ -490,8 +504,21 @@ $fb.ToString()`);
  * turn, so ADA always knows what you're looking at, with any brain (no image needed).
  */
 let screenCache: { at: number; text: string; items?: boolean } | null = null;
+let screenReading: Promise<string> | null = null;
 export async function screenContext(maxAgeMs = 2000, withItems = false): Promise<string> {
   if (screenCache && Date.now() - screenCache.at < maxAgeMs && (!withItems || screenCache.items)) return screenCache.text;
+  // one look at a time: a reading still under way is shared, never queued again behind itself
+  // (each request asked anew would wait in the helper's queue and hold up clicks and typing)
+  if (screenReading && !withItems) return screenReading;
+  const reading = readScreen(withItems);
+  if (!withItems) {
+    screenReading = reading;
+    void reading.finally(() => screenReading === reading && (screenReading = null)).catch(() => {});
+  }
+  return reading;
+}
+
+async function readScreen(withItems: boolean): Promise<string> {
   const timeout = <T>(p: Promise<T>, ms: number, fallback: T) => Promise.race([p.catch(() => fallback), new Promise<T>((ok) => setTimeout(() => ok(fallback), ms))]);
   const priv = state.pilot.privateApp;
   // every turn: the front window and the open windows (milliseconds); the buttons and fields
@@ -1087,7 +1114,10 @@ if ($old) { Set-Clipboard -Value $old }`,
 
 // ---------------------------------------------------------------- windows and controls
 
-export async function listWindows(): Promise<string[]> {
+export function listWindows(): Promise<string[]> {
+  return shared("listWindows", readWindows);
+}
+async function readWindows(): Promise<string[]> {
   if (OS === "win32") {
     const out = await ps(`Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)\`t$($_.MainWindowTitle)" }`);
     return out.split(/\r?\n/).filter(Boolean).map((l) => l.replace("\t", ": "));

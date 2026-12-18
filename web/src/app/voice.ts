@@ -278,6 +278,13 @@ export class Listener {
   heardAt = 0;
   private whisper: any = null;
   private whisperLoading: Promise<any> | null = null;
+  /** hearing runs in a worker (Moonshine for English, Whisper for other languages) */
+  private hearing: Worker | null = null;
+  private hearingFailed = false;
+  private hearSeq = 0;
+  private hearWaits = new Map<number, { ok: (r: { text: string; model?: string; ms?: number }) => void; no: (e: Error) => void }>();
+  /** how the last request was heard: which model, and how long it took */
+  lastHear: { model: string; ms: number; seconds: number } | null = null;
 
   constructor(private ev: ListenerEvents) {}
 
@@ -371,7 +378,7 @@ export class Listener {
   }
 
   private async startCapture(eng: "server" | "local") {
-    if (eng === "local") void this.loadWhisper();
+    if (eng === "local") this.warm();
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     this.ctx = new AudioContext({ sampleRate: 16000 });
     // a page that wasn't clicked yet starts its audio suspended: nothing would ever be heard
@@ -441,6 +448,8 @@ export class Listener {
     const pcm = new Float32Array(len);
     let o = 0;
     for (const c of chunks) (pcm.set(c, o), (o += c.length));
+    // the last request as heard, kept for checks (one clip, replaced each time)
+    (globalThis as any).__adaLastClip = pcm;
     this.ev.onState(this.live, true);
     try {
       const text = this.captureEngine === "local" ? await this.transcribeLocal(pcm) : await this.transcribeServer(pcm);
@@ -463,7 +472,38 @@ export class Listener {
 
   /** Start loading the recogniser now, so the first request isn't slow. */
   warm() {
-    if (this.resolved(false) === "local") void this.loadWhisper().catch(() => {});
+    if (this.resolved(false) !== "local") return;
+    const w = this.hearingWorker();
+    if (w) w.postMessage({ type: "warm", language: this.language });
+    else void this.loadWhisper().catch(() => {});
+  }
+
+  /** The hearing worker, started on first use (null where workers can't run: then the page hears). */
+  private hearingWorker(): Worker | null {
+    if (this.hearing || this.hearingFailed) return this.hearing;
+    try {
+      const w = new Worker(new URL("./hearing.worker.ts", import.meta.url), { type: "module" });
+      w.onmessage = (ev) => {
+        const m = ev.data;
+        if (m.type !== "heard") return;
+        const wait = this.hearWaits.get(m.id);
+        this.hearWaits.delete(m.id);
+        if (!wait) return;
+        if (m.error) wait.no(new Error(m.error));
+        else wait.ok({ text: m.text, model: m.model, ms: m.ms });
+      };
+      w.onerror = () => {
+        // the worker itself broke: hear in the page from now on, and answer whoever was waiting
+        this.hearingFailed = true;
+        this.hearing = null;
+        for (const [, wait] of this.hearWaits) wait.no(new Error("hearing worker stopped"));
+        this.hearWaits.clear();
+      };
+      this.hearing = w;
+    } catch {
+      this.hearingFailed = true;
+    }
+    return this.hearing;
   }
 
   private loadWhisper() {
@@ -498,8 +538,26 @@ export class Listener {
   }
 
   private async transcribeLocal(pcm: Float32Array): Promise<string> {
+    const w = this.hearingWorker();
+    if (w) {
+      try {
+        const id = ++this.hearSeq;
+        const r = await new Promise<{ text: string; model?: string; ms?: number }>((ok, no) => {
+          this.hearWaits.set(id, { ok, no });
+          // a copy goes to the worker: the caller may still use its own
+          const copy = pcm.slice();
+          w.postMessage({ type: "hear", id, pcm: copy, language: this.language }, [copy.buffer]);
+        });
+        this.lastHear = { model: r.model ?? "", ms: r.ms ?? 0, seconds: pcm.length / 16000 };
+        return r.text;
+      } catch {
+        if (!this.hearingFailed) throw new Error("couldn't make that out");
+      }
+    }
+    const t0 = performance.now();
     const asr = this.whisper ?? (await this.loadWhisper());
-    const out = await asr(pcm, { language: this.language, task: "transcribe" });
+    const out = await asr(pcm, { language: this.language, task: "transcribe", max_new_tokens: Math.min(220, Math.ceil((pcm.length / 16000) * 6) + 12) });
+    this.lastHear = { model: "whisper (page)", ms: Math.round(performance.now() - t0), seconds: pcm.length / 16000 };
     return String(out?.text ?? "").trim();
   }
 }

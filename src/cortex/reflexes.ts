@@ -109,7 +109,17 @@ export function spokenKeys(said: string): string | null {
   return out.join("+");
 }
 
+/**
+ * The recogniser sometimes hears a command as past tense ("pressed tab", "scrolled down"): at the
+ * start of a step, read it as the command it was.
+ */
+const PAST: Record<string, string> = { pressed: "press", clicked: "click", typed: "type", scrolled: "scroll", opened: "open", tapped: "tap", switched: "switch", closed: "close", selected: "select", showed: "show", hid: "hide", searched: "search", copied: "copy", pasted: "paste", saved: "save" };
+export function presentTense(text: string): string {
+  return text.replace(/(^|[,;]\s*|\bthen\s+|\band\s+|^(?:ada|aida|ayda)[,\s]+)(pressed|clicked|typed|scrolled|opened|tapped|switched|closed|selected|showed|hid|searched|copied|pasted|saved)\b/gi, (_m, lead: string, verb: string) => lead + PAST[verb.toLowerCase()]);
+}
+
 export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
+  text = presentTense(text);
   const t = strip(text.toLowerCase().replace(/^[a-z]+,\s*/, (m) => (/^(please|hey|ok)/.test(m) ? m : "")));
   const out: Reflex[] = [];
 

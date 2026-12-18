@@ -83,7 +83,7 @@ export class AnthropicProvider implements Provider {
 
     let text = "";
     const blocks: Record<number, { kind: string; id?: string; name?: string; json: string }> = {};
-    const usage = { input: 0, output: 0 };
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     for await (const data of sseData(res.body)) {
       let ev: any;
       try {
@@ -93,7 +93,7 @@ export class AnthropicProvider implements Provider {
       }
       switch (ev.type) {
         case "message_start":
-          usage.input = ev.message?.usage?.input_tokens ?? 0;
+          Object.assign(usage, anthropicUsage(ev.message?.usage), { output: usage.output });
           break;
         case "content_block_start":
           blocks[ev.index] = { kind: ev.content_block.type, id: ev.content_block.id, name: ev.content_block.name, json: "" };
@@ -106,6 +106,8 @@ export class AnthropicProvider implements Provider {
           break;
         case "message_delta":
           usage.output = ev.usage?.output_tokens ?? usage.output;
+          // the final count can also update the prompt side
+          if (ev.usage?.input_tokens != null) Object.assign(usage, anthropicUsage(ev.usage), { output: usage.output });
           break;
         case "error":
           throw new Error(ev.error?.message || "model stream error");
@@ -125,6 +127,9 @@ export class AnthropicProvider implements Provider {
     return { text, toolCalls, usage };
   }
 
+  /** Tokens used by the last complete() call. */
+  lastUsage: GenResult["usage"];
+
   async complete(messages: ChatMessage[], opts: GenOptions): Promise<string> {
     const { system, messages: wire } = toWire(messages);
     const res = await fetch(API, {
@@ -141,6 +146,12 @@ export class AnthropicProvider implements Provider {
     });
     if (!res.ok) throw new Error(`model request failed (${res.status})`);
     const j: any = await res.json();
+    this.lastUsage = j.usage ? { ...anthropicUsage(j.usage), output: j.usage.output_tokens ?? 0 } : undefined;
     return (j.content as any[]).filter((b) => b.type === "text").map((b) => b.text).join("");
   }
+}
+
+/** Anthropic's usage block: the uncached prompt, plus what was read from and written to the cache. */
+export function anthropicUsage(u: any): { input: number; output: number; cacheRead: number; cacheWrite: number } {
+  return { input: u?.input_tokens ?? 0, output: u?.output_tokens ?? 0, cacheRead: u?.cache_read_input_tokens ?? 0, cacheWrite: u?.cache_creation_input_tokens ?? 0 };
 }

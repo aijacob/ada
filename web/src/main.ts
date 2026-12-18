@@ -166,6 +166,34 @@ const intro = h(
 
 const brainPill = h("button", { class: "brain", title: "The brain answering right now. Click to manage the chain.", onclick: () => openPanel("settings", "brains") }, h("i", { class: "dot off" }), h("span", null, "…"));
 const scenesEl = h("nav", { class: "scenes", "aria-label": "Scenes" });
+// the token meter: API tokens used today (and how much of a daily budget, when one is set)
+const meterNum = h("span", null, "0");
+const meterFill = h("i", { class: "fill" });
+const meterPill = h(
+  "button",
+  { class: "meter", title: "API tokens used today. Click for the breakdown by brain.", "aria-label": "Token usage", onclick: () => openPanel("console", "usage") },
+  h("small", null, "tokens"),
+  meterNum,
+  h("b", { class: "bar" }, meterFill),
+);
+/** Show today's usage in the top bar. */
+export function setUsage(u: any) {
+  if (!u?.today) return;
+  const used = u.today.api ?? 0;
+  meterNum.textContent = tokens(used);
+  const share = u.limit > 0 ? Math.min(1, used / u.limit) : 0;
+  meterPill.classList.toggle("budget", u.limit > 0);
+  meterPill.classList.toggle("warn", u.limit > 0 && share >= 0.8);
+  meterPill.classList.toggle("over", u.limit > 0 && used >= u.limit);
+  meterFill.style.width = `${Math.round(share * 100)}%`;
+  meterPill.title = `API tokens today: ${used.toLocaleString()}${u.limit > 0 ? ` of ${u.limit.toLocaleString()} (${Math.round(share * 100)}%)` : ""} · ${u.today.calls} calls · this week ${tokens(u.week.api)} · 30 days ${tokens(u.month.api)}. Click for the breakdown.`;
+}
+/** 1234 to "1.2k", 2500000 to "2.5M". */
+export function tokens(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k`;
+  return String(n);
+}
 const iconBtn = (name: string, title: string, onclick: () => void) => h("button", { class: "ib", title, "aria-label": title, onclick }, icon(name));
 const cortexBtn = iconBtn("pulse", "Cortex: show what ADA is thinking", () => toggleCortex());
 const muteBtn = iconBtn(app.speaker.muted ? "mute" : "volume", "Mute voices", () => toggleMute());
@@ -181,6 +209,7 @@ const top = h(
   h("img", { class: "brand", src: "/brand/ada-wordmark-dark.svg", alt: "ADA" }),
   scenesEl,
   h("div", { class: "spacer" }),
+  meterPill,
   brainPill,
   h(
     "div",
@@ -319,6 +348,8 @@ function say(text: string) {
   capText.textContent = "";
   for (const c of app.cast()) app.stage.get(c.id)?.setState("listening");
   (window as any).adaDesktop?.orb?.("thinking");
+  const last = heardLog[heardLog.length - 1];
+  timing = { at: performance.now(), entry: last && last.sent === text ? last : null };
   app.link.send({ type: "say", text });
 }
 
@@ -351,6 +382,7 @@ app.link.on("speaking", (e) => {
   });
 });
 app.link.on("token", (e) => {
+  if (timing?.entry && timing.entry.wordsMs == null) timing.entry.wordsMs = Math.round(performance.now() - timing.at);
   const b = buffers.get(e.characterId);
   if (!b) return;
   b.text += e.text;
@@ -511,6 +543,7 @@ app.link.on("error", (e) => {
 });
 app.link.on("browser-model", () => void app.refresh());
 app.link.on("inbox", (e) => setInboxCount(e.unread));
+app.link.on("usage", (e) => setUsage(e.usage));
 // background work (tasks, loops) finished: show it, and say it if asked to
 app.link.on("notice", (e) => {
   toast(`${e.title}`, "mem");
@@ -609,6 +642,10 @@ app.link.on("approval-closed", (e) => {
 });
 
 app.speaker.onStart = (id) => {
+  if (timing?.entry && timing.entry.voiceMs == null) {
+    timing.entry.voiceMs = Math.round(performance.now() - timing.at);
+    timing = null;
+  }
   if (voiceCfg().duck.enabled) app.link.send({ type: "duck", who: "speak", on: true });
   app.stage.get(id)?.setState("talking");
   app.listener?.setPaused(true);
@@ -634,12 +671,15 @@ function settle() {
  * The last things the microphone picked up and what came of them, for Settings › Troubleshoot
  * ("What I heard") and the desktop app's voice check.
  */
-const heardLog: { at: number; text: string; sent: string | null }[] = [];
+const heardLog: { at: number; text: string; sent: string | null; model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }[] = [];
 (window as any).__adaHeard = heardLog;
 function noteHeard(text: string, sent: string | null) {
-  heardLog.push({ at: Date.now(), text, sent });
+  const h = app.listener?.lastHear;
+  heardLog.push({ at: Date.now(), text, sent, model: h?.model, hearMs: h?.ms });
   if (heardLog.length > 20) heardLog.shift();
 }
+/** The request being timed: from sending it to her first words and her voice (for Troubleshoot). */
+let timing: { at: number; entry: any } | null = null;
 
 let listenWas = false;
 app.listener = new Listener({
@@ -904,6 +944,7 @@ async function boot() {
   } catch (e) {
     toast(`Can't reach ADA's server: ${(e as Error).message}`);
   }
+  void api.get("usage").then(setUsage).catch(() => {});
   if (!app.scene()) app.sceneId = app.scenes[0]?.id ?? "solo";
   app.link.sceneId = app.sceneId;
   renderScenes();

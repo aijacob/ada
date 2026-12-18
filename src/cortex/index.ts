@@ -7,7 +7,7 @@ import * as desk from "../hands/desktop.js";
 import { instantCommand, pilotToggle } from "./instant.js";
 import { stripImages, takeImages } from "../hands/images.js";
 import type { MemoryStore } from "../memory/store.js";
-import { BrainChain, embeddingProvider, type BrowserBridge, type ChatMessage } from "../providers/index.js";
+import { BrainChain, embeddingProvider, orderBrains, type BrowserBridge, type ChatMessage } from "../providers/index.js";
 import type { OfflineHint } from "../providers/offline.js";
 import type { Character, CortexEvent, MemoryItem, Scene, Turn } from "../types.js";
 import { JsonFile } from "../util/json-store.js";
@@ -121,7 +121,7 @@ export class Cortex {
     const key = `${c?.model?.provider ?? ""}|${c?.model?.model ?? ""}`;
     let b = this.chains.get(key);
     if (!b) {
-      b = new BrainChain(() => this.config.get().brains, this.bridge, { brain: c?.model?.provider, model: c?.model?.model });
+      b = new BrainChain(() => orderBrains(this.config.get().brains, this.config.get().brain.prefer), this.bridge, { brain: c?.model?.provider, model: c?.model?.model });
       this.chains.set(key, b);
     }
     return b;
@@ -608,6 +608,12 @@ export class Cortex {
     const castMap = new Map(cast.map((c) => [c.id, c]));
 
     emit({ type: "speaking", turnId, characterId: me.id });
+    const t0 = Date.now();
+    // what's on the screen and the computer's knowledge are read while memory is searched, not after
+    const pcEarly = this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
+    const live = cfg.hands.enabled && me.tools.includes("look_at_screen") && !!cfg.hands.pilot?.live && !a.headless;
+    const scrEarly = live ? desk.screenContext().catch(() => "") : Promise.resolve("");
+    pcEarly.catch(() => {});
     await chain.preflight();
     emit({ type: "trace", turnId, characterId: me.id, stage: "perceive", detail: `${me.name} is listening · next brain: ${chain.next()?.label ?? "offline"}` });
 
@@ -667,7 +673,7 @@ export class Cortex {
     // the system prompt stays the same from turn to turn (a local model then reuses its work on
     // it); what changes each turn rides along with the newest message instead
     let system = systemPrompt({ me, others, memories: [], summary: "", turns: s.turns, now: new Date(), handoffFrom: a.handoffFrom });
-    const pc = await this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
+    const pc = await pcEarly;
     system += pc.fixed;
     const extra: string[] = [];
     if (pc.now) extra.push(pc.now);
@@ -679,7 +685,7 @@ export class Cortex {
       if (pl.live) {
         system += "\n\nLive mode: when the user says this, that, here or refers to what they are looking at, look_at_screen first.";
         // what's on screen right now, as text, so any brain knows what the user is looking at
-        const scr = a.headless ? "" : await desk.screenContext().catch(() => "");
+        const scr = a.headless ? "" : await scrEarly;
         if (scr) extra.push(`What's on the user's screen right now (read as text; look_at_screen for the picture):\n${scr}`);
       }
     }
@@ -697,7 +703,7 @@ export class Cortex {
       reflex: reflexResults,
     };
 
-    emit({ type: "trace", turnId, characterId: me.id, stage: "deliberate", detail: `thinking with ${reflexResults.length ? "reflex results" : `${tools.length} tools`}` });
+    emit({ type: "trace", turnId, characterId: me.id, stage: "deliberate", detail: `thinking with ${reflexResults.length ? "reflex results" : `${tools.length} tools`} · ready in ${Date.now() - t0} ms` });
     let spoken = "";
     let announced = "";
     for (let round = 0; round < MAX_TOOL_ROUNDS && !signal.aborted; round++) {

@@ -13,6 +13,7 @@ import { listMail } from "./hands/mail.js";
 import { launchApp } from "./hands/os.js";
 import { MemoryStore } from "./memory/store.js";
 import { BrowserBridge } from "./providers/browser.js";
+import { usage, UsageLog } from "./providers/usage.js";
 import type { CortexEvent } from "./types.js";
 import { isSlug, log } from "./util/misc.js";
 import { synthesize, transcribe } from "./voice/index.js";
@@ -103,6 +104,9 @@ export function startServer(o: ServerOptions) {
     log.warn("Listening beyond this machine, so an access token was generated. Open the printed link to sign in.");
   }
   const config = new ConfigStore(o.dataDir);
+  // token usage per brain and day, for the meter in ADA's window
+  usage.log = new UsageLog(o.dataDir);
+  usage.log.limit = Math.max(0, Number(config.get().brain.dailyTokenLimit) || 0);
   configureDesktop({ shotDir: join(o.dataDir, "shots"), hooks: o.desktop ?? {} });
   // the desktop app keeps one PowerShell warm, so actions on Windows are quick from the start
   if (o.desktop) warmUp();
@@ -195,6 +199,15 @@ export function startServer(o: ServerOptions) {
     const msg = JSON.stringify(e);
     for (const ws of sockets.keys()) if (ws.readyState === 1) ws.send(msg);
   };
+  // open windows hear about new token usage (at most twice a second)
+  let usageTimer: NodeJS.Timeout | null = null;
+  usage.log.onChange(() => {
+    usageTimer ??= setTimeout(() => {
+      usageTimer = null;
+      usage.log.limit = Math.max(0, Number(config.get().brain.dailyTokenLimit) || 0);
+      broadcastAll({ type: "usage", usage: usage.log.summary() });
+    }, 500);
+  });
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -379,6 +392,11 @@ export function startServer(o: ServerOptions) {
         sessions: archive.sessions().slice(0, 20),
         windows: sockets.size,
       });
+    }
+
+    if (area === "usage" && method === "GET") {
+      usage.log.limit = Math.max(0, Number(config.get().brain.dailyTokenLimit) || 0);
+      return send(res, 200, usage.log.summary());
     }
 
     if (area === "audit" && method === "GET")
@@ -924,6 +942,7 @@ export function startServer(o: ServerOptions) {
     void ducker.restore().catch(() => {});
     cortex.agentJobs.stopAll();
     memory.flush();
+    usage.log.flush();
     inbox.flush();
     knowledge.flush();
     automation.flush();

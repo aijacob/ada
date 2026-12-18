@@ -1,4 +1,4 @@
-import { app, renderScenes, switchScene, type Character } from "../main";
+import { app, renderScenes, setUsage, switchScene, tokens, type Character } from "../main";
 import { api } from "./api";
 import { $, debounce, h, icon, store, toast } from "./dom";
 import { IN_WINDOW_MODELS } from "./webllm";
@@ -523,8 +523,17 @@ function brainsTab(body: HTMLElement) {
         );
       }),
     );
+  const prefer = { value: app.config.brain?.prefer === "local" ? "local" : "fast" };
   body.append(
     sec("Brain chain", "ADA tries these top to bottom. If one is down, slow or out of quota, the next one answers. Keys stay on this computer."),
+    field(
+      "Which goes first",
+      select(prefer.value, [["fast", "Fastest: brains with an API key first, this computer as the backup"], ["local", "As listed (a brain on this computer can go first)"]], (v) => {
+        prefer.value = v;
+        void saveConfig({ brain: { ...app.config.brain, prefer: v } }, v === "fast" ? "API brains answer first now." : "Brains answer in the order listed.");
+      }),
+      "A model running on a laptop's processor takes a few seconds to start each reply; one reached with an API key starts in about a second.",
+    ),
     listEl,
     h(
       "div",
@@ -904,9 +913,87 @@ const castOptions = (): [string, string][] => app.characters.map((c) => [c.id, c
 function consolePanel(tab = "overview") {
   shell(
     "Console",
-    [["overview", "Overview"], ["inbox", "Inbox"], ["automations", "Automations"], ["knowledge", "Knowledge"], ["sessions", "Sessions"], ["activity", "Activity"], ["skills", "Skills"], ["terminal", "Terminal"]],
+    [["overview", "Overview"], ["usage", "Usage"], ["inbox", "Inbox"], ["automations", "Automations"], ["knowledge", "Knowledge"], ["sessions", "Sessions"], ["activity", "Activity"], ["skills", "Skills"], ["terminal", "Terminal"]],
     tab,
-    (t, body) => ({ overview: overviewTab, inbox: inboxTab, automations: automationsTab, knowledge: knowledgeTab, sessions: sessionsTab, activity: activityTab, skills: skillsTab, terminal: terminalTab } as any)[t](body),
+    (t, body) => ({ overview: overviewTab, usage: usageTab, inbox: inboxTab, automations: automationsTab, knowledge: knowledgeTab, sessions: sessionsTab, activity: activityTab, skills: skillsTab, terminal: terminalTab } as any)[t](body),
+  );
+}
+
+/** Token usage: today, this week and 30 days, per brain, with a two-week chart and a daily budget. */
+async function usageTab(body: HTMLElement) {
+  const u: any = await api.get("usage");
+  setUsage(u);
+  const n = (x: number) => x.toLocaleString();
+  const all = (r: any) => r.input + r.output + r.cacheRead + r.cacheWrite;
+  const max = Math.max(1, ...u.daily.map((d: any) => d.api + d.local));
+  const limit = { value: Number(app.config.brain?.dailyTokenLimit) || 0 };
+  const share = u.limit > 0 ? Math.min(100, Math.round((u.today.api / u.limit) * 100)) : 0;
+  body.append(
+    sec(
+      "API tokens",
+      "What the brains reached with an API key read and wrote. Brains on this computer are listed too; they cost nothing.",
+      h(
+        "div",
+        { class: "kv" },
+        h("div", null, h("b", null, tokens(u.today.api)), h("small", null, u.limit > 0 ? `today · ${share}% of ${tokens(u.limit)}` : "today")),
+        h("div", null, h("b", null, tokens(u.week.api)), h("small", null, "last 7 days")),
+        h("div", null, h("b", null, tokens(u.month.api)), h("small", null, "last 30 days")),
+        h("div", null, h("b", null, n(u.today.calls)), h("small", null, "replies today")),
+      ),
+      u.limit > 0 ? h("div", { class: "progress" + (share >= 100 ? " over" : share >= 80 ? " warn" : "") }, h("i", { style: { width: `${share}%` } })) : null,
+    ),
+    sec(
+      "Last two weeks",
+      null,
+      h(
+        "div",
+        { class: "usage-chart", role: "img", "aria-label": "Tokens per day for the last two weeks" },
+        ...u.daily.map((d: any) =>
+          h(
+            "div",
+            { class: "col", title: `${d.day}: ${n(d.api)} API tokens${d.local ? `, ${n(d.local)} on this computer` : ""}` },
+            h("i", { class: "local", style: { height: `${(d.local / max) * 100}%` } }),
+            h("i", { class: "api", style: { height: `${(d.api / max) * 100}%` } }),
+            h("small", null, d.day.slice(8)),
+          ),
+        ),
+      ),
+      h("p", { class: "muted" }, h("i", { class: "key api" }), " API  ", h("i", { class: "key local" }), " on this computer"),
+    ),
+    sec(
+      "By brain",
+      null,
+      u.brains.length
+        ? h(
+            "table",
+            { class: "usage" },
+            h("tr", null, h("th", null, "Brain"), h("th", null, "Today"), h("th", null, "30 days"), h("th", null, "Read"), h("th", null, "Written"), h("th", null, "From cache")),
+            ...u.brains.map((b: any) =>
+              h(
+                "tr",
+                null,
+                h("td", null, b.label, b.local ? h("small", { class: "muted" }, " · this computer") : null),
+                h("td", null, tokens(all(b.today))),
+                h("td", null, tokens(all(b.month))),
+                h("td", null, tokens(b.month.input + b.month.cacheWrite)),
+                h("td", null, tokens(b.month.output)),
+                h("td", null, tokens(b.month.cacheRead)),
+              ),
+            ),
+          )
+        : h("p", { class: "muted" }, "Nothing yet. The meter fills as ADA answers."),
+    ),
+    sec(
+      "Daily budget",
+      "The meter in the top bar shows how much of it is used, turns amber at 80% and red when it's reached. It doesn't stop ADA; switch a brain off in Settings › Brains for that.",
+      h(
+        "div",
+        { class: "rowx" },
+        h("input", { class: "in", type: "number", min: 0, step: 10000, style: { width: "140px" }, value: limit.value || "", placeholder: "no budget", oninput: (e: Event) => (limit.value = Math.max(0, Number((e.target as HTMLInputElement).value) || 0)) }),
+        h("span", { class: "muted" }, "API tokens a day"),
+        h("button", { class: "b small", onclick: async () => { await saveConfig({ brain: { ...app.config.brain, dailyTokenLimit: limit.value } }, limit.value ? `Daily budget: ${n(limit.value)} tokens.` : "No daily budget."); openPanel("console", "usage"); } }, "Save"),
+      ),
+    ),
   );
 }
 
@@ -1270,7 +1357,10 @@ function heardSection(): HTMLElement {
   const box = h("div", { class: "heard" });
   const l = app.listener;
   const fill = () => {
-    const items = [...(((window as any).__adaHeard ?? []) as { at: number; text: string; sent: string | null }[])].reverse();
+    const items = [...(((window as any).__adaHeard ?? []) as { at: number; text: string; sent: string | null; model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }[])].reverse();
+    const sec1 = (ms?: number) => (ms == null ? "" : `${(ms / 1000).toFixed(1)} s`);
+    const timings = (x: { model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }) =>
+      [x.hearMs != null ? `understood in ${sec1(x.hearMs)}${x.model ? ` (${x.model})` : ""}` : "", x.wordsMs != null ? `first words ${sec1(x.wordsMs)}` : "", x.voiceMs != null ? `voice ${sec1(x.voiceMs)}` : ""].filter(Boolean).join(" · ");
     const state = !l?.isLive
       ? "The microphone is off: turn on hands-free (the button beside the message box) or hold Space to talk."
       : `Listening${l.handsFree ? " hands-free" : ""}. Microphone level just now: ${Math.round((l.lastLevel ?? 0) * 1000)} (speech is usually 10 to 100).`;
@@ -1287,6 +1377,7 @@ function heardSection(): HTMLElement {
                 h("span", { class: "muted" }, new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), " "),
                 `“${x.text}” `,
                 h("b", null, x.sent === null ? "ignored (no “Ada” at the start)" : `sent: “${x.sent}”`),
+                timings(x) ? h("small", { class: "muted", style: { display: "block" } }, timings(x)) : null,
               ),
             ),
           )

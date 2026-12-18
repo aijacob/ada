@@ -122,7 +122,12 @@ export interface UserCommand {
 export interface AdaConfig {
   brains: BrainSpec[];
   /** autoSetup: the desktop app installs and starts a local brain (Ollama and a model) by itself. */
-  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean };
+  /**
+   * prefer: "fast" puts brains with an API key ahead of ones running on this computer (a local model
+   * on a laptop's processor takes several seconds a reply); "local" keeps the order as listed.
+   * dailyTokenLimit: a daily budget of API tokens for the usage meter (0: no budget).
+   */
+  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean; prefer?: "fast" | "local"; dailyTokenLimit?: number };
   elevenlabs: { apiKey: string };
   memory: {
     enabled: boolean;
@@ -242,7 +247,7 @@ export const DEFAULT_BRAINS: BrainSpec[] = [
 
 export const DEFAULT_CONFIG: AdaConfig = {
   brains: DEFAULT_BRAINS,
-  brain: { temperature: 0.8, reflectBrain: "", embeddingBrain: "", embeddingModel: "", autoSetup: true },
+  brain: { temperature: 0.8, reflectBrain: "", embeddingBrain: "", embeddingModel: "", autoSetup: true, prefer: "fast", dailyTokenLimit: 0 },
   elevenlabs: { apiKey: "" },
   memory: { enabled: true, embedder: "auto", workingTurns: 16, recallK: 6, reflectEvery: 12 },
   hands: {

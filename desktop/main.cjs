@@ -135,6 +135,7 @@ async function setCompact(on) {
     win.focus();
   }
   win.webContents.send("compact", on);
+  syncOverlay();
 }
 
 /** Before ADA clicks or types in another app: shrink to the corner and hand focus back to that app. */
@@ -183,9 +184,30 @@ function createOverlay() {
   overlay.setAlwaysOnTop(true, "screen-saver");
   if (mac) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlay.loadFile(path.join(__dirname, "overlay.html"));
-  const showOverlay = () => overlay && !overlay.isDestroyed() && !overlay.isVisible() && overlay.showInactive();
-  overlay.once("ready-to-show", showOverlay);
-  setTimeout(showOverlay, 5000);
+  overlay.once("ready-to-show", () => syncOverlay());
+  setTimeout(() => syncOverlay(), 5000);
+}
+
+/**
+ * The screen layer is for when ADA works in other apps. While her own full window is in front it
+ * stays hidden: a see-through layer on top of a full-screen window makes Windows switch the way it
+ * draws that window on and off, which shows as flicker on some graphics drivers.
+ */
+let overlayTimer = null;
+function overlayWanted() {
+  return !(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !compact && win.isFocused());
+}
+function syncOverlay(now = false) {
+  clearTimeout(overlayTimer);
+  const apply = () => {
+    if (!overlay || overlay.isDestroyed()) return;
+    const want = now || overlayWanted();
+    if (want && !overlay.isVisible()) overlay.showInactive();
+    else if (!want && overlay.isVisible()) overlay.hide();
+  };
+  // focus can bounce during a full-screen change: settle first, unless something is to be drawn now
+  if (now) apply();
+  else overlayTimer = setTimeout(apply, 350);
 }
 
 /** Mouse units (pixels on Windows and Linux, points on a Mac) to the overlay's own coordinates. */
@@ -225,6 +247,7 @@ function draw(marks, seconds) {
     if (typeof k.x2 === "number") [o.x2, o.y2] = toOverlay(k.x2, k.y2);
     return o;
   });
+  if (m.length) syncOverlay(true);
   overlayRun(`window.drawMarks && window.drawMarks(${JSON.stringify({ marks: m, seconds, colours: overlayColours() })})`);
 }
 
@@ -412,6 +435,17 @@ function createWindow(url) {
     win.setFullScreen(true);
   };
   win.once("ready-to-show", () => reveal("ready"));
+  // the screen layer follows ADA's window, and window changes go in the log (to see any flicker)
+  let changes = 0;
+  let since = Date.now();
+  for (const ev of ["focus", "blur", "show", "hide", "minimize", "restore", "enter-full-screen", "leave-full-screen"]) {
+    win.on(ev, () => {
+      syncOverlay();
+      if (Date.now() - since > 10_000) (since = Date.now()), (changes = 0);
+      if (++changes <= 12) log(`window: ${ev}`);
+      else if (changes === 13) log("window: changing a lot (more than 12 times in 10 seconds)");
+    });
+  }
   // never stay invisible: some graphics drivers never report "ready", so show it anyway
   setTimeout(() => reveal("timeout"), 5000);
   win.webContents.on("did-fail-load", (_e, code, desc, failedUrl) => {

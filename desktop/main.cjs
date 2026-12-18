@@ -745,7 +745,16 @@ app.whenReady().then(async () => {
         }
       }
       try {
-        const r = await Promise.race([serverMod.handsCheck(), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 90000))]);
+        const check = () => Promise.race([serverMod.handsCheck(), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 90000))]);
+        let r = await check();
+        // a CI screen can be blank for a moment (no window in front, nothing to read): bring the test window back and look again
+        for (let i = 0; i < 2 && process.platform === "win32" && r.targets < 2; i++) {
+          log(`numbers setup: nothing yet (${r.targets} things, ${r.words} words, window '${r.window || ""}'), looking again`);
+          await new Promise((ok) => setTimeout(ok, 5000));
+          await serverMod.focusWindowFor("ADA numbers check").catch(() => {});
+          await new Promise((ok) => setTimeout(ok, 1500));
+          r = await check();
+        }
         const detail = `${r.targets} things to number (from the ${r.from}), ${r.words === null ? "no screen reader" : `${r.words} words read`}${r.window ? `; window in front: ${r.window}` : ""}`;
         // a CI machine has no interactive session, so UI Automation sees only plain panes there and the
         // numbers come from the words on the screen; a real desktop gives the controls themselves

@@ -1329,28 +1329,43 @@ public static class AdaTlb {
   }
   Add-Type -Path $dll
 }
+if (-not ('AdaNative' -as [type])) {
+  $ref = [AdaUiaInterop.CUIAutomation8Class].Assembly.Location
+  Add-Type -ReferencedAssemblies $ref -TypeDefinition @"
+using System; using System.Collections.Generic; using AdaUiaInterop;
+public static class AdaNative {
+  static readonly Dictionary<int, string> Kinds = new Dictionary<int, string> {
+    {50000, "Button"}, {50002, "CheckBox"}, {50003, "ComboBox"}, {50004, "Edit"}, {50005, "Hyperlink"}, {50007, "ListItem"},
+    {50011, "MenuItem"}, {50013, "RadioButton"}, {50019, "TabItem"}, {50024, "TreeItem"}, {50029, "DataItem"}, {50031, "SplitButton"} };
+  public static string[] Targets(IntPtr hwnd, int max) {
+    var u = new CUIAutomation8Class();
+    var root = u.ElementFromHandle(hwnd);
+    var conds = new List<IUIAutomationCondition>();
+    foreach (var k in Kinds.Keys) conds.Add(u.CreatePropertyCondition(30003, k));
+    var all = root.FindAll(TreeScope.TreeScope_Descendants, u.CreateOrConditionFromArray(conds.ToArray()));
+    var outp = new List<string>();
+    for (int i = 0; i < all.Length && outp.Count < max; i++) {
+      try {
+        var e = all.GetElement(i);
+        if (e.CurrentIsOffscreen != 0 || e.CurrentIsEnabled == 0) continue;
+        var r = e.CurrentBoundingRectangle;
+        int w = r.right - r.left, h = r.bottom - r.top;
+        if (w < 6 || h < 6 || w > 2400) continue;
+        string kind; Kinds.TryGetValue(e.CurrentControlType, out kind);
+        outp.Add(r.left + "\\t" + r.top + "\\t" + w + "\\t" + h + "\\t" + kind + " " + (e.CurrentName ?? "").Replace("\\t", " ").Replace("\\n", " ").Replace("\\r", " "));
+      } catch { }
+    }
+    return outp.ToArray();
+  }
+}
+"@
+}
 `;
 
 let nativeUiaError = "";
 
 /** Clickable things in the window in front, with the native UI Automation: "x\ty\tw\th\tKind Name" rows. */
-const NATIVE_TARGETS = `$u = New-Object AdaUiaInterop.CUIAutomation8Class
-$root = $u.ElementFromHandle([AdaU]::GetForegroundWindow())
-$kinds = @{ 50000 = 'Button'; 50002 = 'CheckBox'; 50003 = 'ComboBox'; 50004 = 'Edit'; 50005 = 'Hyperlink'; 50007 = 'ListItem'; 50011 = 'MenuItem'; 50013 = 'RadioButton'; 50019 = 'TabItem'; 50024 = 'TreeItem'; 50029 = 'DataItem'; 50031 = 'SplitButton' }
-$conds = [AdaUiaInterop.IUIAutomationCondition[]]@($kinds.Keys | ForEach-Object { $u.CreatePropertyCondition(30003, $_) })
-$all = $root.FindAll(4, $u.CreateOrConditionFromArray($conds))
-$n = 0
-for ($i = 0; $i -lt $all.Length; $i++) {
-  try {
-    $e = $all.GetElement($i)
-    if ($e.CurrentIsOffscreen -or -not $e.CurrentIsEnabled) { continue }
-    $r = $e.CurrentBoundingRectangle
-    $w = $r.right - $r.left; $h = $r.bottom - $r.top
-    if ($w -lt 6 -or $h -lt 6 -or $w -gt 2400) { continue }
-    "$($r.left)\`t$($r.top)\`t$w\`t$h\`t$($kinds[$e.CurrentControlType]) $($e.CurrentName)"
-    $n++; if ($n -ge 400) { break }
-  } catch {}
-}`;
+const NATIVE_TARGETS = `[AdaNative]::Targets([AdaU]::GetForegroundWindow(), 400)`;
 
 async function clickableTargets(limit = 99): Promise<Omit<Target, "n">[]> {
   let rows: string[] = [];

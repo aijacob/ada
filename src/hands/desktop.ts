@@ -321,6 +321,7 @@ while ($true) {
 
   /** Run one script; one at a time, in order. */
   run(script: string, env: Record<string, string>, timeout = 20000): Promise<string> {
+    const asked = Date.now();
     const next = this.chain.then(
       () =>
         new Promise<string>((ok, fail) => {
@@ -328,12 +329,20 @@ while ($true) {
           const id = ++this.seq;
           // exit would end the whole PowerShell; inside one request it means "stop this script"
           const code = script.replace(/\bexit\b/g, "return");
+          const began = Date.now();
+          const what = `${scriptLabel(script)}${began - asked > 2000 ? ` (waited ${began - asked} ms in line)` : ""}`;
           const timer = setTimeout(() => {
             this.waiting.delete(id);
             this.kill();
+            psSlow(`gave up after ${timeout} ms: ${what}`);
             fail(new Error("powershell.exe took too long"));
           }, timeout);
-          this.waiting.set(id, { ok, fail, timer });
+          const done = (f: (v: any) => void) => (v: any) => {
+            const ms = Date.now() - began;
+            if (ms > 4000) psSlow(`${ms} ms: ${what}`);
+            f(v);
+          };
+          this.waiting.set(id, { ok: done(ok), fail: done(fail), timer });
           this.child!.stdin!.write(JSON.stringify({ id, env, s: Buffer.from(code, "utf8").toString("base64") }) + "\n");
         }),
     );
@@ -357,6 +366,19 @@ while ($true) {
 }
 
 export const psHost = new PsHost();
+
+/** The first line of a script that says what it does, for the log. */
+function scriptLabel(script: string): string {
+  const line = script.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#") && !/^(Add-Type|\$ErrorActionPreference|if \(-not)/.test(l)) ?? "";
+  return line.slice(0, 90);
+}
+/** Slow helper requests go in the log (the last few are kept for Troubleshoot too). */
+export const psSlowLog: string[] = [];
+function psSlow(msg: string) {
+  psSlowLog.push(`${new Date().toISOString().slice(11, 19)} ${msg}`);
+  if (psSlowLog.length > 20) psSlowLog.shift();
+  console.warn(`[ada] screen helper slow: ${msg}`);
+}
 
 /** PowerShell through the warm host, falling back to a fresh process if the host misbehaves. */
 const ps = async (script: string, env: Record<string, string> = {}, timeout?: number): Promise<string> => {

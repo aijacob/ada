@@ -1549,11 +1549,13 @@ export async function findText(want: string): Promise<{ x: number; y: number; te
 
 /** What "show numbers" numbers: the window's controls, or failing that the lines of words on the screen. */
 async function numberTargets(): Promise<{ items: Omit<Target, "n">[]; from: "controls" | "words" }> {
-  let items = await clickableTargets(99);
+  // an app with no window open (Finder on its own) or one that refuses to answer: fall through to the words
+  const controls = () => clickableTargets(99).catch(() => [] as Omit<Target, "n">[]);
+  let items = await controls();
   // browsers and Electron apps switch their accessibility on when first asked: ask again
   if (items.length < 3) {
     await new Promise((r) => setTimeout(r, 700));
-    const again = await clickableTargets(99);
+    const again = await controls();
     if (again.length > items.length) items = again;
   }
   if (items.length) return { items, from: "controls" };

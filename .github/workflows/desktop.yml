@@ -35,13 +35,27 @@ jobs:
           path: .cache/models
           key: speech-models-${{ hashFiles('scripts/fetch-models.mjs') }}
       - run: node scripts/fetch-models.mjs
-      - run: npm ci
+      # Electron itself is downloaded from GitHub's release servers; keep it between runs so a
+      # moment when those can't be reached doesn't stop the build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-${{ runner.os }}-${{ hashFiles('desktop/package-lock.json') }}
+      - name: npm ci (desktop), retried if a download is refused
         working-directory: desktop
-      - run: npm run ${{ matrix.script }}
+        shell: bash
+        run: for i in 1 2 3 4; do npm ci && exit 0; echo "retrying in $((i * 30)) s"; sleep $((i * 30)); done; exit 1
+      - name: Package, retried if a download is refused
         working-directory: desktop
+        shell: bash
         env:
           # unsigned builds: no certificates needed
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: for i in 1 2 3; do npm run ${{ matrix.script }} && exit 0; echo "retrying in $((i * 45)) s"; sleep $((i * 45)); done; exit 1
       # Start the installed-style app once: its window must show up and its built-in speech must work
       - name: Smoke test
         shell: bash
@@ -113,8 +127,20 @@ jobs:
           path: .cache/models
           key: speech-models-${{ hashFiles('scripts/fetch-models.mjs') }}
       - run: node scripts/fetch-models.mjs
-      - run: npm ci
+      # Electron itself is downloaded from GitHub's release servers; keep it between runs so a
+      # moment when those can't be reached doesn't stop the build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-${{ runner.os }}-${{ hashFiles('desktop/package-lock.json') }}
+      - name: npm ci (desktop), retried if a download is refused
         working-directory: desktop
+        shell: bash
+        run: for i in 1 2 3 4; do npm ci && exit 0; echo "retrying in $((i * 30)) s"; sleep $((i * 30)); done; exit 1
       - name: Build the Store package
         working-directory: desktop
         shell: bash

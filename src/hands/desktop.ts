@@ -1368,6 +1368,16 @@ public static class AdaNative {
     }
     return outp.ToArray();
   }
+  /** What the native UI Automation sees in a window: how many parts of each kind (for the self-check). */
+  public static string Summary(IntPtr hwnd) {
+    var u = new CUIAutomation8Class();
+    var all = u.ElementFromHandle(hwnd).FindAll(TreeScope.TreeScope_Descendants, u.CreateTrueCondition());
+    var counts = new SortedDictionary<int, int>();
+    for (int i = 0; i < all.Length; i++) { try { int k = all.GetElement(i).CurrentControlType; int c; counts.TryGetValue(k, out c); counts[k] = c + 1; } catch { } }
+    var parts = new List<string>();
+    foreach (var kv in counts) parts.Add(kv.Key + "x" + kv.Value);
+    return all.Length + " parts (" + string.Join(", ", parts) + ")";
+  }
 }
 "@
   } catch {
@@ -1590,7 +1600,9 @@ $kinds = @{}; foreach ($e in $all) { $k = $e.Current.ControlType.ProgrammaticNam
     targets = Math.max(targets, (await clickableTargets(99)).length);
   }
   const rows = await screenWords();
-  return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window: window + (nativeUiaError ? `; native UI Automation: ${nativeUiaError}` : "") };
+  let native = "";
+  if (OS === "win32") native = await ps(NATIVE_UIA + "[AdaNativeBoot]::Init($dll)\n[AdaNative]::Summary([AdaU]::GetForegroundWindow())", {}, 45000).catch((e: Error) => `failed: ${e.message}`);
+  return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window: window + `; native sees ${native}` + (nativeUiaError ? `; native UI Automation: ${nativeUiaError}` : "") };
 }
 
 /** The words on the main screen ("x\ty\tw\th\tword" rows, "LINE" between lines), or null with no reader. */

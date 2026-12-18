@@ -727,9 +727,18 @@ app.whenReady().then(async () => {
       let notepad = null;
       if (process.platform === "win32") {
         try {
-          notepad = require("node:child_process").spawn("notepad.exe", [], { detached: false, stdio: "ignore" });
-          await new Promise((ok) => setTimeout(ok, 3000));
-          log("numbers setup:", await serverMod.focusWindowFor("notepad").catch((e) => `couldn't bring Notepad forward: ${e.message}`));
+          // a plain window with ordinary buttons, a text box and a check box: the same on every Windows
+          const form = [
+            "Add-Type -AssemblyName System.Windows.Forms",
+            "$f = New-Object System.Windows.Forms.Form; $f.Text = 'ADA numbers check'; $f.Width = 520; $f.Height = 320; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true",
+            "foreach ($i in 0..2) { $b = New-Object System.Windows.Forms.Button; $b.Text = 'Button ' + ($i + 1); $b.Left = 20 + $i * 150; $b.Top = 20; $b.Width = 130; $f.Controls.Add($b) }",
+            "$t = New-Object System.Windows.Forms.TextBox; $t.Left = 20; $t.Top = 80; $t.Width = 420; $f.Controls.Add($t)",
+            "$c = New-Object System.Windows.Forms.CheckBox; $c.Text = 'Remember'; $c.Left = 20; $c.Top = 130; $f.Controls.Add($c)",
+            "$f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()",
+          ].join("\n");
+          notepad = require("node:child_process").spawn("powershell.exe", ["-NoProfile", "-STA", "-EncodedCommand", Buffer.from(form, "utf16le").toString("base64")], { stdio: "ignore" });
+          await new Promise((ok) => setTimeout(ok, 6000));
+          log("numbers setup:", await serverMod.focusWindowFor("ADA numbers check").catch((e) => `couldn't bring the test window forward: ${e.message}`));
           await new Promise((ok) => setTimeout(ok, 800));
         } catch (e) {
           log("numbers setup: couldn't open Notepad:", e && e.message ? e.message : e);
@@ -743,7 +752,7 @@ app.whenReady().then(async () => {
         log("hands check FAILED:", e && e.message ? e.message : e);
       }
       try {
-        if (notepad) require("node:child_process").execFileSync("taskkill", ["/F", "/IM", "notepad.exe"], { stdio: "ignore" });
+        if (notepad) notepad.kill();
       } catch {
         /* already gone */
       }

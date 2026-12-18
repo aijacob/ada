@@ -1377,7 +1377,8 @@ async function clickableTargets(limit = 99): Promise<Omit<Target, "n">[]> {
       const r = native.split(/\r?\n/).filter((l) => l.includes("\t"));
       if (r.length) return targetsFrom(r, limit);
     } catch (e) {
-      nativeUiaError = (e as Error).message.slice(0, 300);
+      const m = (e as Error).message;
+      nativeUiaError = ((m.match(/error CS\d+:[^\r\n]*/g) ?? []).slice(0, 4).join(" | ") || m).slice(0, 600);
     }
     const out = await ps(
       `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes

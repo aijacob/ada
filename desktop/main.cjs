@@ -729,7 +729,7 @@ app.whenReady().then(async () => {
         try {
           notepad = require("node:child_process").spawn("notepad.exe", [], { detached: false, stdio: "ignore" });
           await new Promise((ok) => setTimeout(ok, 3000));
-          await serverMod.focusWindowFor?.("Notepad");
+          log("hands check:", await serverMod.focusWindowFor("notepad").catch((e) => `couldn't bring Notepad forward: ${e.message}`));
           await new Promise((ok) => setTimeout(ok, 800));
         } catch (e) {
           log("hands check: couldn't open Notepad:", e && e.message ? e.message : e);
@@ -737,7 +737,7 @@ app.whenReady().then(async () => {
       }
       try {
         const r = await Promise.race([serverMod.handsCheck(), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 90000))]);
-        const detail = `${r.targets} things to number, ${r.words === null ? "no screen reader" : `${r.words} words read`}`;
+        const detail = `${r.targets} things to number, ${r.words === null ? "no screen reader" : `${r.words} words read`}${r.window ? `; window in front: ${r.window}` : ""}`;
         log(process.platform === "win32" && r.targets < 2 ? `hands check FAILED: ${detail}` : `hands check ok: ${detail}`);
       } catch (e) {
         log("hands check FAILED:", e && e.message ? e.message : e);

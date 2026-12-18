@@ -1467,14 +1467,28 @@ async function wordTargets(limit: number): Promise<Omit<Target, "n">[]> {
 }
 
 /** For the desktop app's self-check: can ADA number the window in front, and read the screen? */
-export async function handsCheck(): Promise<{ targets: number; words: number | null }> {
+export async function handsCheck(): Promise<{ targets: number; words: number | null; window?: string }> {
+  let window = "";
+  if (OS === "win32")
+    window = await ps(
+      `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$h = [AdaU]::GetForegroundWindow()
+$sb = New-Object System.Text.StringBuilder 300
+[AdaU]::GetWindowText($h, $sb, 300) | Out-Null
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$kinds = @{}; foreach ($e in $all) { $k = $e.Current.ControlType.ProgrammaticName.Replace('ControlType.', ''); $kinds[$k] = 1 + [int]$kinds[$k] }
+"'$($sb.ToString())' class $($root.Current.ClassName), $($all.Count) parts: $(($kinds.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')"`,
+      {},
+      30000,
+    ).catch((e: Error) => `couldn't look: ${e.message}`);
   let targets = (await clickableTargets(99)).length;
   if (targets < 3) {
     await new Promise((r) => setTimeout(r, 700));
     targets = Math.max(targets, (await clickableTargets(99)).length);
   }
   const rows = await screenWords();
-  return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null };
+  return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window };
 }
 
 /** The words on the main screen ("x\ty\tw\th\tword" rows, "LINE" between lines), or null with no reader. */

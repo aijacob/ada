@@ -11,7 +11,7 @@ import { runSetup, setupNeeded } from "./app/setup";
 import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { Stage } from "./figure/stage";
-import { learnedNames } from "./app/wakename";
+import { fuzzyName, learnedNames } from "./app/wakename";
 
 export interface Character {
   id: string;
@@ -681,6 +681,12 @@ const wake = {
       }
       (window as any).adaDesktop?.wake?.();
       return rest;
+    }
+    // the recogniser garbled her name a little ("data, what time is it", "a data what time is it")
+    const near = fuzzyName(t, ["ada", ...app.cast().map((c) => c.name.toLowerCase())]);
+    if (near) {
+      (window as any).adaDesktop?.wake?.();
+      return near;
     }
     if (followUp) return t;
     // not for her: show what she heard, so it's clear she's listening

@@ -180,6 +180,19 @@
         line-height: 1.35;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
       }
+      /* numbered badges for "click 7": yellow on black reads on any background */
+      .tag {
+        position: absolute;
+        min-width: 26px;
+        padding: 2px 6px;
+        border-radius: 7px;
+        background: #ffd21f;
+        color: #111;
+        border: 2px solid #111;
+        font: 800 17px/1.15 system-ui, sans-serif;
+        text-align: center;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+      }
       /* captions: ADA's answer or current step, at the top of the screen */
       .caption {
         position: absolute;
@@ -280,6 +293,16 @@
         notes.textContent = "";
         if (!marks.length) return svg.classList.remove("on");
         for (const m of marks) {
+          // a numbered badge on something that can be clicked ("click 7"), big enough to read from across the room
+          if (m.shape === "tag") {
+            const t = document.createElement("div");
+            t.className = "tag";
+            t.textContent = m.text;
+            t.style.left = Math.max(0, Math.min(innerWidth - 40, m.x - 6)) + "px";
+            t.style.top = Math.max(0, Math.min(innerHeight - 30, m.y - 6)) + "px";
+            notes.append(t);
+            continue;
+          }
           if (m.shape === "box") svg.append(el("rect", { x: m.x, y: m.y, width: m.w, height: m.h, rx: 10 }));
           else if (m.shape === "circle") svg.append(el("ellipse", { cx: m.x + m.w / 2, cy: m.y + m.h / 2, rx: m.w / 2 + 8, ry: m.h / 2 + 8 }));
           else if (m.shape === "arrow") {

@@ -1,5 +1,5 @@
 // ADA desktop: runs ADA's server inside the app and shows it full screen.
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog, systemPreferences } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog, systemPreferences, powerSaveBlocker } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -571,6 +571,14 @@ app.whenReady().then(async () => {
     if (["idle", "listening", "thinking", "done", "error"].includes(state)) setOrb({ state });
   });
   ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
+  // while ADA listens hands-free the computer stays awake; from across the room the screen stays on too
+  let awake = { id: -1, kind: "" };
+  ipcMain.handle("keep-awake", (_e, on, screenOn) => {
+    const kind = on ? (screenOn ? "prevent-display-sleep" : "prevent-app-suspension") : "";
+    if (kind === awake.kind) return;
+    if (awake.id >= 0 && powerSaveBlocker.isStarted(awake.id)) powerSaveBlocker.stop(awake.id);
+    awake = { id: kind ? powerSaveBlocker.start(kind) : -1, kind };
+  });
   // ADA's answer, shown on the screen when her window is out of the way
   ipcMain.handle("caption", (_e, text) => caption(String(text || ""), 9));
   // first-run setup: start with the computer, and the Mac privacy pages ADA needs
@@ -713,6 +721,13 @@ app.whenReady().then(async () => {
         const hit = heard.find((x) => x.sent && /time/i.test(x.sent));
         const state = await win.webContents.executeJavaScript("JSON.stringify({ live: window.ada?.listener?.isLive, handsFree: window.ada?.listener?.handsFree, level: window.ada?.listener?.lastLevel })").catch(() => "{}");
         log(hit ? `voice command ok: heard "${hit.text}", sent "${hit.sent}"` : `voice command FAILED: heard ${JSON.stringify(heard)} ${state}`);
+      }
+      // the hands check: numbering the window in front (UI Automation / Accessibility) and reading the screen (OCR)
+      try {
+        const r = await Promise.race([serverMod.handsCheck(), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 90000))]);
+        log(`hands check ok: ${r.targets} things to number, ${r.words === null ? "no screen reader" : `${r.words} words read`}`);
+      } catch (e) {
+        log("hands check FAILED:", e && e.message ? e.message : e);
       }
       quitting = true;
       app.quit();

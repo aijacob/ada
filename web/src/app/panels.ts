@@ -609,6 +609,8 @@ function handsFreeSection() {
     ),
   );
   const level = h("output", null, `${v.duck.level}%`);
+  v.loudness ??= 100;
+  const loud = h("output", null, `${v.loudness}%`);
   return sec(
     "Hands-free",
     "For when you're not looking at the screen. Spoken yes and no, confirm codes and ADA's own lines follow the language.",
@@ -622,6 +624,10 @@ function handsFreeSection() {
     toggle("Headset buttons (Play/Pause, Next, Previous drive ADA)", !!v.remote.enabled, (x) => (v.remote.enabled = x)),
     h("p", { class: "muted" }, "While on, the media keys belong to ADA; set a gesture to “Pass to music player” to keep it for your music. A button never approves sending, spending or deleting."),
     grid,
+    h("h4", null, "From across the room"),
+    field("Hearing distance", select(v.range === "room" ? "room" : "near", [["near", "At the desk"], ["room", "Across the room (quieter speech counts)"]], (x) => (v.range = x)), "Or just say “Ada, I'm across the room” and “Ada, I'm back at my desk”."),
+    h("div", { class: "range" }, h("span", null, "Her voice"), h("input", { type: "range", min: 50, max: 200, step: 25, value: v.loudness, oninput: (e: Event) => { v.loudness = Number((e.target as HTMLInputElement).value); loud.textContent = `${v.loudness}%`; } }), loud),
+    toggle("Keep the computer awake while she's listening hands-free (the screen stays on too when she's listening from across the room)", v.keepAwake !== false, (x) => (v.keepAwake = x)),
     toggle("Desktop buddy (a small ADA who sits in the corner of the screen)", !!v.buddy.enabled, (x) => (v.buddy.enabled = x)),
     h("h4", null, "Her name, the way you say it"),
     teachNameControl(app.listener),

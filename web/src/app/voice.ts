@@ -39,6 +39,8 @@ export class Speaker {
   private raf = 0;
   private boundaryAt = 0;
   muted = store.get("muted", false);
+  /** How loud ADA speaks: 0.5 to 2 (1 is normal). Above 1, a limiter keeps it from crackling. */
+  loudness = 1;
   /** ADA's language ("en", "de", "ar"). The natural voice speaks English only; other languages use a system voice. */
   lang = "en";
   onLevel: Level = () => {};
@@ -135,7 +137,14 @@ export class Speaker {
     src.buffer = buf;
     const an = ctx.createAnalyser();
     an.fftSize = 512;
-    src.connect(an).connect(ctx.destination);
+    const gain = ctx.createGain();
+    gain.gain.value = this.loudness;
+    if (this.loudness > 1) {
+      const limit = ctx.createDynamicsCompressor();
+      limit.threshold.value = -6;
+      limit.ratio.value = 12;
+      src.connect(an).connect(gain).connect(limit).connect(ctx.destination);
+    } else src.connect(an).connect(gain).connect(ctx.destination);
     this.source = src;
     this.analyser = an;
     const data = new Uint8Array(an.fftSize);
@@ -174,6 +183,7 @@ export class Speaker {
     if (v) u.voice = v;
     u.rate = item.spec.rate;
     u.pitch = item.spec.pitch;
+    u.volume = Math.min(1, this.loudness);
     u.onboundary = () => (this.boundaryAt = performance.now());
     u.onend = () => this.finish(item);
     u.onerror = () => this.finish(item);
@@ -258,6 +268,8 @@ export class Listener {
   private segPeak = 0;
   /** the room's quiet level, learned as she listens (a headset mic is much quieter than a laptop's) */
   private floor = 0.002;
+  /** "room": quieter speech counts, for talking to ADA from across the room. */
+  range: "near" | "room" = "near";
   /** the last moments before speech starts, so the first word ("Ada…") isn't cut off */
   private preroll: Float32Array[] = [];
   private pausedAt = 0;
@@ -288,7 +300,7 @@ export class Listener {
 
   /** Speech starts above this level: well over the room's quiet, never so high that a quiet headset can't reach it. */
   private get threshold() {
-    return Math.min(0.02, Math.max(0.006, this.floor * 3));
+    return this.range === "room" ? Math.min(0.014, Math.max(0.0035, this.floor * 2.4)) : Math.min(0.02, Math.max(0.006, this.floor * 3));
   }
 
   async start(serverStt: boolean) {

@@ -1,6 +1,6 @@
 {
   "name": "ada-ally",
-  "version": "1.7.3",
+  "version": "1.8.0",
   "description": "ADA (Adaptive Digital Ally): a multi-agent companion platform with living light-figure avatars, a cortex that thinks in stages, and long-term memory. Every character, persona, voice and look is yours to customise.",
   "type": "module",
   "bin": {
@@ -27,7 +27,7 @@
     "dev": "npm run build:server && node dist/server/cli.js start --dev",
     "dev:web": "vite --config web/vite.config.ts",
     "start": "node dist/server/cli.js start",
-    "test": "npm run build:server && node --test test/unit.test.mjs test/e2e.test.mjs test/platform.test.mjs test/desktop.test.mjs test/voice.test.mjs",
+    "test": "npm run build:server && node --test test/unit.test.mjs test/e2e.test.mjs test/platform.test.mjs test/desktop.test.mjs test/voice.test.mjs test/control.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "prepublishOnly": "npm run build && npm test",
     "desktop": "npm run build && npm --prefix desktop install && npm --prefix desktop start",

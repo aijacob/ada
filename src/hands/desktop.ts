@@ -34,7 +34,7 @@ export interface Capture {
 
 /** A drawing on the screen, in the mouse's units. */
 export interface Mark {
-  shape: "circle" | "box" | "arrow" | "text";
+  shape: "circle" | "box" | "arrow" | "text" | "tag";
   x: number;
   y: number;
   w?: number;
@@ -167,6 +167,7 @@ export function annotate(raw: unknown, seconds = 12): string {
 /** Stop everything ADA is doing on the screen (Esc twice, the Stop button, or your own mouse). */
 export function stop(reason = "Stopped.") {
   state.stopped = reason;
+  if (numbered.length) hideNumbers();
   orb("paused", undefined, reason);
 }
 
@@ -783,6 +784,13 @@ function dry(what: string, at?: [number, number]): string {
 
 export async function click(xIn: unknown, yIn: unknown, button: "left" | "right" = "left", double = false): Promise<string> {
   const [x, y] = toScreen(num(xIn, "x"), num(yIn, "y"));
+  return clickScreen(x, y, button, double);
+}
+
+/** Click at a position in screen (mouse) units. */
+async function clickScreen(x: number, y: number, button: "left" | "right" = "left", double = false): Promise<string> {
+  x = Math.round(x);
+  y = Math.round(y);
   const what = `${double ? "double-click" : button === "right" ? "right-click" : "click"} at ${x}, ${y}`;
   if (state.pilot.dryRun) return dry(what, [x, y]);
   guard();
@@ -1146,7 +1154,7 @@ if ($env:ADA_RESTORE -eq '1') { Start-Sleep -Milliseconds 60; [AdaU]::SetCursorP
       30000,
     );
     settle();
-    if (out === "NOTFOUND") throw new Error(`I can't see anything called "${want}" in the window in front. Try look_at_screen and click by position`);
+    if (out === "NOTFOUND") return clickByReading(want);
     const m = /^(INVOKED|CLICKED) (-?\d+) (-?\d+) (.*)$/s.exec(out);
     if (m) orb("working", [Number(m[2]), Number(m[3])], m[4]);
     return `Clicked "${m ? m[4] : want}".`;
@@ -1169,10 +1177,18 @@ if ($env:ADA_RESTORE -eq '1') { Start-Sleep -Milliseconds 60; [AdaU]::SetCursorP
       [want],
     );
     settle();
-    if (out === "NOTFOUND") throw new Error(`I can't see anything called "${want}" in the window in front. Try look_at_screen and click by position`);
+    if (out === "NOTFOUND") return clickByReading(want);
     return `Clicked "${want}".`;
   }
   throw new Error("clicking by name isn't available on Linux; use look_at_screen and click by position");
+}
+
+/** The control didn't say its name to the system (web pages, games, drawn buttons): read the screen instead. */
+async function clickByReading(want: string): Promise<string> {
+  const hit = await findText(want).catch(() => null);
+  if (!hit) throw new Error(`I can't see anything called "${want}" on the screen. Say "show numbers" and pick a number, or try look_at_screen`);
+  const done = await clickScreen(hit.x, hit.y);
+  return `Clicked "${hit.text}".${done.includes("\n") ? done.slice(done.indexOf("\n")) : ""}`;
 }
 
 /** The named controls in the window in front (Windows), so a brain without eyes can still find its way. */
@@ -1240,6 +1256,263 @@ if ($f -and $f.Current.IsPassword) { 'YES' } else { 'NO' }`,
     /* can't tell: carry on */
   }
   return false;
+}
+
+// ---------------------------------------------------------------- numbers on the screen
+//
+// For using the computer from across the room: "show numbers" puts a big numbered badge on every
+// button, link, tab, menu item and box in the window in front; "click 7" clicks number seven.
+
+interface Target {
+  n: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+}
+let numbered: Target[] = [];
+let numberedAt = 0;
+
+/** Rows of "x<TAB>y<TAB>w<TAB>h<TAB>label" as targets: one per place, top to bottom, left to right. */
+export function targetsFrom(rows: string[], limit = 99): Omit<Target, "n">[] {
+  const items: Omit<Target, "n">[] = [];
+  for (const row of rows) {
+    const [x, y, w, h, ...rest] = row.split("\t");
+    const t = { x: Number(x), y: Number(y), w: Number(w), h: Number(h), label: rest.join(" ").replace(/^AX/, "").trim().slice(0, 80) };
+    if (![t.x, t.y, t.w, t.h].every(Number.isFinite) || t.w < 6 || t.h < 6) continue;
+    // one badge per place: nested controls share a spot
+    if (items.some((o) => Math.abs(o.x + o.w / 2 - (t.x + t.w / 2)) < 14 && Math.abs(o.y + o.h / 2 - (t.y + t.h / 2)) < 12)) continue;
+    items.push(t);
+  }
+  items.sort((a, b) => (Math.abs(a.y - b.y) < 14 ? a.x - b.x : a.y - b.y));
+  return items.slice(0, limit);
+}
+
+/** The clickable things in the window in front, in screen (mouse) units. */
+async function clickableTargets(limit = 99): Promise<Omit<Target, "n">[]> {
+  let rows: string[] = [];
+  if (OS === "win32") {
+    const out = await ps(
+      `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$A = [System.Windows.Automation.AutomationElement]
+$root = $A::FromHandle([AdaU]::GetForegroundWindow())
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$n = 0
+foreach ($e in $all) {
+  $c = $e.Current
+  if ($c.IsOffscreen -or -not $c.IsEnabled) { continue }
+  $t = $c.ControlType.ProgrammaticName.Replace('ControlType.', '')
+  if ('Button','MenuItem','Hyperlink','TabItem','ListItem','Edit','CheckBox','RadioButton','ComboBox','TreeItem','SplitButton','DataItem' -notcontains $t) { continue }
+  $r = $c.BoundingRectangle
+  if ($r.Width -lt 6 -or $r.Height -lt 6 -or $r.Width -gt 2400) { continue }
+  "$([int]$r.X)\`t$([int]$r.Y)\`t$([int]$r.Width)\`t$([int]$r.Height)\`t$t $($c.Name)"
+  $n++; if ($n -ge 400) { break }
+}`,
+      {},
+      30000,
+    );
+    rows = out.split(/\r?\n/);
+  } else if (OS === "darwin") {
+    const out = await osa([
+      'tell application "System Events"',
+      "set p to first application process whose frontmost is true",
+      'set out to ""',
+      "set n to 0",
+      "repeat with e in (entire contents of window 1 of p)",
+      "try",
+      "set r to role of e",
+      'if r is in {"AXButton", "AXLink", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField", "AXTextArea", "AXTab", "AXRow", "AXComboBox", "AXCell"} then',
+      "set {px, py} to position of e",
+      "set {sw, sh} to size of e",
+      'set nm to ""',
+      "try",
+      "set nm to (name of e) as text",
+      "end try",
+      'set out to out & px & tab & py & tab & sw & tab & sh & tab & r & " " & nm & linefeed',
+      "set n to n + 1",
+      "if n > 300 then exit repeat",
+      "end if",
+      "end try",
+      "end repeat",
+      "return out",
+      "end tell",
+    ]);
+    rows = out.split(/\r?\n/);
+  } else throw new Error("numbers on the screen work on Windows and Mac");
+  return targetsFrom(rows, limit);
+}
+
+/** Put a big number on everything clickable in the window in front. */
+export async function showNumbers(): Promise<string> {
+  if (!state.hooks.draw) throw new Error("numbers on the screen need the ADA desktop app");
+  await aside();
+  const items = await clickableTargets(99);
+  if (!items.length) throw new Error("I can't find anything to number in the window in front");
+  numbered = items.map((t, i) => ({ ...t, n: i + 1 }));
+  numberedAt = Date.now();
+  state.hooks.draw(
+    numbered.map((t) => ({ shape: "tag" as const, x: t.x, y: t.y, w: t.w, h: t.h, text: String(t.n) })),
+    180,
+  );
+  return `Numbers are on, 1 to ${numbered.length}. Say click and a number.`;
+}
+
+/** What number n is, if the numbers are showing ("Button Send"). */
+export function numberLabel(nIn: unknown): string {
+  return numbered.find((o) => o.n === Math.round(Number(nIn)))?.label.replace(/^\w+ ?/, "").trim() ?? "";
+}
+
+export function hideNumbers(): string {
+  numbered = [];
+  state.hooks.draw?.([], 0);
+  return "Numbers off.";
+}
+
+/** Click the thing with number n (from show numbers). */
+export async function clickNumber(nIn: unknown, button: "left" | "right" = "left", double = false): Promise<string> {
+  const n = Math.round(Number(nIn));
+  if (!numbered.length || Date.now() - numberedAt > 10 * 60_000) throw new Error('the numbers aren\'t showing. Say "show numbers" first');
+  const t = numbered.find((o) => o.n === n);
+  if (!t) throw new Error(`there's no number ${nIn}: they go from 1 to ${numbered.length}`);
+  hideNumbers();
+  const done = await clickScreen(t.x + t.w / 2, t.y + t.h / 2, button, double);
+  const what = t.label.replace(/^\w+ ?/, "").trim();
+  return what ? done.replace(/ at -?\d+, -?\d+\./, ` ${what}.`) : done;
+}
+
+/** Words read off the screen, in lines: "x<TAB>y<TAB>w<TAB>h<TAB>text" rows, a "LINE" row after each line. */
+export function matchText(rows: string[], want: string): { x: number; y: number; text: string } | null {
+  type Word = { x: number; y: number; w: number; h: number; t: string };
+  const lines: Word[][] = [];
+  let cur: Word[] = [];
+  for (const row of rows) {
+    if (row.trim() === "LINE") {
+      if (cur.length) lines.push(cur);
+      cur = [];
+      continue;
+    }
+    const [x, y, ww, hh, ...t] = row.split("\t");
+    const word = { x: Number(x), y: Number(y), w: Number(ww), h: Number(hh), t: t.join(" ").trim() };
+    if ([word.x, word.y, word.w, word.h].every(Number.isFinite) && word.t) cur.push(word);
+  }
+  if (cur.length) lines.push(cur);
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, "").replace(/\s+/g, " ").trim();
+  const target = norm(want);
+  if (!target) return null;
+  const words = target.split(" ").length;
+  let best: { x: number; y: number; text: string; score: number } | null = null;
+  for (const line of lines) {
+    for (let i = 0; i < line.length; i++) {
+      // the wanted words, in order, starting at word i (a Mac "word" can be a whole line)
+      const span: Word[] = [];
+      let text = "";
+      for (let j = i; j < line.length && span.length < words + 2; j++) {
+        span.push(line[j]);
+        text = norm(span.map((s) => s.t).join(" "));
+        if (text.includes(target)) break;
+      }
+      if (!text.includes(target)) continue;
+      // an exact label beats a longer one that contains it; fewer extra words beat more
+      const score = (text === target ? 20 : 10) - span.length - text.length / 100;
+      if (!best || score > best.score) {
+        const x1 = Math.min(...span.map((s) => s.x)), x2 = Math.max(...span.map((s) => s.x + s.w));
+        const y1 = Math.min(...span.map((s) => s.y)), y2 = Math.max(...span.map((s) => s.y + s.h));
+        best = { x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2), text: span.map((s) => s.t).join(" "), score };
+      }
+    }
+  }
+  return best && { x: best.x, y: best.y, text: best.text };
+}
+
+/**
+ * Find text on the screen by reading it (OCR), for things that don't say their name to the system:
+ * Windows' own OCR, or Apple's Vision on a Mac. Returns the centre of the best match in screen units.
+ */
+export async function findText(want: string): Promise<{ x: number; y: number; text: string } | null> {
+  if (!want.trim()) return null;
+  const rows = await screenWords();
+  return rows ? matchText(rows, want) : null;
+}
+
+/** For the desktop app's self-check: can ADA number the window in front, and read the screen? */
+export async function handsCheck(): Promise<{ targets: number; words: number | null }> {
+  const targets = (await clickableTargets(99)).length;
+  const rows = await screenWords();
+  return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null };
+}
+
+/** The words on the main screen ("x\ty\tw\th\tword" rows, "LINE" between lines), or null with no reader. */
+async function screenWords(): Promise<string[] | null> {
+  let rows: string[] = [];
+  if (OS === "win32") {
+    const out = await ps(
+      `Add-Type -AssemblyName System.Drawing, System.Windows.Forms, System.Runtime.WindowsRuntime
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size); $g.Dispose()
+$f = Join-Path $env:TEMP ("ada-ocr-" + [guid]::NewGuid() + ".png"); $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+try {
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
+  function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $null = $t.Wait(-1); $t.Result }
+  $null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+  $null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+  $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($f)) ([Windows.Storage.StorageFile])
+  $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+  $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $sb = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if (-not $eng) { 'NOOCR'; return }
+  $res = Await ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
+  foreach ($line in $res.Lines) {
+    foreach ($wd in $line.Words) { $r = $wd.BoundingRect; "$([int]($r.X + $b.X))\`t$([int]($r.Y + $b.Y))\`t$([int]$r.Width)\`t$([int]$r.Height)\`t$($wd.Text)" }
+    'LINE'
+  }
+  $stream.Dispose()
+} finally { Remove-Item $f -ErrorAction SilentlyContinue }`,
+      {},
+      45000,
+    );
+    if (out.trim() === "NOOCR") return null;
+    rows = out.split(/\r?\n/);
+  } else if (OS === "darwin") {
+    const file = join(tmpdir(), `ada-ocr-${process.pid}-${Date.now()}.png`);
+    try {
+      await exec("screencapture", ["-x", "-m", file]);
+      const out = await osa(
+        [
+          "ObjC.import('Vision'); ObjC.import('AppKit'); ObjC.import('Foundation');",
+          "function run(a) {",
+          "  const sw = +a[1], sh = +a[2];",
+          "  const req = $.VNRecognizeTextRequest.alloc.init; req.recognitionLevel = 0; req.usesLanguageCorrection = true;",
+          "  const h = $.VNImageRequestHandler.alloc.initWithURLOptions($.NSURL.fileURLWithPath(a[0]), $({}));",
+          "  h.performRequestsError($([req]), null);",
+          "  const res = req.results; const out = [];",
+          "  for (let i = 0; i < res.count; i++) { const o = res.objectAtIndex(i); const t = o.topCandidates(1).objectAtIndex(0).string.js; const b = o.boundingBox;",
+          "    out.push([Math.round(b.origin.x * sw), Math.round((1 - b.origin.y - b.size.height) * sh), Math.round(b.size.width * sw), Math.round(b.size.height * sh), t].join('\\t')); out.push('LINE'); }",
+          "  return out.join('\\n');",
+          "}",
+        ],
+        [file, String(await macScreenPoints("w")), String(await macScreenPoints("h"))],
+        true,
+      );
+      rows = out.split(/\r?\n/);
+    } finally {
+      try {
+        unlinkSync(file);
+      } catch {
+        /* never written */
+      }
+    }
+  } else return null;
+  return rows;
+}
+
+/** The main screen's size in points (macOS), for turning Vision's fractions into click positions. */
+async function macScreenPoints(which: "w" | "h"): Promise<number> {
+  const out = await osa(["ObjC.import('AppKit');", "function run(a) { const f = $.NSScreen.mainScreen.frame; return a[0] === 'w' ? f.size.width : f.size.height; }"], [which], true);
+  return Number(out) || 0;
 }
 
 // ---------------------------------------------------------------- clipboard and media

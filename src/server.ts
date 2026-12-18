@@ -38,7 +38,7 @@ import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desk
 import { warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.7.3";
+export const VERSION = "1.8.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -940,3 +940,4 @@ export function startServer(o: ServerOptions) {
 // for the desktop app: the headset remote's gesture logic and the media keys it passes on
 export { PressCounter, actionFor, passThroughKey } from "./hands/remote.js";
 export { media as sendMediaKey } from "./hands/desktop.js";
+export { handsCheck } from "./hands/desktop.js";

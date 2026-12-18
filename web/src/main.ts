@@ -80,9 +80,49 @@ export const app = {
 };
 
 /** The voice settings from ADA's config (language, short replies, cues...). */
-function voiceCfg(): { language: Lang; short: boolean; cues: boolean; duck: { enabled: boolean } } {
+function voiceCfg(): { language: Lang; short: boolean; cues: boolean; duck: { enabled: boolean }; range: "near" | "room"; loudness: number; keepAwake: boolean } {
   const v = app.config?.voice ?? {};
-  return { language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false } };
+  return { language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false }, range: v.range === "room" ? "room" : "near", loudness: Number(v.loudness) || 100, keepAwake: v.keepAwake !== false };
+}
+
+/** Keep the computer awake while ADA is listening hands-free (and the screen on when you talk from across the room). */
+function keepAwake() {
+  const v = voiceCfg();
+  const on = v.keepAwake && app.listener?.handsFree && app.listener?.isLive;
+  (window as any).adaDesktop?.keepAwake?.(!!on, v.range === "room");
+}
+
+/** "Speak louder", "speak quieter", "I'm across the room", "I'm at my desk": settings by voice. */
+async function voiceSetting(t: string): Promise<boolean> {
+  const s = t.toLowerCase().replace(/[.!?]+$/, "").trim();
+  const v = voiceCfg();
+  let patch: Record<string, unknown> | null = null;
+  let line = "";
+  if (/^(?:speak|talk|be) (?:up|louder|a (?:bit|little) louder)$|^(?:louder|volume up|turn (?:your voice|yourself) up)$/.test(s)) {
+    const l = Math.min(200, v.loudness + 25);
+    patch = { loudness: l };
+    line = l >= 200 ? "This is as loud as I go." : "Louder now.";
+  } else if (/^(?:speak|talk|be) (?:quieter|softer|more quietly|a (?:bit|little) quieter)$|^(?:quieter|softer|volume down|turn (?:your voice|yourself) down)$/.test(s)) {
+    const l = Math.max(50, v.loudness - 25);
+    patch = { loudness: l };
+    line = "Quieter now.";
+  } else if (/^(?:i'?m|i am) (?:across the room|far away|away from (?:the|my) (?:laptop|computer|desk)|on the (?:couch|sofa|bed))$|^(?:listen|hear me) from (?:far away|across the room|a distance)$/.test(s)) {
+    patch = { range: "room", loudness: Math.max(v.loudness, 150) };
+    line = "Got it. I'll listen for you from across the room and speak up.";
+  } else if (/^(?:i'?m|i am) (?:back )?(?:at|near) (?:the|my) (?:laptop|computer|desk)$|^(?:i'?m|i am) back$/.test(s) && v.range === "room") {
+    patch = { range: "near", loudness: 100 };
+    line = "Welcome back. Normal hearing and voice.";
+  }
+  if (!patch) return false;
+  try {
+    const r = await api.put("config", { voice: { ...(app.config?.voice ?? {}), ...patch } });
+    app.config = r.config;
+    applyVoice();
+  } catch {
+    /* the spoken reply still lands */
+  }
+  sayAsAda(line);
+  return true;
 }
 
 /** Apply the language and cue settings to the voice in and out. */
@@ -92,7 +132,10 @@ function applyVoice() {
   app.listener.language = info.id === "de" ? "german" : info.id === "ar" ? "arabic" : "english";
   app.listener.speechLang = info.bcp47;
   app.speaker.lang = info.id;
+  app.speaker.loudness = v.loudness / 100;
+  app.listener.range = v.range;
   cues.enabled = v.cues;
+  keepAwake();
 }
 
 /** Say a line in ADA's voice (outside a conversation turn). */
@@ -608,11 +651,23 @@ app.listener = new Listener({
     if (!t) return;
     if (dictation.on) return dictation.hear(t);
     if (!app.listener.handsFree) app.listener.stop();
-    const heard = wake.filter(t);
+    // the rest of a command said in two breaths ("open chrome, then ..." pause "... new tab")
+    const held = /^(?:\w+[,.]?\s+)?(?:stop|cancel|never ?mind|forget it)[.!]*$/i.test(t.trim()) ? (pending.take(), "") : pending.take();
+    const heard = held ? `${held} ${t.replace(/^(?:ada|ayda|aida)[,.\s]+/i, "")}` : wake.filter(t);
     noteHeard(t, heard);
     if (heard === null) return;
+    // "stop", "cancel", "never mind": drop everything she's doing, straight away
+    if (/^(?:stop|cancel|never ?mind|forget it|that's enough|enough|stop it|stop that|hold on|wait stop|abort)[.!]*$/i.test(heard.trim())) {
+      app.speaker.stop();
+      app.link.send({ type: "interrupt" });
+      (window as any).adaDesktop?.stopAll?.();
+      capYou.textContent = "Stopped.";
+      return;
+    }
+    // ends mid-thought ("press tab, then", "open chrome and"): wait a moment for the rest
+    if (pending.hold(heard)) return;
     if (dictation.start(heard)) return;
-    say(heard);
+    void voiceSetting(heard).then((done) => done || say(heard));
   },
   onSpeechStart: () => {
     // barge-in: you start talking, ADA stops
@@ -628,6 +683,7 @@ app.listener = new Listener({
     // a rising tone when ADA starts listening, a falling one when she stops; quieter music meanwhile
     if (live !== listenWas) {
       listenWas = live;
+      keepAwake();
       if (live) cues.start();
       else cues.stop();
     }
@@ -641,6 +697,31 @@ app.listener = new Listener({
     trace("voice", m, "err");
   },
 });
+
+/** A command that ended mid-thought, kept for a few seconds so the next breath can finish it. */
+const pending = {
+  text: "",
+  timer: 0 as any,
+  hold(t: string): boolean {
+    if (!/(?:,|\b(?:then|and|and then|after that))[\s.]*$/i.test(t.trim()) || t.trim().split(/\s+/).length < 2) return false;
+    this.text = t.trim().replace(/[.\s]+$/, "");
+    clearTimeout(this.timer);
+    capYou.textContent = `“${this.text} …”`;
+    captions.classList.remove("fade");
+    // nothing more came: do what was said, without the dangling word
+    this.timer = setTimeout(() => {
+      const t = this.take();
+      if (t) say(t.replace(/[\s,]*(?:and then|then|and|after that)?[\s,]*$/i, ""));
+    }, 6000);
+    return true;
+  },
+  take(): string {
+    const t = this.text;
+    this.text = "";
+    clearTimeout(this.timer);
+    return t;
+  },
+};
 
 /**
  * Wake word: with hands-free on and "Only when I say her name" set, ADA ignores speech

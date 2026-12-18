@@ -171,6 +171,13 @@ ADA works without the screen, from your headphones and your voice.
 - **Your whole computer.** "Open my PC", "open Downloads", "open Settings", "open the Recycle Bin" and "open D drive" all work. With access set to the whole computer (the default), any installed app opens without a question, and file searches cover your folders first, then your other drives. Passwords, keys and wallets stay off-limits.
 - **Always aware of the screen.** Every time you talk, ADA reads the window in front, the other open windows and the buttons and fields in view, so "this" and "that" make sense to any brain, even a small local one. Looking never asks; clicking and typing do.
 - **Keyboard and clicks by voice.** "Type hello world", "press control s", "press alt tab" and "click Save" run straight away with any brain. Anything that sends, pays or deletes still asks first.
+- **Control the computer from across the room.** No mouse, no keyboard:
+  - **Numbers on the screen.** "Show numbers" puts a big yellow number on every button, link and box. Then "click 7", "double click 12" or "right click 3".
+  - **Read the screen to click.** When "click Downloads" can't find a button by its name, ADA reads the words on the screen (Windows OCR, or Vision on a Mac) and clicks them.
+  - **Shortcuts by name.** New tab, close tab, next tab, reopen tab, go back, go forward, refresh, select all, copy, paste, undo, redo, bold, save, find on page, zoom in, full screen, switch windows, minimise, show desktop, page down, go to the top, scroll down a little or a lot.
+  - **Several steps in one breath.** "Open Chrome, then new tab, then type weather in Dubai and press enter." Every step runs straight away, or the whole request goes to her brain. Pause after "then" and she waits for the rest.
+  - **Far-away hearing.** "Ada, I'm across the room" makes quieter speech count, turns her voice up and keeps the screen awake while she listens. "I'm back at my desk" sets it back. "Speak louder" and "speak quieter" work any time.
+  - **Stop.** "Ada, stop", "cancel" or "never mind" drops whatever she's doing, straight away.
 - **Troubleshoot.** Settings › Troubleshoot (or "Ada, run diagnostics") checks:
   - the brain and how fast it answers;
   - the local model;

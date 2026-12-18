@@ -60,13 +60,13 @@ jobs:
           "$app" > "$RUNNER_TEMP/stdout.txt" 2>&1 &
           pid=$!
           # the window, then the built-in speech (ADA says a sentence and must hear it back),
-          # then a spoken command through the microphone, hands-free
-          for i in $(seq 1 600); do grep -q "voice command" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
+          # then a spoken command through the microphone, hands-free, then numbering the screen and reading it
+          for i in $(seq 1 720); do grep -q "hands check" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
           kill $pid 2>/dev/null || true
           echo "----- main.log"; cat "$log" || true
           echo "----- stdout"; tail -40 "$RUNNER_TEMP/stdout.txt" || true
           cp "$log" "$RUNNER_TEMP/main.log" 2>/dev/null || true
-          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log"
+          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log" && { [ "$RUNNER_OS" != "Windows" ] || grep -q "hands check ok" "$log"; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

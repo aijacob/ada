@@ -5,6 +5,18 @@ import { BrowserProvider, type BrowserBridge } from "./browser.js";
 import { OfflineProvider } from "./offline.js";
 import { OpenAIProvider } from "./openai.js";
 import type { ChatMessage, GenOptions, GenResult, Provider } from "./types.js";
+import { usage } from "./usage.js";
+
+const ON_THIS_PC = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])/;
+/** Count a call's tokens against the brain that made it. */
+function count(spec: BrainSpec, label: string, u: GenResult["usage"]) {
+  if (!u || spec.kind === "offline" || spec.kind === "browser") return;
+  try {
+    usage.log.record({ id: spec.id, label, local: spec.kind === "openai" && ON_THIS_PC.test(spec.baseUrl) }, u);
+  } catch {
+    /* counting never gets in the way of an answer */
+  }
+}
 
 export interface ChainOptions extends GenOptions {
   /** Called with the brain that ends up answering. */
@@ -28,6 +40,19 @@ function make(spec: BrainSpec, bridge: BrowserBridge, modelOverride?: string): P
       return p;
     }
   }
+}
+
+/**
+ * The order brains are tried in. "fast": brains reached with an API key go before the ones on
+ * this computer, which stay as the backup when the internet or the key fails (on a laptop's
+ * processor a local model takes seconds to start each reply). "local": as listed.
+ */
+export function orderBrains(list: BrainSpec[], prefer: "fast" | "local" = "fast"): BrainSpec[] {
+  if (prefer === "local") return list;
+  const onPc = (b: BrainSpec) => b.kind === "browser" || (b.kind === "openai" && ON_THIS_PC.test(b.baseUrl));
+  const cloud = list.filter((b) => b.kind !== "offline" && !onPc(b) && ConfigStore.usable(b));
+  if (!cloud.length) return list;
+  return [...list.filter((b) => b.kind !== "offline" && !onPc(b)), ...list.filter(onPc), ...list.filter((b) => b.kind === "offline")];
 }
 
 /** Errors that mean "skip this brain for a while" rather than "try again next turn". */
@@ -118,6 +143,7 @@ export class BrainChain implements Provider {
         clearTimeout(timer);
         this.cool.delete(spec.id);
         this.lastLabel = p.label;
+        count(spec, p.label, res.usage);
         opts.onBrain?.(spec, p.label);
         return res;
       } catch (err) {
@@ -140,7 +166,10 @@ export class BrainChain implements Provider {
     for (const spec of this.candidates()) {
       if (spec.kind === "offline") return "";
       try {
-        return await make(spec, this.bridge).complete(messages, opts);
+        const p = make(spec, this.bridge);
+        const text = await p.complete(messages, opts);
+        count(spec, p.label, (p as any).lastUsage);
+        return text;
       } catch (err) {
         this.cool.set(spec.id, Date.now() + cooldownFor((err as Error).message));
       }

@@ -101,7 +101,7 @@ export class OpenAIProvider implements Provider {
       } catch {
         continue;
       }
-      if (chunk.usage) usage = { input: chunk.usage.prompt_tokens ?? 0, output: chunk.usage.completion_tokens ?? 0 };
+      if (chunk.usage) usage = openaiUsage(chunk.usage);
       const delta = chunk.choices?.[0]?.delta;
       if (!delta) continue;
       if (typeof delta.content === "string" && delta.content) {
@@ -147,8 +147,11 @@ export class OpenAIProvider implements Provider {
     });
     if (!res.ok) throw new Error(`model request failed (${res.status})`);
     const j: any = await res.json();
+    this.lastUsage = j.usage ? openaiUsage(j.usage) : undefined;
     return j.choices?.[0]?.message?.content ?? "";
   }
+  /** Tokens used by the last complete() call. */
+  lastUsage: GenResult["usage"];
 
   async embed(texts: string[]): Promise<number[][]> {
     const res = await fetch(this.url("/embeddings"), {
@@ -198,4 +201,10 @@ export class ThinkFilter {
       this.inside = true;
     }
   }
+}
+
+/** An OpenAI-style usage block: prompt tokens include the cached part, which is counted apart. */
+export function openaiUsage(u: any): NonNullable<GenResult["usage"]> {
+  const cached = u?.prompt_tokens_details?.cached_tokens ?? u?.prompt_cache_hit_tokens ?? 0;
+  return { input: Math.max(0, (u?.prompt_tokens ?? 0) - cached), output: u?.completion_tokens ?? 0, cacheRead: cached };
 }

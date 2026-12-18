@@ -64,7 +64,10 @@ export class Stage {
   }
 
   constructor(private host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: this.perf.power, preserveDrawingBuffer: false });
+    // a real graphics card keeps each finished frame on screen (some Intel drivers otherwise show black
+    // between the gently paced frames, a flicker); without one, keeping frames costs too much
+    const soft = softwareGL();
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: this.perf.power, preserveDrawingBuffer: !soft });
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.toneMapping = THREE.NeutralToneMapping; // keeps saturated light saturated (ACES bleaches it toward white)
@@ -352,6 +355,21 @@ export class Stage {
   snapshot(): string {
     this.draw();
     return this.renderer.domElement.toDataURL("image/png");
+  }
+}
+
+/** The same question asked of a throwaway context, before the real one is made. */
+function softwareGL(): boolean {
+  try {
+    const c = document.createElement("canvas");
+    const gl = (c.getContext("webgl2") ?? c.getContext("webgl")) as WebGLRenderingContext | null;
+    if (!gl) return false;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /swiftshader|llvmpipe|softpipe|basic render|software|microsoft basic/i.test(name);
+  } catch {
+    return false;
   }
 }
 

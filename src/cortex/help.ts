@@ -133,6 +133,17 @@ If the computer feels slow: Settings › About › Performance › Light (the de
     body: `"Type hello world" types into the window in front. "Press control s", "press alt f4", "press windows", "hit enter" press keys. "Click Save" or "click on Downloads" clicks a button or link by its name. These run straight away, with any brain. Anything that sends, pays or deletes still asks first.`,
   },
   {
+    id: "faraway",
+    title: "Using the computer from across the room",
+    keys: ["across the room", "far away", "from the couch", "from bed", "without touching", "hands off", "numbers", "show numbers", "click number", "voice control", "control my laptop", "shortcuts", "chain", "several steps", "louder"],
+    say: "Say show numbers and every button gets a number, then say click seven. Shortcuts work by name: new tab, go back, undo, select all, scroll down. Join steps with then: open chrome, then new tab, then type weather and press enter. Say I'm across the room and I'll listen harder and speak up. Say stop any time.",
+    body: `Numbers: "show numbers" puts a yellow number on every button, link and box on the screen. Then "click 7", "double click 12" or "right click 3". "Hide numbers" clears them. If ADA can't find something by its name ("click Downloads"), she reads the screen to find the words.
+Shortcuts by name: new tab, close tab, next tab, previous tab, reopen tab, new window, select all, copy, paste, cut, undo, redo, bold, italic, underline, save, find on page, refresh, go back, go forward, zoom in, zoom out, full screen, switch windows, minimise, maximise, close window, show desktop, page up, page down, go to the top, go to the bottom, scroll up, scroll down (a little, a lot).
+Several steps at once: join them with "then" ("open Chrome, then new tab, then type weather in Dubai and press enter"). They all run straight away, or the whole request goes to her brain. If you pause after "then", she waits a few seconds for the rest.
+From across the room: say "Ada, I'm across the room" (or Settings › Voice › Hearing distance). Quieter speech counts, her voice gets louder and the screen stays on while she listens. "I'm back at my desk" sets it back. "Speak louder" and "speak quieter" work any time.
+"Ada, stop" (or "cancel", "never mind") stops whatever she is doing straight away.`,
+  },
+  {
     id: "reminders",
     title: "Reminders and timers",
     keys: ["remind", "reminder", "reminders", "timer", "timers", "alarm", "later"],

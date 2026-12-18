@@ -155,6 +155,21 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
     description: "Click a button, link, tab or menu item by its visible label in the window in front (e.g. 'Save', 'Compose', 'New tab').",
     parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
   },
+  show_numbers: {
+    name: "show_numbers",
+    description: "Put a big number on every button, link, tab and box in the window in front, so the user can say 'click 7' from across the room. Use when they ask for numbers, or can't name what they want to click.",
+    parameters: { type: "object", properties: {} },
+  },
+  hide_numbers: {
+    name: "hide_numbers",
+    description: "Take the numbers off the screen.",
+    parameters: { type: "object", properties: {} },
+  },
+  click_number: {
+    name: "click_number",
+    description: "Click the thing with this number (after show_numbers).",
+    parameters: { type: "object", properties: { number: { type: "number" }, button: { type: "string", enum: ["left", "right"] }, double: { type: "boolean" } }, required: ["number"] },
+  },
   type_text: {
     name: "type_text",
     description: "Type text into whatever has focus in the window in front, as if on the keyboard. Set enter to press Enter afterwards.",
@@ -259,7 +274,10 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
 };
 
 /** Tools that act on the screen or the keyboard: they ask first unless the user chose "Always allow". */
-export const DESKTOP_TOOLS = new Set(["take_screenshot", "look_at_screen", "inspect_screen", "click", "click_on", "type_text", "press_keys", "scroll", "drag"]);
+export const DESKTOP_TOOLS = new Set(["take_screenshot", "look_at_screen", "inspect_screen", "click", "click_on", "click_number", "show_numbers", "hide_numbers", "type_text", "press_keys", "scroll", "drag"]);
+
+/** Labels that send, pay or delete: clicking one by its number asks first, like clicking it by name. */
+const RISKY_LABEL = /\b(send|post|publish|submit|reply|forward|delete|remove|discard|erase|empty|unsubscribe|share|confirm|sign out|log ?out|uninstall|pay|buy|purchase|check ?out|order|subscribe|donate|transfer|format|wipe|reset)\b/i;
 
 /** What guide mode never does: anything that clicks, types or changes things. */
 export const GUIDE_BLOCKED = new Set(["click", "click_on", "type_text", "press_keys", "scroll", "drag", "create_file", "create_folder", "move_file", "delete_file", "send_email", "send_whatsapp", "draft_email", "open_app", "open_url", "run_command", "media_control"]);
@@ -479,6 +497,15 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         return await desk.click(args.x, args.y, args.button === "right" ? "right" : "left", !!args.double);
       case "click_on":
         return await desk.clickOn(String(args.name ?? ""));
+      case "show_numbers":
+        return await desk.showNumbers();
+      case "hide_numbers":
+        return desk.hideNumbers();
+      case "click_number": {
+        const label = desk.numberLabel(args.number);
+        if (label && RISKY_LABEL.test(label) && !(await ctx.approve(`Click "${truncate(label, 60)}"`, `Number ${args.number}, in the window in front.`, "risky"))) return "You said no, so I didn't click it.";
+        return await desk.clickNumber(args.number, args.button === "right" ? "right" : "left", !!args.double);
+      }
       case "type_text":
         return await desk.typeText(String(args.text ?? ""), !!args.enter);
       case "press_keys":

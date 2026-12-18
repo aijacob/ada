@@ -80,9 +80,49 @@ export const app = {
 };
 
 /** The voice settings from ADA's config (language, short replies, cues...). */
-function voiceCfg(): { language: Lang; short: boolean; cues: boolean; duck: { enabled: boolean } } {
+function voiceCfg(): { language: Lang; short: boolean; cues: boolean; duck: { enabled: boolean }; range: "near" | "room"; loudness: number; keepAwake: boolean } {
   const v = app.config?.voice ?? {};
-  return { language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false } };
+  return { language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false }, range: v.range === "room" ? "room" : "near", loudness: Number(v.loudness) || 100, keepAwake: v.keepAwake !== false };
+}
+
+/** Keep the computer awake while ADA is listening hands-free (and the screen on when you talk from across the room). */
+function keepAwake() {
+  const v = voiceCfg();
+  const on = v.keepAwake && app.listener?.handsFree && app.listener?.isLive;
+  (window as any).adaDesktop?.keepAwake?.(!!on, v.range === "room");
+}
+
+/** "Speak louder", "speak quieter", "I'm across the room", "I'm at my desk": settings by voice. */
+async function voiceSetting(t: string): Promise<boolean> {
+  const s = t.toLowerCase().replace(/[.!?]+$/, "").trim();
+  const v = voiceCfg();
+  let patch: Record<string, unknown> | null = null;
+  let line = "";
+  if (/^(?:speak|talk|be) (?:up|louder|a (?:bit|little) louder)$|^(?:louder|volume up|turn (?:your voice|yourself) up)$/.test(s)) {
+    const l = Math.min(200, v.loudness + 25);
+    patch = { loudness: l };
+    line = l >= 200 ? "This is as loud as I go." : "Louder now.";
+  } else if (/^(?:speak|talk|be) (?:quieter|softer|more quietly|a (?:bit|little) quieter)$|^(?:quieter|softer|volume down|turn (?:your voice|yourself) down)$/.test(s)) {
+    const l = Math.max(50, v.loudness - 25);
+    patch = { loudness: l };
+    line = "Quieter now.";
+  } else if (/^(?:i'?m|i am) (?:across the room|far away|away from (?:the|my) (?:laptop|computer|desk)|on the (?:couch|sofa|bed))$|^(?:listen|hear me) from (?:far away|across the room|a distance)$/.test(s)) {
+    patch = { range: "room", loudness: Math.max(v.loudness, 150) };
+    line = "Got it. I'll listen for you from across the room and speak up.";
+  } else if (/^(?:i'?m|i am) (?:back )?(?:at|near) (?:the|my) (?:laptop|computer|desk)$|^(?:i'?m|i am) back$/.test(s) && v.range === "room") {
+    patch = { range: "near", loudness: 100 };
+    line = "Welcome back. Normal hearing and voice.";
+  }
+  if (!patch) return false;
+  try {
+    const r = await api.put("config", { voice: { ...(app.config?.voice ?? {}), ...patch } });
+    app.config = r.config;
+    applyVoice();
+  } catch {
+    /* the spoken reply still lands */
+  }
+  sayAsAda(line);
+  return true;
 }
 
 /** Apply the language and cue settings to the voice in and out. */
@@ -92,7 +132,10 @@ function applyVoice() {
   app.listener.language = info.id === "de" ? "german" : info.id === "ar" ? "arabic" : "english";
   app.listener.speechLang = info.bcp47;
   app.speaker.lang = info.id;
+  app.speaker.loudness = v.loudness / 100;
+  app.listener.range = v.range;
   cues.enabled = v.cues;
+  keepAwake();
 }
 
 /** Say a line in ADA's voice (outside a conversation turn). */
@@ -123,6 +166,34 @@ const intro = h(
 
 const brainPill = h("button", { class: "brain", title: "The brain answering right now. Click to manage the chain.", onclick: () => openPanel("settings", "brains") }, h("i", { class: "dot off" }), h("span", null, "…"));
 const scenesEl = h("nav", { class: "scenes", "aria-label": "Scenes" });
+// the token meter: API tokens used today (and how much of a daily budget, when one is set)
+const meterNum = h("span", null, "0");
+const meterFill = h("i", { class: "fill" });
+const meterPill = h(
+  "button",
+  { class: "meter", title: "API tokens used today. Click for the breakdown by brain.", "aria-label": "Token usage", onclick: () => openPanel("console", "usage") },
+  h("small", null, "tokens"),
+  meterNum,
+  h("b", { class: "bar" }, meterFill),
+);
+/** Show today's usage in the top bar. */
+export function setUsage(u: any) {
+  if (!u?.today) return;
+  const used = u.today.api ?? 0;
+  meterNum.textContent = tokens(used);
+  const share = u.limit > 0 ? Math.min(1, used / u.limit) : 0;
+  meterPill.classList.toggle("budget", u.limit > 0);
+  meterPill.classList.toggle("warn", u.limit > 0 && share >= 0.8);
+  meterPill.classList.toggle("over", u.limit > 0 && used >= u.limit);
+  meterFill.style.width = `${Math.round(share * 100)}%`;
+  meterPill.title = `API tokens today: ${used.toLocaleString()}${u.limit > 0 ? ` of ${u.limit.toLocaleString()} (${Math.round(share * 100)}%)` : ""} · ${u.today.calls} calls · this week ${tokens(u.week.api)} · 30 days ${tokens(u.month.api)}. Click for the breakdown.`;
+}
+/** 1234 to "1.2k", 2500000 to "2.5M". */
+export function tokens(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k`;
+  return String(n);
+}
 const iconBtn = (name: string, title: string, onclick: () => void) => h("button", { class: "ib", title, "aria-label": title, onclick }, icon(name));
 const cortexBtn = iconBtn("pulse", "Cortex: show what ADA is thinking", () => toggleCortex());
 const muteBtn = iconBtn(app.speaker.muted ? "mute" : "volume", "Mute voices", () => toggleMute());
@@ -138,6 +209,7 @@ const top = h(
   h("img", { class: "brand", src: "/brand/ada-wordmark-dark.svg", alt: "ADA" }),
   scenesEl,
   h("div", { class: "spacer" }),
+  meterPill,
   brainPill,
   h(
     "div",
@@ -276,6 +348,8 @@ function say(text: string) {
   capText.textContent = "";
   for (const c of app.cast()) app.stage.get(c.id)?.setState("listening");
   (window as any).adaDesktop?.orb?.("thinking");
+  const last = heardLog[heardLog.length - 1];
+  timing = { at: performance.now(), entry: last && last.sent === text ? last : null };
   app.link.send({ type: "say", text });
 }
 
@@ -308,6 +382,7 @@ app.link.on("speaking", (e) => {
   });
 });
 app.link.on("token", (e) => {
+  if (timing?.entry && timing.entry.wordsMs == null) timing.entry.wordsMs = Math.round(performance.now() - timing.at);
   const b = buffers.get(e.characterId);
   if (!b) return;
   b.text += e.text;
@@ -468,6 +543,7 @@ app.link.on("error", (e) => {
 });
 app.link.on("browser-model", () => void app.refresh());
 app.link.on("inbox", (e) => setInboxCount(e.unread));
+app.link.on("usage", (e) => setUsage(e.usage));
 // background work (tasks, loops) finished: show it, and say it if asked to
 app.link.on("notice", (e) => {
   toast(`${e.title}`, "mem");
@@ -566,6 +642,10 @@ app.link.on("approval-closed", (e) => {
 });
 
 app.speaker.onStart = (id) => {
+  if (timing?.entry && timing.entry.voiceMs == null) {
+    timing.entry.voiceMs = Math.round(performance.now() - timing.at);
+    timing = null;
+  }
   if (voiceCfg().duck.enabled) app.link.send({ type: "duck", who: "speak", on: true });
   app.stage.get(id)?.setState("talking");
   app.listener?.setPaused(true);
@@ -591,12 +671,15 @@ function settle() {
  * The last things the microphone picked up and what came of them, for Settings › Troubleshoot
  * ("What I heard") and the desktop app's voice check.
  */
-const heardLog: { at: number; text: string; sent: string | null }[] = [];
+const heardLog: { at: number; text: string; sent: string | null; model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }[] = [];
 (window as any).__adaHeard = heardLog;
 function noteHeard(text: string, sent: string | null) {
-  heardLog.push({ at: Date.now(), text, sent });
+  const h = app.listener?.lastHear;
+  heardLog.push({ at: Date.now(), text, sent, model: h?.model, hearMs: h?.ms });
   if (heardLog.length > 20) heardLog.shift();
 }
+/** The request being timed: from sending it to her first words and her voice (for Troubleshoot). */
+let timing: { at: number; entry: any } | null = null;
 
 let listenWas = false;
 app.listener = new Listener({
@@ -608,11 +691,23 @@ app.listener = new Listener({
     if (!t) return;
     if (dictation.on) return dictation.hear(t);
     if (!app.listener.handsFree) app.listener.stop();
-    const heard = wake.filter(t);
+    // the rest of a command said in two breaths ("open chrome, then ..." pause "... new tab")
+    const held = /^(?:\w+[,.]?\s+)?(?:stop|cancel|never ?mind|forget it)[.!]*$/i.test(t.trim()) ? (pending.take(), "") : pending.take();
+    const heard = held ? `${held} ${t.replace(/^(?:ada|ayda|aida)[,.\s]+/i, "")}` : wake.filter(t);
     noteHeard(t, heard);
     if (heard === null) return;
+    // "stop", "cancel", "never mind": drop everything she's doing, straight away
+    if (/^(?:stop|cancel|never ?mind|forget it|that's enough|enough|stop it|stop that|hold on|wait stop|abort)[.!]*$/i.test(heard.trim())) {
+      app.speaker.stop();
+      app.link.send({ type: "interrupt" });
+      (window as any).adaDesktop?.stopAll?.();
+      capYou.textContent = "Stopped.";
+      return;
+    }
+    // ends mid-thought ("press tab, then", "open chrome and"): wait a moment for the rest
+    if (pending.hold(heard)) return;
     if (dictation.start(heard)) return;
-    say(heard);
+    void voiceSetting(heard).then((done) => done || say(heard));
   },
   onSpeechStart: () => {
     // barge-in: you start talking, ADA stops
@@ -628,6 +723,7 @@ app.listener = new Listener({
     // a rising tone when ADA starts listening, a falling one when she stops; quieter music meanwhile
     if (live !== listenWas) {
       listenWas = live;
+      keepAwake();
       if (live) cues.start();
       else cues.stop();
     }
@@ -641,6 +737,31 @@ app.listener = new Listener({
     trace("voice", m, "err");
   },
 });
+
+/** A command that ended mid-thought, kept for a few seconds so the next breath can finish it. */
+const pending = {
+  text: "",
+  timer: 0 as any,
+  hold(t: string): boolean {
+    if (!/(?:,|\b(?:then|and|and then|after that))[\s.]*$/i.test(t.trim()) || t.trim().split(/\s+/).length < 2) return false;
+    this.text = t.trim().replace(/[.\s]+$/, "");
+    clearTimeout(this.timer);
+    capYou.textContent = `“${this.text} …”`;
+    captions.classList.remove("fade");
+    // nothing more came: do what was said, without the dangling word
+    this.timer = setTimeout(() => {
+      const t = this.take();
+      if (t) say(t.replace(/[\s,]*(?:and then|then|and|after that)?[\s,]*$/i, ""));
+    }, 6000);
+    return true;
+  },
+  take(): string {
+    const t = this.text;
+    this.text = "";
+    clearTimeout(this.timer);
+    return t;
+  },
+};
 
 /**
  * Wake word: with hands-free on and "Only when I say her name" set, ADA ignores speech
@@ -823,6 +944,7 @@ async function boot() {
   } catch (e) {
     toast(`Can't reach ADA's server: ${(e as Error).message}`);
   }
+  void api.get("usage").then(setUsage).catch(() => {});
   if (!app.scene()) app.sceneId = app.scenes[0]?.id ?? "solo";
   app.link.sceneId = app.sceneId;
   renderScenes();

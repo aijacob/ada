@@ -7,7 +7,7 @@ import * as desk from "../hands/desktop.js";
 import { instantCommand, pilotToggle } from "./instant.js";
 import { stripImages, takeImages } from "../hands/images.js";
 import type { MemoryStore } from "../memory/store.js";
-import { BrainChain, embeddingProvider, type BrowserBridge, type ChatMessage } from "../providers/index.js";
+import { BrainChain, embeddingProvider, orderBrains, type BrowserBridge, type ChatMessage } from "../providers/index.js";
 import type { OfflineHint } from "../providers/offline.js";
 import type { Character, CortexEvent, MemoryItem, Scene, Turn } from "../types.js";
 import { JsonFile } from "../util/json-store.js";
@@ -51,11 +51,11 @@ const MAX_TOOL_ROUNDS = 5;
 const MAX_HANDOFFS = 2;
 const APPROVAL_TIMEOUT = 90_000;
 /** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
-const QUICK_REFLEXES = new Set(["set_reminder", "open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
+const QUICK_REFLEXES = new Set(["set_reminder", "wait", "show_numbers", "hide_numbers", "click_number", "scroll", "open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
 /** The tools a model on this computer gets: everyday PC work, kept short so it stays quick. */
 const LOCAL_TOOLS = new Set([
   "open_app", "open_place", "open_url", "open_file", "find_files", "read_file", "web_search",
-  "describe_screen", "look_at_screen", "click_on", "type_text", "press_keys", "scroll", "switch_to_window",
+  "describe_screen", "look_at_screen", "click_on", "click_number", "show_numbers", "hide_numbers", "type_text", "press_keys", "scroll", "switch_to_window",
   "media_control", "send_email", "check_email", "calendar", "send_whatsapp", "create_file",
   "remember", "recall", "get_time", "handoff", "ada_help",
   // only offered when set up: the knowledge base, skills, the inbox and scheduling
@@ -66,7 +66,8 @@ export function smallModel(model: string): boolean {
   return /^ada-brain\b/i.test(model) || /(^|[:\-_ ])(0\.\d+|1\.\d+|[1-9]|1[0-4])b\b/i.test(model);
 }
 /** Tools that only look at the screen. */
-const SEE_TOOLS = new Set(["look_at_screen", "inspect_screen", "describe_screen"]);
+// seeing never asks, and neither do the numbers (they only draw on the screen)
+const SEE_TOOLS = new Set(["look_at_screen", "inspect_screen", "describe_screen", "show_numbers", "hide_numbers"]);
 
 type ApprovalEntry = { resolve: (ok: boolean) => void; emit: Emit; always?: string; characterId: string; pending: Pending };
 
@@ -120,7 +121,7 @@ export class Cortex {
     const key = `${c?.model?.provider ?? ""}|${c?.model?.model ?? ""}`;
     let b = this.chains.get(key);
     if (!b) {
-      b = new BrainChain(() => this.config.get().brains, this.bridge, { brain: c?.model?.provider, model: c?.model?.model });
+      b = new BrainChain(() => orderBrains(this.config.get().brains, this.config.get().brain.prefer), this.bridge, { brain: c?.model?.provider, model: c?.model?.model });
       this.chains.set(key, b);
     }
     return b;
@@ -426,7 +427,11 @@ export class Cortex {
       // Clear PC requests ("open chrome", "take a screenshot", "next song") act straight away,
       // whatever brain is answering: no waiting on a model, and they work with no model at all.
       // anything that would send, pay or delete goes the long way, through its approval
-      const quick = cfg.hands.enabled ? reflexes(routing.text, cfg.hands.apps).filter((r) => QUICK_REFLEXES.has(r.name) && this.permission(r.name, r.args, cfg) === "allow" && !riskOf(r.name, r.args)) : [];
+      const found = cfg.hands.enabled ? reflexes(routing.text, cfg.hands.apps) : [];
+      const fine = (r: { name: string; args: Record<string, unknown> }) => QUICK_REFLEXES.has(r.name) && this.permission(r.name, r.args, cfg) === "allow" && !riskOf(r.name, r.args as Record<string, any>);
+      // several steps said together run only if every one of them can run straight away
+      const chained = found.length > 1 && found.every((r) => r.chain);
+      const quick = chained ? (found.every(fine) ? found : []) : found.filter(fine);
       if (quick.length) {
         const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
         if (id) {
@@ -434,14 +439,24 @@ export class Cortex {
           emit({ type: "speaking", turnId, characterId: id });
           const hands: HandContext = { config: cfg, approve: (title, detail) => this.requestApproval(emit, id, ctrl.signal, title, detail) };
           const said: string[] = [];
+          let done = 0;
           for (const r of quick) {
+            if (ctrl.signal.aborted) break;
             const result = stripImages(await runHand(r.name, r.args, hands).catch((e: Error) => `Couldn't do that: ${e.message}`));
-            const ok = !/^(failed|error|couldn|i couldn)/i.test(result);
+            const ok = !/^(failed|error|couldn|i couldn|i can't|can't)/i.test(result) && !/\b(no numbers|not on the screen|couldn't find)\b/i.test(result);
             this.platform?.audit.record({ kind: "tool", actor: id, name: r.name, args: r.args, result, ok });
             emit({ type: "tool", turnId, characterId: id, name: r.name, args: r.args, result: truncate(result, 300) });
-            said.push(stripExpressions(speakResult(r.name, result)));
             desk.orb(ok ? "done" : "error");
+            if (chained) {
+              if (!ok) { said.push(`Step ${done + 1} didn't work: ${stripExpressions(speakResult(r.name, result))}`); break; }
+              done++;
+              // give the screen a moment to catch up before the next step (longer after opening an app)
+              await new Promise((res) => setTimeout(res, /^open_/.test(r.name) ? 1500 : 250));
+              continue;
+            }
+            said.push(stripExpressions(speakResult(r.name, result)));
           }
+          if (chained && done === quick.length) said.push(`Done, ${done} steps.`);
           const say = said.join(" ");
           emit({ type: "token", turnId, characterId: id, text: say });
           emit({ type: "reply", turnId, characterId: id, text: say });
@@ -593,6 +608,12 @@ export class Cortex {
     const castMap = new Map(cast.map((c) => [c.id, c]));
 
     emit({ type: "speaking", turnId, characterId: me.id });
+    const t0 = Date.now();
+    // what's on the screen and the computer's knowledge are read while memory is searched, not after
+    const pcEarly = this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
+    const live = cfg.hands.enabled && me.tools.includes("look_at_screen") && !!cfg.hands.pilot?.live && !a.headless;
+    const scrEarly = live ? desk.screenContext().catch(() => "") : Promise.resolve("");
+    pcEarly.catch(() => {});
     await chain.preflight();
     emit({ type: "trace", turnId, characterId: me.id, stage: "perceive", detail: `${me.name} is listening · next brain: ${chain.next()?.label ?? "offline"}` });
 
@@ -652,7 +673,7 @@ export class Cortex {
     // the system prompt stays the same from turn to turn (a local model then reuses its work on
     // it); what changes each turn rides along with the newest message instead
     let system = systemPrompt({ me, others, memories: [], summary: "", turns: s.turns, now: new Date(), handoffFrom: a.handoffFrom });
-    const pc = await this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
+    const pc = await pcEarly;
     system += pc.fixed;
     const extra: string[] = [];
     if (pc.now) extra.push(pc.now);
@@ -664,7 +685,7 @@ export class Cortex {
       if (pl.live) {
         system += "\n\nLive mode: when the user says this, that, here or refers to what they are looking at, look_at_screen first.";
         // what's on screen right now, as text, so any brain knows what the user is looking at
-        const scr = a.headless ? "" : await desk.screenContext().catch(() => "");
+        const scr = a.headless ? "" : await scrEarly;
         if (scr) extra.push(`What's on the user's screen right now (read as text; look_at_screen for the picture):\n${scr}`);
       }
     }
@@ -682,7 +703,7 @@ export class Cortex {
       reflex: reflexResults,
     };
 
-    emit({ type: "trace", turnId, characterId: me.id, stage: "deliberate", detail: `thinking with ${reflexResults.length ? "reflex results" : `${tools.length} tools`}` });
+    emit({ type: "trace", turnId, characterId: me.id, stage: "deliberate", detail: `thinking with ${reflexResults.length ? "reflex results" : `${tools.length} tools`} · ready in ${Date.now() - t0} ms` });
     let spoken = "";
     let announced = "";
     for (let round = 0; round < MAX_TOOL_ROUNDS && !signal.aborted; round++) {
@@ -1178,6 +1199,11 @@ function describeDesktop(name: string, args: Record<string, any>): { title: stri
       return { title: "Type into the window in front", detail: `${truncate(String(args.text ?? ""), 1500)}${args.enter ? "\n\n…then press Enter." : ""}` };
     case "press_keys":
       return { title: `Press ${String(args.keys ?? "")}`, detail: "In the window in front." };
+    case "click_number":
+      return { title: `${args.double ? "Double-click" : args.button === "right" ? "Right-click" : "Click"} number ${String(args.number ?? "")}`, detail: "From the numbers on your screen." };
+    case "show_numbers":
+    case "hide_numbers":
+      return { title: name === "show_numbers" ? "Show numbers on the screen" : "Hide the numbers", detail: "Only draws on the screen." };
     default:
       return { title: `Scroll ${String(args.direction ?? "down")}`, detail: "In the window under the pointer." };
   }

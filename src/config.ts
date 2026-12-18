@@ -26,6 +26,12 @@ export interface VoiceSettings {
   freshAfterHours: number;
   /** The small walking ADA on the desktop. */
   buddy: { enabled: boolean; pack: string; pet: "cat" | "fox" | "frog" | "slime" | "none" };
+  /** How far away ADA listens for you: "near" (at the desk) or "room" (from across the room, quieter speech counts). */
+  range: "near" | "room";
+  /** How loud ADA speaks, 50 to 200 (percent). */
+  loudness: number;
+  /** Keep the computer from sleeping while hands-free listening is on. */
+  keepAwake: boolean;
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -37,6 +43,9 @@ export const DEFAULT_VOICE: VoiceSettings = {
   remote: JSON.parse(JSON.stringify(DEFAULT_REMOTE)),
   freshAfterHours: 12,
   buddy: { enabled: false, pack: "", pet: "cat" },
+  range: "near",
+  loudness: 100,
+  keepAwake: true,
 };
 
 export function normVoice(x: any): VoiceSettings {
@@ -49,6 +58,9 @@ export function normVoice(x: any): VoiceSettings {
     filenameHints: x?.filenameHints !== false,
     remote: normRemote(x?.remote),
     freshAfterHours: Number.isFinite(h) ? Math.max(0, Math.min(168, Math.round(h))) : DEFAULT_VOICE.freshAfterHours,
+    range: x?.range === "room" ? "room" : "near",
+    loudness: Number.isFinite(Number(x?.loudness)) ? Math.max(50, Math.min(200, Math.round(Number(x.loudness)))) : 100,
+    keepAwake: x?.keepAwake !== false,
     buddy: { pet: ["cat", "fox", "frog", "slime", "none"].includes(x?.buddy?.pet) ? x.buddy.pet : "cat", enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }
@@ -110,7 +122,12 @@ export interface UserCommand {
 export interface AdaConfig {
   brains: BrainSpec[];
   /** autoSetup: the desktop app installs and starts a local brain (Ollama and a model) by itself. */
-  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean };
+  /**
+   * prefer: "fast" puts brains with an API key ahead of ones running on this computer (a local model
+   * on a laptop's processor takes several seconds a reply); "local" keeps the order as listed.
+   * dailyTokenLimit: a daily budget of API tokens for the usage meter (0: no budget).
+   */
+  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean; prefer?: "fast" | "local"; dailyTokenLimit?: number };
   elevenlabs: { apiKey: string };
   memory: {
     enabled: boolean;
@@ -230,7 +247,7 @@ export const DEFAULT_BRAINS: BrainSpec[] = [
 
 export const DEFAULT_CONFIG: AdaConfig = {
   brains: DEFAULT_BRAINS,
-  brain: { temperature: 0.8, reflectBrain: "", embeddingBrain: "", embeddingModel: "", autoSetup: true },
+  brain: { temperature: 0.8, reflectBrain: "", embeddingBrain: "", embeddingModel: "", autoSetup: true, prefer: "fast", dailyTokenLimit: 0 },
   elevenlabs: { apiKey: "" },
   memory: { enabled: true, embedder: "auto", workingTurns: 16, recallK: 6, reflectEvery: 12 },
   hands: {

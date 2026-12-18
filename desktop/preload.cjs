@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   wake: () => ipcRenderer.invoke("wake"),
   orb: (state) => ipcRenderer.invoke("orb", String(state)),
   stopAll: () => ipcRenderer.invoke("stop-all"),
+  keepAwake: (on, screen) => ipcRenderer.invoke("keep-awake", !!on, !!screen),
   caption: (text) => ipcRenderer.invoke("caption", String(text || "").slice(0, 400)),
   micSettings: () => ipcRenderer.invoke("mic-settings"),
   loginItem: (on) => ipcRenderer.invoke("login-item", typeof on === "boolean" ? on : undefined),

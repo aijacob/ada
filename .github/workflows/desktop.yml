@@ -35,13 +35,27 @@ jobs:
           path: .cache/models
           key: speech-models-${{ hashFiles('scripts/fetch-models.mjs') }}
       - run: node scripts/fetch-models.mjs
-      - run: npm ci
+      # Electron itself is downloaded from GitHub's release servers; keep it between runs so a
+      # moment when those can't be reached doesn't stop the build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-${{ runner.os }}-${{ hashFiles('desktop/package-lock.json') }}
+      - name: npm ci (desktop), retried if a download is refused
         working-directory: desktop
-      - run: npm run ${{ matrix.script }}
+        shell: bash
+        run: for i in 1 2 3 4; do npm ci && exit 0; echo "retrying in $((i * 30)) s"; sleep $((i * 30)); done; exit 1
+      - name: Package, retried if a download is refused
         working-directory: desktop
+        shell: bash
         env:
           # unsigned builds: no certificates needed
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: for i in 1 2 3; do npm run ${{ matrix.script }} && exit 0; echo "retrying in $((i * 45)) s"; sleep $((i * 45)); done; exit 1
       # Start the installed-style app once: its window must show up and its built-in speech must work
       - name: Smoke test
         shell: bash
@@ -56,17 +70,17 @@ jobs:
           else cp -R "$(ls -d desktop/release/mac*/ADA.app | head -1)" "$RUNNER_TEMP/ADA.app"; app="$RUNNER_TEMP/ADA.app/Contents/MacOS/ADA"; log="$HOME/Library/Logs/ADA/main.log"; fi
           # set up already, so listening starts straight away (first use waits for the setup to finish)
           if [ "$RUNNER_OS" = "Windows" ]; then data="$APPDATA/ADA/data"; else data="$HOME/Library/Application Support/ADA/data"; fi
-          mkdir -p "$data" && echo '{"setupDone":true}' > "$data/config.json"
+          mkdir -p "$data" && echo '{"setupDone":true,"brain":{"autoSetup":false}}' > "$data/config.json"
           "$app" > "$RUNNER_TEMP/stdout.txt" 2>&1 &
           pid=$!
           # the window, then the built-in speech (ADA says a sentence and must hear it back),
-          # then a spoken command through the microphone, hands-free
-          for i in $(seq 1 600); do grep -q "voice command" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
+          # then a spoken command through the microphone, hands-free, then numbering the screen and reading it
+          for i in $(seq 1 720); do grep -qE "hands check (ok|FAILED)" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
           kill $pid 2>/dev/null || true
           echo "----- main.log"; cat "$log" || true
           echo "----- stdout"; tail -40 "$RUNNER_TEMP/stdout.txt" || true
           cp "$log" "$RUNNER_TEMP/main.log" 2>/dev/null || true
-          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log"
+          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log" && { [ "$RUNNER_OS" != "Windows" ] || grep -q "hands check ok" "$log"; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -113,8 +127,20 @@ jobs:
           path: .cache/models
           key: speech-models-${{ hashFiles('scripts/fetch-models.mjs') }}
       - run: node scripts/fetch-models.mjs
-      - run: npm ci
+      # Electron itself is downloaded from GitHub's release servers; keep it between runs so a
+      # moment when those can't be reached doesn't stop the build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-${{ runner.os }}-${{ hashFiles('desktop/package-lock.json') }}
+      - name: npm ci (desktop), retried if a download is refused
         working-directory: desktop
+        shell: bash
+        run: for i in 1 2 3 4; do npm ci && exit 0; echo "retrying in $((i * 30)) s"; sleep $((i * 30)); done; exit 1
       - name: Build the Store package
         working-directory: desktop
         shell: bash

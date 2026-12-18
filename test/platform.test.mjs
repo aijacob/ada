@@ -239,7 +239,7 @@ test("skills load and the console reports health", async () => {
   const skills = await api("skills");
   assert.ok(skills.some((s) => s.name === "morning-briefing" && s.origin === "bundled"));
   const c = await api("console");
-  assert.equal(c.version, "1.7.2");
+  assert.equal(c.version, "1.7.3");
   assert.ok(c.knowledge >= 1 && c.mcp[0].status === "ready");
   const snap = await api("snapshot", "POST", {});
   assert.match(snap.path, /snapshots/);
@@ -266,4 +266,13 @@ test("the Microsoft Store package is set up to work like the regular install", (
   for (const name of ["StoreLogo", "Square44x44Logo", "Square150x150Logo", "Wide310x150Logo"]) assert.ok(assets.some((f) => f.startsWith(`${name}.scale-200`)), name);
   // the policy the Store listing links to
   assert.match(readFileSync(new URL("../PRIVACY.md", import.meta.url), "utf8"), /Old Port collects nothing/);
+});
+
+test("the Store edition finds its startup task in the registry by package family name", async () => {
+  const { createRequire } = await import("node:module");
+  const req = createRequire(import.meta.url);
+  const s = req("../desktop/startup.cjs");
+  assert.equal(s.familyName("C:\\Program Files\\WindowsApps\\OldPortSolutions.ADA_1.7.3.0_x64__8wekyb3d8bbwe\\app\\ADA.exe"), "OldPortSolutions.ADA_8wekyb3d8bbwe");
+  assert.equal(s.familyName("C:\\Users\\me\\AppData\\Local\\Programs\\ADA\\ADA.exe"), "", "the regular install has none");
+  assert.equal(s.key("OldPortSolutions.ADA_8wekyb3d8bbwe"), "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\OldPortSolutions.ADA_8wekyb3d8bbwe\\AdaStartup");
 });

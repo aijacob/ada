@@ -362,3 +362,41 @@ test("Claude reads ADA's instructions, tools and the conversation so far from it
   const marks = JSON.stringify(body).match(/cache_control/g).length;
   assert.ok(marks <= 4, `${marks} cache markers`);
 });
+
+test("reminders and timers said in plain words", async () => {
+  const { reminderReflex, reflexes } = await import(`${d}/cortex/reflexes.js`);
+  const r = (t) => reminderReflex(t)?.args;
+  assert.deepEqual(r("remind me to call mum in 10 minutes"), { text: "call mum", in_minutes: 10 });
+  assert.deepEqual(r("Ada, remind me in 2 hours to check the oven"), { text: "check the oven", in_minutes: 120 });
+  assert.deepEqual(r("remind me at 5 pm to stretch"), { text: "stretch", time: "17:00" });
+  assert.equal(r("remind me to send the invoice tomorrow at 9:30 am").time, "09:30");
+  assert.match(r("remind me to send the invoice tomorrow at 9:30 am").date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(r("remind me about the dentist in half an hour"), { text: "the dentist", in_minutes: 30 });
+  assert.deepEqual(r("set a timer for ten minutes"), { text: "Your ten minute timer is done", in_minutes: 10 });
+  assert.equal(r("remind me"), undefined);
+  assert.equal(r("Remind me about stand-up every day at 9:15"), undefined, "a routine is the brain's job");
+  assert.equal(r("what time is it"), undefined);
+  // the whole command matcher picks it, before anything else
+  assert.equal(reflexes("remind me to call mum in 10 minutes", {})[0].name, "set_reminder");
+});
+
+test("a reminder is due at the right time, and says its words without a brain", async () => {
+  const { reminderTime } = await import(`${d}/cortex/index.js`);
+  const now = new Date(2026, 11, 18, 10, 0).getTime();
+  assert.equal(reminderTime({ in_minutes: 10 }, now), now + 600_000);
+  assert.equal(reminderTime({ time: "17:00" }, now), new Date(2026, 11, 18, 17, 0).getTime());
+  assert.equal(reminderTime({ time: "09:00" }, now), new Date(2026, 11, 19, 9, 0).getTime(), "a time already gone today is tomorrow");
+  assert.equal(reminderTime({ time: "25:00" }, now), null);
+  assert.equal(reminderTime({}, now), null);
+
+  const { Automation } = await import(`${d}/platform/automation.js`);
+  const delivered = [];
+  const runner = { prompt: async () => assert.fail("a reminder must not ask a brain"), workflow: async () => "", audit() {}, deliver: (x) => delivered.push(x) };
+  const a = new Automation(mkdtempSync(join(tmpdir(), "ada-rem-")), runner, () => true);
+  const t = a.saveTask({ name: "Reminder: call mum", schedule: { kind: "once", at: Date.now() + 60_000 }, action: { kind: "say", text: "Reminder: call mum." }, deliver: "both" });
+  assert.equal(t.action.kind, "say");
+  assert.equal(await a.runTaskNow(t.id), "Reminder: call mum.");
+  assert.equal(delivered[0].body, "Reminder: call mum.");
+  assert.equal(delivered[0].speak, true, "said out loud");
+  assert.equal(delivered[0].inbox, true, "and kept in the inbox");
+});

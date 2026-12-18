@@ -48,19 +48,25 @@ jobs:
         env:
           ADA_SMOKE: ${{ runner.temp }}/smoke.png
           ADA_SMOKE_MS: "15000"
+          # the voice check: this recording ("Ada, what time is it?") plays as the microphone
+          ADA_SMOKE_AUDIO: ${{ github.workspace }}/test/fixtures/voice-what-time.wav
         run: |
           # run a copy far from the project folder, exactly like an installed ADA: nothing can be borrowed from the repo
           if [ "$RUNNER_OS" = "Windows" ]; then cp -r desktop/release/win-unpacked "$RUNNER_TEMP/app"; app="$RUNNER_TEMP/app/ADA.exe"; log="$APPDATA/ADA/logs/main.log";
           else cp -R "$(ls -d desktop/release/mac*/ADA.app | head -1)" "$RUNNER_TEMP/ADA.app"; app="$RUNNER_TEMP/ADA.app/Contents/MacOS/ADA"; log="$HOME/Library/Logs/ADA/main.log"; fi
+          # set up already, so listening starts straight away (first use waits for the setup to finish)
+          if [ "$RUNNER_OS" = "Windows" ]; then data="$APPDATA/ADA/data"; else data="$HOME/Library/Application Support/ADA/data"; fi
+          mkdir -p "$data" && echo '{"setupDone":true}' > "$data/config.json"
           "$app" > "$RUNNER_TEMP/stdout.txt" 2>&1 &
           pid=$!
-          # the window, then the built-in speech: ADA says a sentence and must hear it back
-          for i in $(seq 1 420); do grep -q "speech self-test" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
+          # the window, then the built-in speech (ADA says a sentence and must hear it back),
+          # then a spoken command through the microphone, hands-free
+          for i in $(seq 1 600); do grep -q "voice command" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
           kill $pid 2>/dev/null || true
           echo "----- main.log"; cat "$log" || true
           echo "----- stdout"; tail -40 "$RUNNER_TEMP/stdout.txt" || true
           cp "$log" "$RUNNER_TEMP/main.log" 2>/dev/null || true
-          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log"
+          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -166,7 +172,9 @@ jobs:
           Start-Sleep 2
           Get-Process ADA -ErrorAction SilentlyContinue | Stop-Process -Force
           '----- main.log'; if (Test-Path $log) { Get-Content $log; Copy-Item $log (Join-Path $env:RUNNER_TEMP 'main-store.log') }
-          $ok = (Test-Path $png) -and (Select-String -Path $log -Pattern 'showing the window' -Quiet) -and (Select-String -Path $log -Pattern 'speech self-test ok' -Quiet) -and (Select-String -Path $log -Pattern 'Microsoft Store edition' -Quiet)
+          $task = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($pkg.PackageFamilyName)\AdaStartup"
+          '----- startup task in the registry'; if (Test-Path $task) { Get-ItemProperty $task | Format-List } else { "(no entry yet: the manifest's default, on)" }
+          $ok = (Test-Path $png) -and (Select-String -Path $log -Pattern 'showing the window' -Quiet) -and (Select-String -Path $log -Pattern 'speech self-test ok' -Quiet) -and (Select-String -Path $log -Pattern 'Microsoft Store edition; start with the computer: Enabled' -Quiet)
           if (-not $ok) { throw 'the installed Store package did not pass the smoke test' }
           'the Store package installs, starts inside its package, shows its window and speaks and hears'
       - uses: actions/upload-artifact@v4

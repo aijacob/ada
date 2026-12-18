@@ -103,6 +103,7 @@ function sayAsAda(text: string) {
   app.speaker.say(c.id, text, c.voice);
 }
 (window as any).__adaRunSetup = () => runSetup({ app, say: sayAsAda });
+(window as any).__adaOpenPanel = (name: string, tab?: string) => openPanel(name, tab);
 
 /* ---------------- layout ---------------- */
 
@@ -586,6 +587,17 @@ function settle() {
 
 /* ---------------- listening ---------------- */
 
+/**
+ * The last things the microphone picked up and what came of them, for Settings › Troubleshoot
+ * ("What I heard") and the desktop app's voice check.
+ */
+const heardLog: { at: number; text: string; sent: string | null }[] = [];
+(window as any).__adaHeard = heardLog;
+function noteHeard(text: string, sent: string | null) {
+  heardLog.push({ at: Date.now(), text, sent });
+  if (heardLog.length > 20) heardLog.shift();
+}
+
 let listenWas = false;
 app.listener = new Listener({
   onInterim: (t) => {
@@ -597,6 +609,7 @@ app.listener = new Listener({
     if (dictation.on) return dictation.hear(t);
     if (!app.listener.handsFree) app.listener.stop();
     const heard = wake.filter(t);
+    noteHeard(t, heard);
     if (heard === null) return;
     if (dictation.start(heard)) return;
     say(heard);

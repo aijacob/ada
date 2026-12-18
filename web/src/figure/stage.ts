@@ -13,10 +13,14 @@ const WORLD_H = 2.5; // visible world units, top to bottom
 export type PerfMode = "light" | "balanced" | "full";
 type Perf = { dpr: number; maxWidth: number; fps: number; idleFps: number; bgFps: number; power: "low-power" | "high-performance" };
 /** Light keeps the computer responsive; full is for a strong graphics card. */
-export const PERF: Record<PerfMode, Perf> = {
+export const PERF: Record<PerfMode | "software", Perf> = {
   light: { dpr: 1, maxWidth: 1600, fps: 30, idleFps: 12, bgFps: 3, power: "low-power" },
   balanced: { dpr: 1.5, maxWidth: 2400, fps: 45, idleFps: 24, bgFps: 6, power: "high-performance" },
   full: { dpr: 2, maxWidth: 4000, fps: 60, idleFps: 60, bgFps: 20, power: "high-performance" },
+  // no graphics card in use (a missing driver gives Windows' "Basic Render Driver"): the processor
+  // draws every pixel (a full frame took about a second), so a small picture redrawn a couple of
+  // times a second keeps typing and the rest of the PC responsive
+  software: { dpr: 0.5, maxWidth: 400, fps: 2, idleFps: 0.5, bgFps: 0.2, power: "low-power" },
 };
 
 /**
@@ -48,6 +52,8 @@ export class Stage {
   private insetPx = 0;
   private shift = 0;
   private perf: Perf = PERF.light;
+  /** drawn by the processor, not a graphics card */
+  readonly software: boolean;
   private activeUntil = 0;
   private focused = true;
   private lastFrame = 0;
@@ -58,12 +64,14 @@ export class Stage {
   }
 
   constructor(private host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: this.perf.power, preserveDrawingBuffer: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: this.perf.power, preserveDrawingBuffer: false });
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.toneMapping = THREE.NeutralToneMapping; // keeps saturated light saturated (ACES bleaches it toward white)
     this.renderer.toneMappingExposure = 1.22;
     host.appendChild(this.renderer.domElement);
+    this.software = isSoftware(this.renderer);
+    if (this.software) this.perf = PERF.software;
     this.camera = new THREE.OrthographicCamera(-1, 1, WORLD_H / 2, -WORLD_H / 2, -10, 10);
     this.camera.position.z = 5;
 
@@ -148,7 +156,8 @@ export class Stage {
 
   /** Light (the default), balanced or full: how hard ADA's window works the graphics card. */
   setPerformance(mode: PerfMode) {
-    this.perf = PERF[mode] ?? PERF.light;
+    // without a graphics card, every mode is the software one
+    this.perf = this.software ? PERF.software : (PERF[mode] ?? PERF.light);
     this.renderer.setPixelRatio(this.pixelRatio());
     this.resize();
   }
@@ -329,10 +338,31 @@ export class Stage {
       f.gazeAt(Math.max(-0.5, Math.min(0.5, (g.x - fx) * 0.45)), Math.max(-0.3, Math.min(0.3, g.y * 0.3)));
       f.update(dt, time + i++ * 0.7);
     }
-    if (render) this.composer.render();
+    if (render) this.draw();
   }
 
+  private draw() {
+    // without a graphics card the glow passes cost more than the figure itself: drawn plain
+    if (this.software) this.renderer.render(this.scene, this.camera);
+    else this.composer.render();
+  }
+
+  // drawn fresh and read straight away: keeping every frame around for this (preserveDrawingBuffer)
+  // made the graphics card copy each frame and slowed the whole window
   snapshot(): string {
+    this.draw();
     return this.renderer.domElement.toDataURL("image/png");
+  }
+}
+
+/** Is WebGL running on the processor instead of a graphics card? */
+function isSoftware(r: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = r.getContext();
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    return /swiftshader|llvmpipe|softpipe|basic render|software|microsoft basic/i.test(name);
+  } catch {
+    return false;
   }
 }

@@ -10,8 +10,8 @@ const startup = require("./startup.cjs");
 // CI can switch the smoke test on from the command line too: an installed Store package
 // is started by Windows and doesn't inherit the environment
 for (const arg of process.argv) {
-  const m = /^--ada-smoke(-ms)?=(.+)$/.exec(arg);
-  if (m) process.env[m[1] ? "ADA_SMOKE_MS" : "ADA_SMOKE"] = m[2];
+  const m = /^--ada-smoke(-ms|-audio)?=(.+)$/.exec(arg);
+  if (m) process.env[m[1] === "-ms" ? "ADA_SMOKE_MS" : m[1] === "-audio" ? "ADA_SMOKE_AUDIO" : "ADA_SMOKE"] = m[2];
 }
 
 const ROOT = app.isPackaged ? path.join(process.resourcesPath, "ada") : path.resolve(__dirname, "..");
@@ -21,6 +21,12 @@ const SHORTCUT = "CommandOrControl+Shift+Space";
 const TALK = "Control+Alt+Space";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+// CI voice check: a recording plays as the microphone, so a spoken command goes through the real app
+if (process.env.ADA_SMOKE && process.env.ADA_SMOKE_AUDIO) {
+  app.commandLine.appendSwitch("use-fake-device-for-media-stream");
+  app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
+  app.commandLine.appendSwitch("use-file-for-fake-audio-capture", process.env.ADA_SMOKE_AUDIO);
+}
 
 // Everything ADA's desktop app does at startup goes to a log file you can send if something is wrong:
 // Windows %APPDATA%\ADA\logs\main.log, Mac ~/Library/Logs/ADA/main.log.
@@ -679,6 +685,18 @@ app.whenReady().then(async () => {
         log(`speech self-test ${r && r.ok ? "ok" : "FAILED"}: ${JSON.stringify(r)}`);
       } catch (e) {
         log("speech self-test FAILED:", e);
+      }
+      // the voice check: the recording says "Ada, what time is it?" into the microphone, hands-free
+      if (process.env.ADA_SMOKE_AUDIO) {
+        let heard = [];
+        for (let i = 0; i < 120; i++) {
+          heard = await win.webContents.executeJavaScript("JSON.stringify(window.__adaHeard || [])").then(JSON.parse).catch(() => []);
+          if (heard.some((x) => x.sent && /time/i.test(x.sent))) break;
+          await new Promise((ok) => setTimeout(ok, 1000));
+        }
+        const hit = heard.find((x) => x.sent && /time/i.test(x.sent));
+        const state = await win.webContents.executeJavaScript("JSON.stringify({ live: window.ada?.listener?.isLive, handsFree: window.ada?.listener?.handsFree, level: window.ada?.listener?.lastLevel })").catch(() => "{}");
+        log(hit ? `voice command ok: heard "${hit.text}", sent "${hit.sent}"` : `voice command FAILED: heard ${JSON.stringify(heard)} ${state}`);
       }
       quitting = true;
       app.quit();

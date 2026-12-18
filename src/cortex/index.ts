@@ -51,7 +51,7 @@ const MAX_TOOL_ROUNDS = 5;
 const MAX_HANDOFFS = 2;
 const APPROVAL_TIMEOUT = 90_000;
 /** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
-const QUICK_REFLEXES = new Set(["open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
+const QUICK_REFLEXES = new Set(["set_reminder", "open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
 /** The tools a model on this computer gets: everyday PC work, kept short so it stays quick. */
 const LOCAL_TOOLS = new Set([
   "open_app", "open_place", "open_url", "open_file", "find_files", "read_file", "web_search",
@@ -59,7 +59,7 @@ const LOCAL_TOOLS = new Set([
   "media_control", "send_email", "check_email", "calendar", "send_whatsapp", "create_file",
   "remember", "recall", "get_time", "handoff", "ada_help",
   // only offered when set up: the knowledge base, skills, the inbox and scheduling
-  "search_knowledge", "use_skill", "add_to_inbox", "schedule_task",
+  "search_knowledge", "use_skill", "add_to_inbox", "schedule_task", "set_reminder",
 ]);
 /** A small model running on this computer (ADA's own tuned copy, or anything up to about 14B). */
 export function smallModel(model: string): boolean {
@@ -791,7 +791,7 @@ export class Cortex {
     if (p.knowledge.count) names.push("search_knowledge");
     if (p.skills().length) names.push("use_skill");
     if (!headless) names.push("delegate", "start_loop");
-    if (!headless && p.automation) names.push("schedule_task");
+    if (!headless && p.automation) names.push("set_reminder", "schedule_task");
     if (cfg.platform.shell.enabled) names.push("run_command");
     const defs = [...names.map((n) => PLATFORM_TOOLS[n]), ...p.mcp.defs()];
     return defs.filter((d) => this.permission(d.name, {}, cfg) !== "deny");
@@ -943,6 +943,25 @@ export class Cortex {
         }
         const t = p.automation.saveTask({ name: String(args.name ?? args.prompt ?? "Task").slice(0, 80), characterId: o.me.id, schedule, action: { kind: "prompt", text: String(args.prompt ?? "") }, deliver: args.speak ? "both" : "inbox" });
         return t ? `Scheduled "${t.name}" ${describeSchedule(t.schedule)}. Results go to the inbox.` : "That schedule didn't make sense; nothing was set up.";
+      }
+      case "set_reminder": {
+        if (!p.automation) return "Automation is switched off in Settings, so I can't keep reminders.";
+        const text = String(args.text ?? "").trim().replace(/^(to|that|about)\s+/i, "").slice(0, 300);
+        if (!text) return "What should I remind you of?";
+        const at = reminderTime(args);
+        if (!at) return "When should I remind you? Say a time, or in how many minutes.";
+        const t = p.automation.saveTask({
+          name: `Reminder: ${text}`.slice(0, 80),
+          characterId: o.me.id,
+          schedule: { kind: "once", at },
+          action: { kind: "say", text: /^(your |the )?\d+.*\btimer\b/i.test(text) ? text : `Reminder: ${text}.` },
+          deliver: "both",
+        });
+        if (!t) return "That time didn't make sense; nothing was set.";
+        const when = new Date(at);
+        const hm = `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`;
+        const day = when.toDateString() === new Date().toDateString() ? "" : when.toDateString() === new Date(Date.now() + 86_400_000).toDateString() ? " tomorrow" : ` on ${when.toDateString()}`;
+        return `Done: I'll remind you at ${hm}${day}.`;
       }
       case "start_loop": {
         if (!p.automation) return "Automation is switched off in Settings.";
@@ -1174,4 +1193,18 @@ export function riskOf(name: string, args: Record<string, any>): "send" | "money
   if (name === "click_on" && /\b(send|post|publish|submit|reply( all)?|forward|delete|remove|discard|erase|empty (the )?(trash|bin)|unsubscribe|share|confirm|sign out|log ?out|uninstall)\b/i.test(label)) return "send";
   if (name === "type_text") return "send";
   return null;
+}
+
+/** When a reminder is due: "in_minutes", or a time today (tomorrow if it has passed), or a date and time. */
+export function reminderTime(args: Record<string, unknown>, now = Date.now()): number | null {
+  const mins = Number(args.in_minutes);
+  if (Number.isFinite(mins) && mins > 0) return now + Math.round(mins * 60_000);
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(args.time ?? "").trim());
+  if (!m) return null;
+  const h = Number(m[1]), mi = Number(m[2]);
+  if (h > 23 || mi > 59) return null;
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(args.date ?? "")) ? new Date(`${args.date}T00:00:00`) : new Date(now);
+  let at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, mi).getTime();
+  if (at <= now && !args.date) at += 86_400_000;
+  return at > now ? at : null;
 }

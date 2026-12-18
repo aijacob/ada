@@ -20,8 +20,8 @@ export interface Task {
   enabled: boolean;
   characterId: string;
   schedule: Schedule;
-  /** prompt: ask a character, who can use tools. workflow: run fixed steps, no model. */
-  action: { kind: "prompt"; text: string } | { kind: "workflow"; steps: WorkflowStep[] };
+  /** prompt: ask a character, who can use tools. workflow: run fixed steps, no model. say: just say these words (a reminder). */
+  action: { kind: "prompt"; text: string } | { kind: "workflow"; steps: WorkflowStep[] } | { kind: "say"; text: string };
   /** where the result goes */
   deliver: "inbox" | "speak" | "both";
   createdAt: number;
@@ -150,16 +150,18 @@ export class Automation {
   saveTask(x: any): Task | null {
     const schedule = normSchedule(x?.schedule);
     if (!schedule) return null;
-    const action =
-      x?.action?.kind === "workflow" && Array.isArray(x.action.steps)
+    const action: Task["action"] =
+      x?.action?.kind === "say"
+        ? { kind: "say" as const, text: String(x.action.text ?? "").slice(0, 500) }
+        : x?.action?.kind === "workflow" && Array.isArray(x.action.steps)
         ? { kind: "workflow" as const, steps: x.action.steps.slice(0, 12).map((s: any) => ({ action: String(s?.action ?? "").slice(0, 40), args: Object.fromEntries(Object.entries(s?.args ?? {}).map(([k, v]) => [k.slice(0, 30), String(v).slice(0, 2000)])) })).filter((s: WorkflowStep) => s.action) }
         : { kind: "prompt" as const, text: String(x?.action?.text ?? x?.prompt ?? "").slice(0, 4000) };
-    if (action.kind === "prompt" ? !action.text.trim() : !action.steps.length) return null;
+    if (action.kind === "workflow" ? !action.steps.length : !action.text.trim()) return null;
     const existing = this.tasks.find((t) => t.id === x.id);
     const now = Date.now();
     const t: Task = {
       id: existing?.id ?? newId("task_"),
-      name: String(x.name ?? (action.kind === "prompt" ? action.text : "Workflow")).slice(0, 80) || "Task",
+      name: String(x.name ?? (action.kind === "workflow" ? "Workflow" : action.text)).slice(0, 80) || "Task",
       enabled: x.enabled !== false,
       characterId: String(x.characterId ?? "ada").slice(0, 40),
       schedule,
@@ -237,7 +239,8 @@ export class Automation {
     let result: string;
     let ok = true;
     try {
-      result = t.action.kind === "prompt" ? await this.runner.prompt(t.characterId, t.action.text, label) : await this.runner.workflow(t.characterId, t.action.steps, label);
+      result =
+        t.action.kind === "say" ? t.action.text : t.action.kind === "prompt" ? await this.runner.prompt(t.characterId, t.action.text, label) : await this.runner.workflow(t.characterId, t.action.steps, label);
     } catch (e) {
       ok = false;
       result = `Failed: ${(e as Error).message}`;

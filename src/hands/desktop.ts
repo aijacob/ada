@@ -1299,9 +1299,71 @@ export function targetsFrom(rows: string[], limit = 99): Omit<Target, "n">[] {
 }
 
 /** The clickable things in the window in front, in screen (mouse) units. */
+/**
+ * The native UI Automation (UIAutomationCore), for PowerShell. Its interop is built once from the
+ * system's own type library and kept in ADA's folder; no download, nothing installed.
+ */
+const NATIVE_UIA = `if (-not ('AdaUiaInterop.CUIAutomation8Class' -as [type])) {
+  $core = Join-Path $env:WINDIR 'System32\\UIAutomationCore.dll'
+  $ver = (Get-Item $core).VersionInfo.FileVersion -replace '[^0-9.]', ''
+  $dir = Join-Path $env:LOCALAPPDATA ('ADA\\uia\\' + $ver)
+  $dll = Join-Path $dir 'AdaUiaInterop.dll'
+  if (-not (Test-Path $dll)) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    if (-not ('AdaTlb' -as [type])) {
+      Add-Type @"
+using System; using System.Reflection; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes;
+public static class AdaTlb {
+  [DllImport("oleaut32.dll", CharSet = CharSet.Unicode)] static extern int LoadTypeLibEx(string file, int kind, out ITypeLib lib);
+  class Sink : ITypeLibImporterNotifySink { public void ReportEvent(ImporterEventKind k, int c, string m) {} public Assembly ResolveRef(object t) { return null; } }
+  public static void Make(string core, string dir) {
+    ITypeLib lib; int hr = LoadTypeLibEx(core, 2, out lib); if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+    string was = Environment.CurrentDirectory; Environment.CurrentDirectory = dir;
+    try { var ab = new TypeLibConverter().ConvertTypeLibToAssembly(lib, "AdaUiaInterop.dll", TypeLibImporterFlags.None, new Sink(), null, null, "AdaUiaInterop", null); ab.Save("AdaUiaInterop.dll"); }
+    finally { Environment.CurrentDirectory = was; }
+  }
+}
+"@
+    }
+    [AdaTlb]::Make($core, $dir)
+  }
+  Add-Type -Path $dll
+}
+`;
+
+let nativeUiaError = "";
+
+/** Clickable things in the window in front, with the native UI Automation: "x\ty\tw\th\tKind Name" rows. */
+const NATIVE_TARGETS = `$u = New-Object AdaUiaInterop.CUIAutomation8Class
+$root = $u.ElementFromHandle([AdaU]::GetForegroundWindow())
+$kinds = @{ 50000 = 'Button'; 50002 = 'CheckBox'; 50003 = 'ComboBox'; 50004 = 'Edit'; 50005 = 'Hyperlink'; 50007 = 'ListItem'; 50011 = 'MenuItem'; 50013 = 'RadioButton'; 50019 = 'TabItem'; 50024 = 'TreeItem'; 50029 = 'DataItem'; 50031 = 'SplitButton' }
+$conds = [AdaUiaInterop.IUIAutomationCondition[]]@($kinds.Keys | ForEach-Object { $u.CreatePropertyCondition(30003, $_) })
+$all = $root.FindAll(4, $u.CreateOrConditionFromArray($conds))
+$n = 0
+for ($i = 0; $i -lt $all.Length; $i++) {
+  try {
+    $e = $all.GetElement($i)
+    if ($e.CurrentIsOffscreen -or -not $e.CurrentIsEnabled) { continue }
+    $r = $e.CurrentBoundingRectangle
+    $w = $r.right - $r.left; $h = $r.bottom - $r.top
+    if ($w -lt 6 -or $h -lt 6 -or $w -gt 2400) { continue }
+    "$($r.left)\`t$($r.top)\`t$w\`t$h\`t$($kinds[$e.CurrentControlType]) $($e.CurrentName)"
+    $n++; if ($n -ge 400) { break }
+  } catch {}
+}`;
+
 async function clickableTargets(limit = 99): Promise<Omit<Target, "n">[]> {
   let rows: string[] = [];
   if (OS === "win32") {
+    // the native UI Automation first: it sees inside modern apps (new Notepad, Explorer, Settings),
+    // where the older .NET one sees only a couple of empty panes
+    try {
+      const native = await ps(NATIVE_UIA + NATIVE_TARGETS, {}, 45000);
+      const r = native.split(/\r?\n/).filter((l) => l.includes("\t"));
+      if (r.length) return targetsFrom(r, limit);
+    } catch (e) {
+      nativeUiaError = (e as Error).message.slice(0, 300);
+    }
     const out = await ps(
       `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
@@ -1497,7 +1559,7 @@ $kinds = @{}; foreach ($e in $all) { $k = $e.Current.ControlType.ProgrammaticNam
     targets = Math.max(targets, (await clickableTargets(99)).length);
   }
   const rows = await screenWords();
-  return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window };
+  return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window: window + (nativeUiaError ? `; native UI Automation: ${nativeUiaError}` : "") };
 }
 
 /** The words on the main screen ("x\ty\tw\th\tword" rows, "LINE" between lines), or null with no reader. */

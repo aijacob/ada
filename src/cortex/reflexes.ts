@@ -111,6 +111,10 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   const t = strip(text.toLowerCase().replace(/^[a-z]+,\s*/, (m) => (/^(please|hey|ok)/.test(m) ? m : "")));
   const out: Reflex[] = [];
 
+  // Reminders and timers: "remind me to call mum in 10 minutes", "remind me at 5 pm to stretch", "set a timer for 10 minutes"
+  const rem = reminderReflex(text);
+  if (rem) return [rem];
+
   // Keyboard and clicks by voice: "type hello world", "press control s", "click Save"
   const typed = text.trim().match(/^(?:(?:hey |ok )?ada[,\s]+)?(?:please\s+)?(?:type|type in|type out|dictate)[:,]?\s+(.{1,500})$/i);
   if (typed && !/^(a|an|the) (message|email|note|document|letter)\b/i.test(typed[1])) return [{ name: "type_text", args: { text: typed[1].replace(/[.]$/, "") } }];
@@ -217,4 +221,75 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
 
   if (/\b(my (computer|pc|laptop|system))\b.*\b(memory|ram|specs?|info|uptime)\b|\bsystem info\b/.test(t)) out.push({ name: "system_info", args: {} });
   return out;
+}
+
+const NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, "forty five": 45, fifty: 50, sixty: 60, ninety: 90, "half an": 0.5, half: 0.5 };
+const AMOUNT = "(\\d+(?:\\.\\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty five|forty|fifty|sixty|ninety|half an|half)";
+const UNIT = "(seconds?|secs?|minutes?|mins?|hours?|hrs?)";
+
+function minutesOf(n: string, unit: string): number {
+  const v = /^\d/.test(n) ? Number(n) : NUM[n.toLowerCase()] ?? NaN;
+  if (!Number.isFinite(v) || v <= 0) return NaN;
+  if (/^h/i.test(unit)) return v * 60;
+  if (/^s/i.test(unit)) return Math.max(1, Math.ceil(v / 60));
+  return v;
+}
+
+/** "5", "5 pm", "17:30", "5:30 p.m." as HH:MM (24h). */
+function clock(h: string, m: string | undefined, ap: string | undefined): string | null {
+  let hh = Number(h);
+  const mm = Number(m ?? 0);
+  if (hh > 23 || mm > 59) return null;
+  const pm = ap && /^p/i.test(ap);
+  const am = ap && /^a/i.test(ap);
+  if (pm && hh < 12) hh += 12;
+  if (am && hh === 12) hh = 0;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+/** A reminder or timer said in plain words, as a set_reminder call. */
+export function reminderReflex(text: string): Reflex | null {
+  const t = text.trim().replace(/^(?:(?:hey |ok |okay )?ada[,\s]+)?(?:please\s+|can you\s+|could you\s+)?/i, "").replace(/[.!?]+$/, "").replace(/\s+/g, " ");
+  // timers
+  const timer = new RegExp(`^(?:set|start) (?:a |an )?timer for ${AMOUNT} ${UNIT}$|^(?:a )?${AMOUNT} ${UNIT} timer$`, "i").exec(t);
+  if (timer) {
+    const n = timer[1] ?? timer[3], u = timer[2] ?? timer[4];
+    const mins = minutesOf(n, u);
+    if (Number.isFinite(mins)) return { name: "set_reminder", args: { text: `Your ${n} ${u.replace(/s$/, "")} timer is done`, in_minutes: mins } };
+  }
+  if (!/^(?:remind me|set (?:a |an )?reminder)\b/i.test(t)) return null;
+  // repeating ("every day", "each Monday", "weekdays") is a routine: the brain sets that up with schedule_task
+  if (/\b(every|each|daily|weekly|monthly|weekdays?|weekends?|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b/i.test(t)) return null;
+  const body = t.replace(/^(?:remind me|set (?:a |an )?reminder)\s*/i, "");
+  const what = (s: string) => s.replace(/^(?:to|that|about|for)\s+/i, "").replace(/^me to\s+/i, "").trim();
+  // "... in 10 minutes" / "in 10 minutes ..."
+  const rel = new RegExp(`(?:^|\\s)(?:in|after) ${AMOUNT} ${UNIT}(?:\\s|$)`, "i").exec(body);
+  if (rel) {
+    const mins = minutesOf(rel[1], rel[2]);
+    const rest = what((body.slice(0, rel.index) + " " + body.slice(rel.index + rel[0].length)).trim());
+    if (Number.isFinite(mins) && rest) return { name: "set_reminder", args: { text: rest, in_minutes: mins } };
+  }
+  // "... at 5 pm" / "at 17:30 ..." (optionally "tomorrow")
+  const abs = /(?:^|\s)at (\d{1,2})(?::(\d{2}))? ?(a\.?m\.?|p\.?m\.?)?(?:\s|$)/i.exec(body);
+  if (abs) {
+    let time = clock(abs[1], abs[2], abs[3]);
+    // "at 5" without am or pm: the next 5 o'clock (the evening one if the morning has passed)
+    if (time && !abs[3] && Number(abs[1]) >= 1 && Number(abs[1]) <= 11) {
+      const now = new Date();
+      const [h, m] = time.split(":").map(Number);
+      if (h * 60 + m <= now.getHours() * 60 + now.getMinutes() && (h + 12) * 60 + m > now.getHours() * 60 + now.getMinutes()) time = clock(String(h + 12), abs[2], undefined);
+    }
+    let rest = (body.slice(0, abs.index) + " " + body.slice(abs.index + abs[0].length)).trim();
+    const tomorrow = /\btomorrow\b/i.test(rest);
+    rest = what(rest.replace(/\btomorrow\b/i, "").replace(/\s+/g, " ").trim());
+    if (time && rest) {
+      const args: Record<string, unknown> = { text: rest, time };
+      if (tomorrow) {
+        const d = new Date(Date.now() + 86_400_000);
+        args.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+      return { name: "set_reminder", args };
+    }
+  }
+  return null;
 }

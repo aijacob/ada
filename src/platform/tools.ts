@@ -34,6 +34,20 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
       required: ["prompt", "when"],
     },
   },
+  set_reminder: {
+    name: "set_reminder",
+    description: "Remind the user of something later: at the time, ADA says it out loud and puts it in the inbox. Use this for reminders and timers (not schedule_task, which runs a job).",
+    parameters: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "What to remind them of, e.g. 'call mum' or 'your 10 minute timer is done'." },
+        in_minutes: { type: "number", description: "Minutes from now. Use this or time." },
+        time: { type: "string", description: "HH:MM (24h): today, or tomorrow if that time has passed." },
+        date: { type: "string", description: "YYYY-MM-DD, with time, for another day." },
+      },
+      required: ["text"],
+    },
+  },
   start_loop: {
     name: "start_loop",
     description: "Start working on a goal across many turns in the background (for example, research a topic thoroughly, or keep checking something until it changes). You will pick it up again every few minutes and report to the inbox when done.",

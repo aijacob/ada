@@ -1259,6 +1259,39 @@ function agentsSection(p: any) {
 
 
 /** Troubleshoot: ADA checks herself, fixes what she can, and explains the rest. */
+/** What the microphone picked up lately, and what ADA did with each: the quickest way to see why a voice command didn't work. */
+function heardSection(): HTMLElement {
+  const box = h("div", { class: "heard" });
+  const l = app.listener;
+  const fill = () => {
+    const items = [...(((window as any).__adaHeard ?? []) as { at: number; text: string; sent: string | null }[])].reverse();
+    const state = !l?.isLive
+      ? "The microphone is off: turn on hands-free (the button beside the message box) or hold Space to talk."
+      : `Listening${l.handsFree ? " hands-free" : ""}. Microphone level just now: ${Math.round((l.lastLevel ?? 0) * 1000)} (speech is usually 10 to 100).`;
+    box.replaceChildren(
+      h("p", { class: "muted" }, state),
+      items.length
+        ? h(
+            "ul",
+            { class: "heard-list" },
+            ...items.map((x) =>
+              h(
+                "li",
+                null,
+                h("span", { class: "muted" }, new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), " "),
+                `“${x.text}” `,
+                h("b", null, x.sent === null ? "ignored (no “Ada” at the start)" : `sent: “${x.sent}”`),
+              ),
+            ),
+          )
+        : h("p", { class: "muted" }, "Nothing heard yet. Say “Ada, what time is it?” and it shows up here."),
+    );
+  };
+  fill();
+  const timer = setInterval(() => (box.isConnected ? fill() : clearInterval(timer)), 1500);
+  return sec("What I heard", "Each thing the microphone picked up and what ADA did with it. If your words come out wrong here, try Settings › Hands-free › Teach ADA how you say her name, or move closer to the microphone.", box);
+}
+
 function troubleshootTab(body: HTMLElement) {
   const list = h("div", { class: "health" });
   const say = h("p", { class: "muted" }, "Checking…");
@@ -1313,6 +1346,7 @@ function troubleshootTab(body: HTMLElement) {
       list,
       answer,
     ),
+    heardSection(),
     sec(
       "Report a problem",
       "A report of these checks and the last log lines, with keys and passwords removed.",

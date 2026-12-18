@@ -72,6 +72,10 @@ If the computer feels slow: Settings › About › Performance › Light (the de
 
 "Type hello world" types into the window in front. "Press control s", "press alt f4", "press windows", "hit enter" press keys. "Click Save" or "click on Downloads" clicks a button or link by its name. These run straight away, with any brain. Anything that sends, pays or deletes still asks first.
 
+## Reminders and timers
+
+"Remind me to call mum in 10 minutes", "remind me at 5 pm to stretch", "remind me to send the invoice tomorrow at 9:30" and "set a timer for 10 minutes" are set straight away, with any brain, and never ask first. When it's time, ADA says it out loud and puts it in the inbox (Console › Automations lists them). For something that repeats ("every weekday at 9"), ask the same way: that becomes a routine, which asks first.
+
 ## Browsing
 
 Websites by name open at once: YouTube, Gmail, Google, Maps, Drive, LinkedIn, Instagram, GitHub, ChatGPT, WhatsApp Web and more, or any address ("open oldport.ae").

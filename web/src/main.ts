@@ -11,7 +11,7 @@ import { runSetup, setupNeeded } from "./app/setup";
 import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { Stage } from "./figure/stage";
-import { learnedNames } from "./app/wakename";
+import { fuzzyName, learnedNames } from "./app/wakename";
 
 export interface Character {
   id: string;
@@ -103,6 +103,7 @@ function sayAsAda(text: string) {
   app.speaker.say(c.id, text, c.voice);
 }
 (window as any).__adaRunSetup = () => runSetup({ app, say: sayAsAda });
+(window as any).__adaOpenPanel = (name: string, tab?: string) => openPanel(name, tab);
 
 /* ---------------- layout ---------------- */
 
@@ -586,6 +587,17 @@ function settle() {
 
 /* ---------------- listening ---------------- */
 
+/**
+ * The last things the microphone picked up and what came of them, for Settings › Troubleshoot
+ * ("What I heard") and the desktop app's voice check.
+ */
+const heardLog: { at: number; text: string; sent: string | null }[] = [];
+(window as any).__adaHeard = heardLog;
+function noteHeard(text: string, sent: string | null) {
+  heardLog.push({ at: Date.now(), text, sent });
+  if (heardLog.length > 20) heardLog.shift();
+}
+
 let listenWas = false;
 app.listener = new Listener({
   onInterim: (t) => {
@@ -597,6 +609,7 @@ app.listener = new Listener({
     if (dictation.on) return dictation.hear(t);
     if (!app.listener.handsFree) app.listener.stop();
     const heard = wake.filter(t);
+    noteHeard(t, heard);
     if (heard === null) return;
     if (dictation.start(heard)) return;
     say(heard);
@@ -668,6 +681,12 @@ const wake = {
       }
       (window as any).adaDesktop?.wake?.();
       return rest;
+    }
+    // the recogniser garbled her name a little ("data, what time is it", "a data what time is it")
+    const near = fuzzyName(t, ["ada", ...app.cast().map((c) => c.name.toLowerCase())]);
+    if (near) {
+      (window as any).adaDesktop?.wake?.();
+      return near;
     }
     if (followUp) return t;
     // not for her: show what she heard, so it's clear she's listening

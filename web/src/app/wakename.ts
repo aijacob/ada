@@ -103,3 +103,46 @@ export function teachNameControl(listener: { setPaused(p: boolean): void; transc
   show();
   return h("div", { class: "teach-name" }, h("div", { class: "rowx" }, btn, forget), status);
 }
+
+/** Letters apart (edits to turn one word into the other). */
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cur = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+  }
+  return d[b.length];
+}
+
+// real words one letter away from "Ada" (and friends) that start ordinary sentences
+const NOT_HER = new Set("and add had odd aid age ago are art ate aha adam adams dad day sad bad mad made fade jade wade dada ad an at as ask any area idea need did old anna anne ella emma else eye ode dude done dome dose".split(" "));
+const FILLER = new Set("hey hi hay ok okay um uh uhh so well oh hello yo".split(" "));
+
+/**
+ * Her name as the recogniser sometimes garbles it: one letter off ("data", "oda", "adda") or split in
+ * two ("a data", "ah da"). Returns what was said after the name, or null if it doesn't start with her name.
+ * Only the real names count here (not every spelling), and common words that start sentences never do.
+ */
+export function fuzzyName(text: string, names: string[]): string | null {
+  const words = text.trim().split(/\s+/);
+  const clean = (w: string) => w.toLowerCase().replace(/[^\p{L}]/gu, "");
+  let i = 0;
+  while (i < words.length - 1 && i < 2 && FILLER.has(clean(words[i]))) i++;
+  const w1 = clean(words[i] ?? ""), w2 = clean(words[i + 1] ?? "");
+  const near = (w: string) =>
+    w.length >= 3 &&
+    w.length <= 5 &&
+    !NOT_HER.has(w) &&
+    (names.some((n) => n.length >= 3 && distance(w, n) <= 1) ||
+      // two letters off, shaped like her name: "data", "odda", "adha"
+      (w.length >= 4 && /^[aeiod][a-z]*[aeh]$/.test(w) && distance(w, "ada") <= 2));
+  // split in two: "a data", "ah da", "uh dah"
+  if (/^(a|ah|aa|uh|eh|oh|e)$/.test(w1) && /^(da|dah|dha|ta|tha|data|dar|der)$/.test(w2)) return words.slice(i + 2).join(" ").replace(/^[\s,.:;!?-]+/, "");
+  if (near(w1)) return words.slice(i + 1).join(" ").replace(/^[\s,.:;!?-]+/, "");
+  return null;
+}

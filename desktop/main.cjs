@@ -10,8 +10,8 @@ const startup = require("./startup.cjs");
 // CI can switch the smoke test on from the command line too: an installed Store package
 // is started by Windows and doesn't inherit the environment
 for (const arg of process.argv) {
-  const m = /^--ada-smoke(-ms)?=(.+)$/.exec(arg);
-  if (m) process.env[m[1] ? "ADA_SMOKE_MS" : "ADA_SMOKE"] = m[2];
+  const m = /^--ada-smoke(-ms|-audio)?=(.+)$/.exec(arg);
+  if (m) process.env[m[1] === "-ms" ? "ADA_SMOKE_MS" : m[1] === "-audio" ? "ADA_SMOKE_AUDIO" : "ADA_SMOKE"] = m[2];
 }
 
 const ROOT = app.isPackaged ? path.join(process.resourcesPath, "ada") : path.resolve(__dirname, "..");
@@ -21,6 +21,7 @@ const SHORTCUT = "CommandOrControl+Shift+Space";
 const TALK = "Control+Alt+Space";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+
 
 // Everything ADA's desktop app does at startup goes to a log file you can send if something is wrong:
 // Windows %APPDATA%\ADA\logs\main.log, Mac ~/Library/Logs/ADA/main.log.
@@ -679,6 +680,39 @@ app.whenReady().then(async () => {
         log(`speech self-test ${r && r.ok ? "ok" : "FAILED"}: ${JSON.stringify(r)}`);
       } catch (e) {
         log("speech self-test FAILED:", e);
+      }
+      // the voice check: a recording ("Ada, what time is it?") becomes the microphone, and goes through
+      // ADA's own capture, speech detection, recogniser and wake word, hands-free. (Chromium's
+      // play-a-file-as-the-microphone switch doesn't reach Electron's audio process: that gave silence.)
+      if (process.env.ADA_SMOKE_AUDIO) {
+        const wav = require("node:fs").readFileSync(process.env.ADA_SMOKE_AUDIO).toString("base64");
+        await win.webContents
+          .executeJavaScript(
+            `(async () => {
+              const bytes = Uint8Array.from(atob(${JSON.stringify(wav)}), (c) => c.charCodeAt(0)).buffer;
+              const ctx = new AudioContext();
+              const buf = await ctx.decodeAudioData(bytes);
+              const dest = ctx.createMediaStreamDestination();
+              const play = () => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
+              play();
+              navigator.mediaDevices.getUserMedia = async () => dest.stream;
+              const l = window.ada.listener;
+              l.stop();
+              l.handsFree = true;
+              await l.start(false);
+              return true;
+            })()`,
+          )
+          .catch((e) => log("voice check: couldn't set up the recording:", e));
+        let heard = [];
+        for (let i = 0; i < 120; i++) {
+          heard = await win.webContents.executeJavaScript("JSON.stringify(window.__adaHeard || [])").then(JSON.parse).catch(() => []);
+          if (heard.some((x) => x.sent && /time/i.test(x.sent))) break;
+          await new Promise((ok) => setTimeout(ok, 1000));
+        }
+        const hit = heard.find((x) => x.sent && /time/i.test(x.sent));
+        const state = await win.webContents.executeJavaScript("JSON.stringify({ live: window.ada?.listener?.isLive, handsFree: window.ada?.listener?.handsFree, level: window.ada?.listener?.lastLevel })").catch(() => "{}");
+        log(hit ? `voice command ok: heard "${hit.text}", sent "${hit.sent}"` : `voice command FAILED: heard ${JSON.stringify(heard)} ${state}`);
       }
       quitting = true;
       app.quit();

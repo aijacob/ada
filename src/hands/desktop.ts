@@ -1306,11 +1306,11 @@ export function targetsFrom(rows: string[], limit = 99): Omit<Target, "n">[] {
  * The native UI Automation (UIAutomationCore), for PowerShell. Its interop is built once from the
  * system's own type library and kept in ADA's folder; no download, nothing installed.
  */
-const NATIVE_UIA = `if (-not ('AdaUiaInterop.CUIAutomation8Class' -as [type])) {
-  $core = Join-Path $env:WINDIR 'System32\\UIAutomationCore.dll'
-  $ver = (Get-Item $core).VersionInfo.FileVersion -replace '[^0-9.]', ''
-  $dir = Join-Path $env:LOCALAPPDATA ('ADA\\uia\\' + $ver)
-  $dll = Join-Path $dir 'AdaUiaInterop.dll'
+const NATIVE_UIA = `$core = Join-Path $env:WINDIR 'System32\\UIAutomationCore.dll'
+$ver = (Get-Item $core).VersionInfo.FileVersion -replace '[^0-9.]', ''
+$dir = Join-Path $env:LOCALAPPDATA ('ADA\\uia\\' + $ver)
+$dll = Join-Path $dir 'AdaUiaInterop.dll'
+if (-not ('AdaNative' -as [type])) {
   if (-not (Test-Path $dll)) {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     if (-not ('AdaTlb' -as [type])) {
@@ -1330,10 +1330,8 @@ public static class AdaTlb {
     }
     [AdaTlb]::Make($core, $dir)
   }
-  Add-Type -Path $dll
-}
-if (-not ('AdaNative' -as [type])) {
-  $ref = [AdaUiaInterop.CUIAutomation8Class].Assembly.Location
+  # compile against the file on disk (a copy just made in memory has no path to give the compiler)
+  $ref = $dll
   $Error.Clear()
   try {
   Add-Type -ReferencedAssemblies $ref -TypeDefinition @"

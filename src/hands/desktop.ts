@@ -1459,15 +1459,7 @@ foreach ($e in $all) {
 export async function showNumbers(): Promise<string> {
   if (!state.hooks.draw) throw new Error("numbers on the screen need the ADA desktop app");
   await aside();
-  let items = await clickableTargets(99);
-  // browsers and Electron apps switch their accessibility on when first asked: ask again
-  if (items.length < 3) {
-    await new Promise((r) => setTimeout(r, 700));
-    const again = await clickableTargets(99);
-    if (again.length > items.length) items = again;
-  }
-  // nothing exposed (a game, a remote desktop, a canvas app): number the words on the screen instead
-  if (!items.length) items = await wordTargets(99);
+  const { items } = await numberTargets();
   if (!items.length) throw new Error("I can't find anything to number in the window in front");
   numbered = items.map((t, i) => ({ ...t, n: i + 1 }));
   numberedAt = Date.now();
@@ -1555,6 +1547,20 @@ export async function findText(want: string): Promise<{ x: number; y: number; te
   return rows ? matchText(rows, want) : null;
 }
 
+/** What "show numbers" numbers: the window's controls, or failing that the lines of words on the screen. */
+async function numberTargets(): Promise<{ items: Omit<Target, "n">[]; from: "controls" | "words" }> {
+  let items = await clickableTargets(99);
+  // browsers and Electron apps switch their accessibility on when first asked: ask again
+  if (items.length < 3) {
+    await new Promise((r) => setTimeout(r, 700));
+    const again = await clickableTargets(99);
+    if (again.length > items.length) items = again;
+  }
+  if (items.length) return { items, from: "controls" };
+  // nothing exposed (a game, a remote desktop, a canvas app): number the words on the screen instead
+  return { items: await wordTargets(99), from: "words" };
+}
+
 /** Each line of words on the screen as something to click, for windows that expose no controls. */
 async function wordTargets(limit: number): Promise<Omit<Target, "n">[]> {
   const rows = await screenWords().catch(() => null);
@@ -1579,7 +1585,7 @@ async function wordTargets(limit: number): Promise<Omit<Target, "n">[]> {
 }
 
 /** For the desktop app's self-check: can ADA number the window in front, and read the screen? */
-export async function handsCheck(): Promise<{ targets: number; words: number | null; window?: string }> {
+export async function handsCheck(): Promise<{ targets: number; from: string; words: number | null; window?: string }> {
   let window = "";
   if (OS === "win32")
     window = await ps(
@@ -1594,15 +1600,12 @@ $kinds = @{}; foreach ($e in $all) { $k = $e.Current.ControlType.ProgrammaticNam
       {},
       30000,
     ).catch((e: Error) => `couldn't look: ${e.message}`);
-  let targets = (await clickableTargets(99)).length;
-  if (targets < 3) {
-    await new Promise((r) => setTimeout(r, 700));
-    targets = Math.max(targets, (await clickableTargets(99)).length);
-  }
+  const numbered = await numberTargets();
+  const targets = numbered.items.length;
   const rows = await screenWords();
   let native = "";
   if (OS === "win32") native = await ps(NATIVE_UIA + "[AdaNativeBoot]::Init($dll)\n[AdaNative]::Summary([AdaU]::GetForegroundWindow())", {}, 45000).catch((e: Error) => `failed: ${e.message}`);
-  return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window: window + `; native sees ${native}` + (nativeUiaError ? `; native UI Automation: ${nativeUiaError}` : "") };
+  return { targets, from: numbered.from, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window: window + `; native sees ${native}` + (nativeUiaError ? `; native UI Automation: ${nativeUiaError}` : "") };
 }
 
 /** The words on the main screen ("x\ty\tw\th\tword" rows, "LINE" between lines), or null with no reader. */

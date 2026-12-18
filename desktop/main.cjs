@@ -746,8 +746,11 @@ app.whenReady().then(async () => {
       }
       try {
         const r = await Promise.race([serverMod.handsCheck(), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 90000))]);
-        const detail = `${r.targets} things to number, ${r.words === null ? "no screen reader" : `${r.words} words read`}${r.window ? `; window in front: ${r.window}` : ""}`;
-        log(process.platform === "win32" && r.targets < 2 ? `hands check FAILED: ${detail}` : `hands check ok: ${detail}`);
+        const detail = `${r.targets} things to number (from the ${r.from}), ${r.words === null ? "no screen reader" : `${r.words} words read`}${r.window ? `; window in front: ${r.window}` : ""}`;
+        // a CI machine has no interactive session, so UI Automation sees only plain panes there and the
+        // numbers come from the words on the screen; a real desktop gives the controls themselves
+        const bad = process.platform === "win32" && (r.targets < 2 || /native sees failed/.test(r.window || ""));
+        log(bad ? `hands check FAILED: ${detail}` : `hands check ok: ${detail}`);
       } catch (e) {
         log("hands check FAILED:", e && e.message ? e.message : e);
       }

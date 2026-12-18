@@ -21,12 +21,7 @@ const SHORTCUT = "CommandOrControl+Shift+Space";
 const TALK = "Control+Alt+Space";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
-// CI voice check: a recording plays as the microphone, so a spoken command goes through the real app
-if (process.env.ADA_SMOKE && process.env.ADA_SMOKE_AUDIO) {
-  app.commandLine.appendSwitch("use-fake-device-for-media-stream");
-  app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
-  app.commandLine.appendSwitch("use-file-for-fake-audio-capture", process.env.ADA_SMOKE_AUDIO);
-}
+
 
 // Everything ADA's desktop app does at startup goes to a log file you can send if something is wrong:
 // Windows %APPDATA%\ADA\logs\main.log, Mac ~/Library/Logs/ADA/main.log.
@@ -686,8 +681,29 @@ app.whenReady().then(async () => {
       } catch (e) {
         log("speech self-test FAILED:", e);
       }
-      // the voice check: the recording says "Ada, what time is it?" into the microphone, hands-free
+      // the voice check: a recording ("Ada, what time is it?") becomes the microphone, and goes through
+      // ADA's own capture, speech detection, recogniser and wake word, hands-free. (Chromium's
+      // play-a-file-as-the-microphone switch doesn't reach Electron's audio process: that gave silence.)
       if (process.env.ADA_SMOKE_AUDIO) {
+        const wav = require("node:fs").readFileSync(process.env.ADA_SMOKE_AUDIO).toString("base64");
+        await win.webContents
+          .executeJavaScript(
+            `(async () => {
+              const bytes = Uint8Array.from(atob(${JSON.stringify(wav)}), (c) => c.charCodeAt(0)).buffer;
+              const ctx = new AudioContext();
+              const buf = await ctx.decodeAudioData(bytes);
+              const dest = ctx.createMediaStreamDestination();
+              const play = () => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
+              play();
+              navigator.mediaDevices.getUserMedia = async () => dest.stream;
+              const l = window.ada.listener;
+              l.stop();
+              l.handsFree = true;
+              await l.start(false);
+              return true;
+            })()`,
+          )
+          .catch((e) => log("voice check: couldn't set up the recording:", e));
         let heard = [];
         for (let i = 0; i < 120; i++) {
           heard = await win.webContents.executeJavaScript("JSON.stringify(window.__adaHeard || [])").then(JSON.parse).catch(() => []);

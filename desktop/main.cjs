@@ -723,11 +723,29 @@ app.whenReady().then(async () => {
         log(hit ? `voice command ok: heard "${hit.text}", sent "${hit.sent}"` : `voice command FAILED: heard ${JSON.stringify(heard)} ${state}`);
       }
       // the hands check: numbering the window in front (UI Automation / Accessibility) and reading the screen (OCR)
+      // on Windows, a real Notepad window in front, so there are menus and a text box to number
+      let notepad = null;
+      if (process.platform === "win32") {
+        try {
+          notepad = require("node:child_process").spawn("notepad.exe", [], { detached: false, stdio: "ignore" });
+          await new Promise((ok) => setTimeout(ok, 3000));
+          await serverMod.focusWindowFor?.("Notepad");
+          await new Promise((ok) => setTimeout(ok, 800));
+        } catch (e) {
+          log("hands check: couldn't open Notepad:", e && e.message ? e.message : e);
+        }
+      }
       try {
         const r = await Promise.race([serverMod.handsCheck(), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 90000))]);
-        log(`hands check ok: ${r.targets} things to number, ${r.words === null ? "no screen reader" : `${r.words} words read`}`);
+        const detail = `${r.targets} things to number, ${r.words === null ? "no screen reader" : `${r.words} words read`}`;
+        log(process.platform === "win32" && r.targets < 2 ? `hands check FAILED: ${detail}` : `hands check ok: ${detail}`);
       } catch (e) {
         log("hands check FAILED:", e && e.message ? e.message : e);
+      }
+      try {
+        if (notepad) require("node:child_process").execFileSync("taskkill", ["/F", "/IM", "notepad.exe"], { stdio: "ignore" });
+      } catch {
+        /* already gone */
       }
       quitting = true;
       app.quit();

@@ -940,4 +940,4 @@ export function startServer(o: ServerOptions) {
 // for the desktop app: the headset remote's gesture logic and the media keys it passes on
 export { PressCounter, actionFor, passThroughKey } from "./hands/remote.js";
 export { media as sendMediaKey } from "./hands/desktop.js";
-export { handsCheck } from "./hands/desktop.js";
+export { handsCheck, focusWindow as focusWindowFor } from "./hands/desktop.js";

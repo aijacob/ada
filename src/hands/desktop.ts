@@ -1347,7 +1347,15 @@ foreach ($e in $all) {
 export async function showNumbers(): Promise<string> {
   if (!state.hooks.draw) throw new Error("numbers on the screen need the ADA desktop app");
   await aside();
-  const items = await clickableTargets(99);
+  let items = await clickableTargets(99);
+  // browsers and Electron apps switch their accessibility on when first asked: ask again
+  if (items.length < 3) {
+    await new Promise((r) => setTimeout(r, 700));
+    const again = await clickableTargets(99);
+    if (again.length > items.length) items = again;
+  }
+  // nothing exposed (a game, a remote desktop, a canvas app): number the words on the screen instead
+  if (!items.length) items = await wordTargets(99);
   if (!items.length) throw new Error("I can't find anything to number in the window in front");
   numbered = items.map((t, i) => ({ ...t, n: i + 1 }));
   numberedAt = Date.now();
@@ -1435,9 +1443,36 @@ export async function findText(want: string): Promise<{ x: number; y: number; te
   return rows ? matchText(rows, want) : null;
 }
 
+/** Each line of words on the screen as something to click, for windows that expose no controls. */
+async function wordTargets(limit: number): Promise<Omit<Target, "n">[]> {
+  const rows = await screenWords().catch(() => null);
+  if (!rows) return [];
+  const out: string[] = [];
+  let line: string[] = [];
+  const flush = () => {
+    const ws = line.map((r) => r.split("\t")).filter((p) => p.length >= 5);
+    line = [];
+    if (!ws.length) return;
+    const xs = ws.map((p) => Number(p[0])), ys = ws.map((p) => Number(p[1]));
+    const x2 = Math.max(...ws.map((p) => Number(p[0]) + Number(p[2]))), y2 = Math.max(...ws.map((p) => Number(p[1]) + Number(p[3])));
+    const text = ws.map((p) => p.slice(4).join(" ")).join(" ");
+    if (text.replace(/[^\p{L}\p{N}]/gu, "").length >= 2) out.push([Math.min(...xs), Math.min(...ys), x2 - Math.min(...xs), y2 - Math.min(...ys), `Text ${text}`].join("\t"));
+  };
+  for (const r of rows) {
+    if (r.trim() === "LINE") flush();
+    else if (r.trim()) line.push(r);
+  }
+  flush();
+  return targetsFrom(out, limit);
+}
+
 /** For the desktop app's self-check: can ADA number the window in front, and read the screen? */
 export async function handsCheck(): Promise<{ targets: number; words: number | null }> {
-  const targets = (await clickableTargets(99)).length;
+  let targets = (await clickableTargets(99)).length;
+  if (targets < 3) {
+    await new Promise((r) => setTimeout(r, 700));
+    targets = Math.max(targets, (await clickableTargets(99)).length);
+  }
   const rows = await screenWords();
   return { targets, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null };
 }

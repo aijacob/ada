@@ -418,8 +418,33 @@ const PS_PRELUDE = `$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not ([System.Management.Automation.PSTypeName]'AdaU').Type) {
 Add-Type @"
-using System; using System.Text; using System.Runtime.InteropServices;
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
 public static class AdaU {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // reads a window's title without asking the window itself, so a busy or frozen app can't hold ADA up
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int InternalGetWindowText(IntPtr h, StringBuilder s, int n);
+  public static string Title(IntPtr h) { var sb = new StringBuilder(400); InternalGetWindowText(h, sb, 400); return sb.ToString(); }
+  /** The open windows, "process<TAB>title" per line: visible, top-level, with a title. */
+  public static string Windows() {
+    var names = new Dictionary<uint, string>();
+    var lines = new List<string>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || (GetWindowLong(h, -20) & 0x80) != 0) return true;
+      string t = Title(h);
+      if (t.Length == 0) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      string n;
+      if (!names.TryGetValue(pid, out n)) { try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; } names[pid] = n; }
+      lines.Add(n + "\\t" + t.Replace("\\t", " ").Replace("\\n", " "));
+      return true;
+    }, IntPtr.Zero);
+    return string.Join("\\n", lines);
+  }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, UIntPtr e);
@@ -433,15 +458,6 @@ public static class AdaU {
 "@
 }
 [AdaU]::SetProcessDPIAware() | Out-Null
-# UI Automation in PowerShell only sees inside ordinary Windows controls (menus, buttons, text boxes)
-# once their client-side providers are registered; without them a window is just a couple of panes
-if (-not $global:AdaUia) {
-  $global:AdaUia = 1
-  try {
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders
-    [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly([UIAutomationClientsideProviders.UIAutomationClientSideProviders].Assembly.GetName())
-  } catch {}
-}
 `;
 
 /** After an action: which window is in front now (Windows reads it in the same script). */
@@ -498,9 +514,7 @@ export function frontWindow(): Promise<string> {
 async function readFrontWindow(): Promise<string> {
   try {
     if (OS === "win32") {
-      const out = await ps(`$fb = New-Object System.Text.StringBuilder 400
-[AdaU]::GetWindowText([AdaU]::GetForegroundWindow(), $fb, 400) | Out-Null
-$fb.ToString()`);
+      const out = await ps(`[AdaU]::Title([AdaU]::GetForegroundWindow())`, {}, 8000);
       return out.trim();
     }
     if (OS === "darwin")
@@ -1141,7 +1155,9 @@ export function listWindows(): Promise<string[]> {
 }
 async function readWindows(): Promise<string[]> {
   if (OS === "win32") {
-    const out = await ps(`Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)\`t$($_.MainWindowTitle)" }`);
+    // one pass over the windows (asking every process for its main window took seconds, and a
+    // frozen app could hold the helper for good)
+    const out = await ps(`[AdaU]::Windows()`, {}, 8000);
     return out.split(/\r?\n/).filter(Boolean).map((l) => l.replace("\t", ": "));
   }
   if (OS === "darwin") {

@@ -729,10 +729,10 @@ app.whenReady().then(async () => {
         try {
           notepad = require("node:child_process").spawn("notepad.exe", [], { detached: false, stdio: "ignore" });
           await new Promise((ok) => setTimeout(ok, 3000));
-          log("hands check:", await serverMod.focusWindowFor("notepad").catch((e) => `couldn't bring Notepad forward: ${e.message}`));
+          log("numbers setup:", await serverMod.focusWindowFor("notepad").catch((e) => `couldn't bring Notepad forward: ${e.message}`));
           await new Promise((ok) => setTimeout(ok, 800));
         } catch (e) {
-          log("hands check: couldn't open Notepad:", e && e.message ? e.message : e);
+          log("numbers setup: couldn't open Notepad:", e && e.message ? e.message : e);
         }
       }
       try {

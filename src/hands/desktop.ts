@@ -1335,7 +1335,15 @@ public static class AdaTlb {
   $Error.Clear()
   try {
   Add-Type -ReferencedAssemblies $ref -TypeDefinition @"
-using System; using System.Collections.Generic; using AdaUiaInterop;
+using System; using System.Collections.Generic; using System.Reflection; using AdaUiaInterop;
+public static class AdaNativeBoot {
+  static string path;
+  public static void Init(string p) {
+    if (path != null) return;
+    path = p;
+    AppDomain.CurrentDomain.AssemblyResolve += (s, e) => new AssemblyName(e.Name).Name == "AdaUiaInterop" ? Assembly.LoadFrom(path) : null;
+  }
+}
 public static class AdaNative {
   static readonly Dictionary<int, string> Kinds = new Dictionary<int, string> {
     {50000, "Button"}, {50002, "CheckBox"}, {50003, "ComboBox"}, {50004, "Edit"}, {50005, "Hyperlink"}, {50007, "ListItem"},
@@ -1372,7 +1380,8 @@ public static class AdaNative {
 let nativeUiaError = "";
 
 /** Clickable things in the window in front, with the native UI Automation: "x\ty\tw\th\tKind Name" rows. */
-const NATIVE_TARGETS = `[AdaNative]::Targets([AdaU]::GetForegroundWindow(), 400)`;
+const NATIVE_TARGETS = `[AdaNativeBoot]::Init($dll)
+[AdaNative]::Targets([AdaU]::GetForegroundWindow(), 400)`;
 
 async function clickableTargets(limit = 99): Promise<Omit<Target, "n">[]> {
   let rows: string[] = [];

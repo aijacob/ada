@@ -5,7 +5,14 @@ name: Desktop apps
 on:
   push:
     tags: ["v*"]
+  # By hand, the Mac build is off unless ticked: GitHub often has no Mac machine free, gives up after
+  # 15 minutes and marks the whole run as failed. Releases always build it.
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Build for Mac too
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -15,11 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            script: dist:win
-          - os: macos-latest
-            script: dist:mac
+        include: ${{ fromJSON((github.event_name == 'push' || inputs.mac) && '[{"os":"windows-latest","script":"dist:win"},{"os":"macos-latest","script":"dist:mac"}]' || '[{"os":"windows-latest","script":"dist:win"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

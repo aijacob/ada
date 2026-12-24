@@ -95,7 +95,7 @@ test("camera words, said or typed", () => {
 });
 
 test("the camera is private: off by default, kept off the network, and no usage reporting", () => {
-  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(read("web/src/app/camera.ts"), /agreed: false,\n\s+on: false,/);
   assert.match(read("web/src/app/camera.ts"), /tellBrain: false/);
   for (const f of ["web/src/app/camera.ts", "src/sight.ts"]) assert.doesNotMatch(read(f), /fetch\(|api\.(put|post)|link\.send|toDataURL|toBlob|MediaRecorder/, f);

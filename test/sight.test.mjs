@@ -96,7 +96,7 @@ test("camera words, said or typed", () => {
 
 test("the camera is private: off by default, kept off the network, and no usage reporting", () => {
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
-  assert.match(read("web/src/app/camera.ts"), /agreed: false,\n\s+on: false,/);
+  assert.match(read("web/src/app/camera.ts"), /agreed: false,\r?\n\s+on: false,/);
   assert.match(read("web/src/app/camera.ts"), /tellBrain: false/);
   for (const f of ["web/src/app/camera.ts", "src/sight.ts"]) assert.doesNotMatch(read(f), /fetch\(|api\.(put|post)|link\.send|toDataURL|toBlob|MediaRecorder/, f);
   // from version 1.0 the vision library reports usage to Google: stay on one that doesn't

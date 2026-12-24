@@ -7,6 +7,8 @@ import type { Appearance } from "../../../src/types";
 import { LightFigure, strokeGeometry, type StrokeItem } from "./figure";
 import { cubic, resample, rng } from "./genome";
 import { skyFrag, skyVert, strokeFrag, strokeVert } from "./shaders";
+import { Backdrop } from "./backdrop";
+import { LOOK, type Look } from "./look";
 
 const WORLD_H = 2.5; // visible world units, top to bottom
 
@@ -24,8 +26,8 @@ export const PERF: Record<PerfMode | "software", Perf> = {
 };
 
 /**
- * The stage: a nebula sky, drifting silk ribbons, bloom, and one to four
- * light figures laid out side by side. Inactive characters dim and turn
+ * The stage, back to front: a nebula sky, a digital Himalaya, a ring of light,
+ * and one to four light figures laid out side by side, with bloom over it all. Inactive characters dim and turn
  * toward whoever is speaking.
  */
 export class Stage {
@@ -57,6 +59,11 @@ export class Stage {
   private activeUntil = 0;
   private focused = true;
   private lastFrame = 0;
+  private backdrop: Backdrop;
+  private look: Look = LOOK;
+  private compact = false;
+  private previewing = 0;
+  private pretend: (() => number) | null = null;
 
   /** Keep figures centred in the visible area when a side panel covers part of the screen. */
   setInset(rightPx: number) {
@@ -85,6 +92,9 @@ export class Stage {
       uAccent: { value: new THREE.Color("#ffb347") },
       uAspect: { value: 1 },
       uEnergy: { value: 1 },
+      uStars: { value: 1 },
+      uHalo: { value: new THREE.Vector4(0, 0.3, 0.6, 0) },
+      uDawn: { value: 1 },
     };
     this.sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: this.skyU, vertexShader: skyVert, fragmentShader: skyFrag, depthWrite: false, depthTest: false }));
     this.sky.frustumCulled = false;
@@ -118,6 +128,10 @@ export class Stage {
       uMoodBright: { value: 1 },
       uGlow: { value: 0.3 },
     };
+
+    this.backdrop = new Backdrop({ bg: this.skyU.uBg, primary: this.skyU.uPrimary, accent: this.skyU.uAccent, time: this.skyU.uTime }, this.software ? "low" : "high");
+    this.skyU.uHalo.value = this.backdrop.halo;
+    this.scene.add(this.backdrop.group);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -165,6 +179,67 @@ export class Stage {
     this.resize();
   }
 
+  /** The look: scenery, ring, figure or orb, and every slider of the Design dial. */
+  setLook(look: Look) {
+    this.look = look;
+    this.applyLook();
+    this.layout();
+    this.poke(1500);
+  }
+
+  /** In the small corner window ADA stands alone: no mountains there. */
+  setCompact(on: boolean) {
+    this.compact = on;
+    this.applyLook();
+  }
+
+  private applyLook() {
+    const look = this.compact ? { ...this.look, scenery: "nebula" as const, ring: false } : this.look;
+    this.backdrop.apply(look);
+    // the drifting silk lines belong to the plain sky; over the mountains they'd only clutter
+    if (this.ribbons) this.ribbons.visible = look.scenery === "nebula";
+    this.skyU.uStars.value = look.stars;
+    this.skyU.uDawn.value = look.scenery === "himalaya" ? 1 : 0;
+    for (const f of this.figures.values()) f.visible = look.body === "figure";
+  }
+
+  /** How loud the microphone is right now (0..1), while ADA listens. */
+  mic: () => number = () => 0;
+
+  /** The loudness on show: the microphone, or a made-up voice while the Look panel tries one. */
+  get hearing(): number {
+    return (this.pretend ?? this.mic)();
+  }
+
+  /** The ring's middle and size on the screen, in pixels (the live map is drawn around it). */
+  ringOnScreen(): { x: number; y: number; r: number; inset: number } {
+    const w = this.host.clientWidth || window.innerWidth,
+      height = this.host.clientHeight || window.innerHeight;
+    return { x: (w - this.insetPx) / 2, y: height * 0.42, r: Math.min(height * 0.3, (w - this.insetPx) * 0.3), inset: this.insetPx };
+  }
+
+  /** Show one of her states for a few seconds (the Look panel's "Try it"). */
+  preview(state: "idle" | "listening" | "thinking" | "talking", seconds = 5) {
+    const f = this.figures.get(this.active ?? "") ?? this.figures.get(this.order[0] ?? "");
+    if (!f) return;
+    clearInterval(this.previewing);
+    const before = f.state === state ? "idle" : f.state;
+    const until = performance.now() + seconds * 1000;
+    f.setState(state);
+    this.poke(seconds * 1000 + 500);
+    // a made-up voice: syllables inside phrases
+    const voice = () => Math.max(0, Math.sin(performance.now() / 700) * 0.5 + 0.6) * (0.35 + 0.65 * Math.abs(Math.sin(performance.now() / 95) * Math.sin(performance.now() / 61)));
+    this.pretend = state === "listening" ? voice : null;
+    this.previewing = window.setInterval(() => {
+      if (state === "talking") f.setTalk(voice());
+      if (performance.now() < until && f.state === state) return;
+      clearInterval(this.previewing);
+      this.pretend = null;
+      f.setTalk(0);
+      if (f.state === state) f.setState(before);
+    }, 50);
+  }
+
   /** Something is happening (talking, listening, the pointer moved): draw at full rate for a while. */
   poke(ms = 3000) {
     this.activeUntil = Math.max(this.activeUntil, performance.now() + ms);
@@ -192,6 +267,7 @@ export class Stage {
     this.camera.updateProjectionMatrix();
     this.skyU.uAspect.value = aspect;
     this.buildRibbons(aspect);
+    this.applyLook();
     this.layout();
   }
 
@@ -203,9 +279,10 @@ export class Stage {
     const worldW = WORLD_H * aspect;
     // alone, she stands a little further back: the whole head, shoulders and chest in view,
     // clear of the top bar and the talk bar, instead of a close-up that fills the screen
-    const scale = n === 1 ? (aspect < 0.8 ? 0.8 : 0.98) : Math.min(0.9, ((worldW / n) * 0.96) / 1.95);
+    const scale = (n === 1 ? (aspect < 0.8 ? 0.8 : 0.98) : Math.min(0.9, ((worldW / n) * 0.96) / 1.95)) * this.look.size;
     // a large figure blooms more, so the glow is eased off to keep her lines crisp
-    this.bloom.strength = n === 1 ? 0.62 : 0.8;
+    // over the mountains there is more light already
+    this.bloom.strength = (n === 1 ? 0.62 : 0.8) * this.look.glow * (this.look.scenery === "himalaya" ? 0.82 : 1);
     const spacing = Math.min(worldW / n, 1.6 * scale + 0.15);
     this.order.forEach((id, i) => {
       const f = this.figures.get(id);
@@ -234,6 +311,7 @@ export class Stage {
     }
     this.order = ids;
     if (!this.active || !ids.includes(this.active)) this.active = ids[0] ?? null;
+    this.applyLook();
     this.layout();
     this.applyFocus();
   }
@@ -278,6 +356,7 @@ export class Stage {
 
   summonAll(skip = false) {
     let i = 0;
+    if (!this.order.some((id) => this.figures.get(id)?.isSummoned)) this.backdrop.restart(skip);
     for (const id of this.order) {
       const f = this.figures.get(id)!;
       if (f.isSummoned) continue;
@@ -341,6 +420,23 @@ export class Stage {
       f.gazeAt(Math.max(-0.5, Math.min(0.5, (g.x - fx) * 0.45)), Math.max(-0.3, Math.min(0.3, g.y * 0.3)));
       f.update(dt, time + i++ * 0.7);
     }
+    const lead = this.figures.get(this.active ?? "") ?? this.figures.get(this.order[0] ?? "");
+    this.backdrop.update(
+      {
+        dt,
+        time,
+        voice: lead?.voice ?? 0,
+        hear: lead?.state === "listening" ? this.hearing : 0,
+        think: lead?.state === "thinking" ? 1 : 0,
+        gaze: g,
+        at: lead ? { x: this.look.body === "orb" ? this.shift : lead.position.x, y: lead.position.y, scale: lead.scale.x } : { x: this.shift, y: 0, scale: 1 },
+        crowd: this.order.length,
+        pixels: this.renderer.domElement.height,
+        aspect: this.skyU.uAspect.value as number,
+        summoned: !!lead?.isSummoned,
+      },
+      this.look,
+    );
     if (render) this.draw();
   }
 

@@ -14,6 +14,7 @@ import { launchApp } from "./hands/os.js";
 import { MemoryStore } from "./memory/store.js";
 import { BrowserBridge } from "./providers/browser.js";
 import { usage, UsageLog } from "./providers/usage.js";
+import { weatherFor } from "./hands/weather.js";
 import type { CortexEvent } from "./types.js";
 import { isSlug, log } from "./util/misc.js";
 import { synthesize, transcribe } from "./voice/index.js";
@@ -39,7 +40,7 @@ import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desk
 import { warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.8.0";
+export const VERSION = "1.9.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -392,6 +393,16 @@ export function startServer(o: ServerOptions) {
         sessions: archive.sessions().slice(0, 20),
         windows: sockets.size,
       });
+    }
+
+    if (area === "weather" && method === "GET") {
+      const city = config.get().home.city;
+      if (!city) return send(res, 200, { city: "" });
+      try {
+        return send(res, 200, { city, weather: await weatherFor(city) });
+      } catch (e) {
+        return send(res, 200, { city, error: (e as Error).message });
+      }
     }
 
     if (area === "usage" && method === "GET") {

@@ -76,7 +76,7 @@ test("several steps in one breath", () => {
 });
 
 test("ordinary talk is left alone", () => {
-  for (const t of ["what time is it", "tell me a joke", "how was your day", "show me the weather tomorrow"]) assert.deepEqual(reflexes(t, {}), [], t);
+  for (const t of ["what time is it", "tell me a joke", "how was your day", "what a lovely evening"]) assert.deepEqual(reflexes(t, {}), [], t);
 });
 
 test("clickable targets: one badge per place, in reading order", () => {

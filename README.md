@@ -12,16 +12,18 @@ Many characters, one cortex, long-term memory, a knowledge base, work that runs 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
 <img alt="Node 20+" src="https://img.shields.io/badge/node-20%2B-9B5CFF?style=flat-square&labelColor=140A24">
-<img alt="Tests" src="https://img.shields.io/badge/tests-63%20passing-9B5CFF?style=flat-square&labelColor=140A24">
+<img alt="Tests" src="https://img.shields.io/badge/tests-117%20passing-9B5CFF?style=flat-square&labelColor=140A24">
 <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline%20too-FFB347?style=flat-square&labelColor=140A24">
 <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-FFB347?style=flat-square&labelColor=140A24">
 </p>
 
-<p align="center"><img src="docs/screenshots/hero.webp" width="900" alt="ADA as a figure of violet and gold light on a dark nebula, answering a spoken introduction"></p>
+<p align="center"><img src="docs/screenshots/hero.webp" width="900" alt="ADA as a figure of violet light in front of a glowing ring, with snow mountains behind her at dusk"></p>
 
 ---
 
 You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you: a real human bust with true proportions, rim-lit at every edge and traced with flowing lines from the neck to the heart, with hair made of hundreds of fine strands gathered into locks that frame her face. A breeze moves through her hair in gusts, light pulses from her heart as she speaks, and when you ask her to turn, lean, bow or toss her hair, her whole body moves and her hair swings after it.
+
+Behind her, a ring of light opens up when she speaks, and a Himalayan ridge of snow facets catches the last light: [mountains, ring and Look](#mountains-ring-and-look).
 
 Behind the light is a real assistant. ADA hears you, decides which character should answer, recalls what she knows about you and what your documents say, thinks with whichever model is available, acts on your computer when you ask (with your permission), and remembers what mattered afterwards. When you step away she keeps going: scheduled tasks, long-running goals and jobs handed between characters, all reporting to one inbox.
 
@@ -81,7 +83,7 @@ The desktop app opens full screen, lives in the system tray and starts with your
 
 | The Council | Roundtable |
 |---|---|
-| <img src="docs/screenshots/council.webp" alt="Three figures on stage: Orion in cyan, ADA in violet, Juno in pink"> | <img src="docs/screenshots/roundtable.webp" alt="Four figures side by side; Orion welcomes the user back by name"> |
+| <img src="docs/screenshots/council.webp" alt="Three figures in front of the mountains: Orion in cyan, ADA in violet, and Juno in pink with the ring behind her"> | <img src="docs/screenshots/roundtable.webp" alt="Four figures side by side in front of the mountains"> |
 | **Studio: design a character** | **Your own voice commands** |
 | <img src="docs/screenshots/studio.webp" alt="Studio panel with sliders for hair, shoulders, glow and particles, and colour swatches, next to a pink figure with a bun"> | <img src="docs/screenshots/commands.webp" alt="Commands panel with a good morning routine that reads the calendar and checks email"> |
 | **Brains with automatic backups** | **Asks before it acts** |
@@ -338,6 +340,19 @@ Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow
 <p align="center"><img src="docs/screenshots/turntable.webp" width="900" alt="ADA from the front, three-quarter, in profile and from behind, with her hair falling down her back"></p>
 
 <p align="center"><img src="docs/screenshots/motion.webp" width="900" alt="Four frames of ADA: at rest, hair streaming out after a toss, head and shoulders turned with the hair swinging behind, and leaning to one side"></p>
+
+### Mountains, ring and Look
+
+- **The mountains** are a digital Himalaya: thousands of snow and rock facets with glowing edges, gold on the summits, mist in the valleys. Light climbs the slopes when ADA talks.
+- **The ring of light** stands behind her. It opens with her voice, leans in with yours while she listens, and light runs around it while she thinks. In a scene with several characters it moves behind whoever is speaking.
+- **Look** (the mountain button) has five ready looks and a slider for everything, from the size of the ring to the snow line. Changes show at once and are kept. Prefer something quieter? Switch to the night sky, or turn ADA into an orb of light.
+- **By voice**: "hide the mountains", "hide the ring", "turn into an orb", "be yourself", "show the live map".
+- **The live map** shows every character and ability around ADA. They light up when she really uses them, and clicking one tells you what it does, what it last did and what to ask.
+- **The corner** has the time, the weather and your next reminder. The weather needs your city once and sends nothing but its name to [Open-Meteo](https://open-meteo.com).
+
+| The live map | Look | As an orb |
+|---|---|---|
+| <img src="docs/screenshots/map.webp" alt="ADA with her characters and abilities around her: Screen, Files, Messages, Memory, Apps, Web, Calendar, Knowledge"> | <img src="docs/screenshots/look.webp" alt="The Look panel with five ready looks, switches for the mountains, ring and voice line, and sliders"> | <img src="docs/screenshots/orb.webp" alt="ADA as an orb of light points inside the ring, in front of the mountains"> |
 
 ### Voice
 

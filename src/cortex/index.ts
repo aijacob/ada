@@ -51,13 +51,13 @@ const MAX_TOOL_ROUNDS = 5;
 const MAX_HANDOFFS = 2;
 const APPROVAL_TIMEOUT = 90_000;
 /** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
-const QUICK_REFLEXES = new Set(["set_reminder", "wait", "show_numbers", "hide_numbers", "click_number", "scroll", "open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
+const QUICK_REFLEXES = new Set(["set_reminder", "get_weather", "wait", "show_numbers", "hide_numbers", "click_number", "scroll", "open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
 /** The tools a model on this computer gets: everyday PC work, kept short so it stays quick. */
 const LOCAL_TOOLS = new Set([
   "open_app", "open_place", "open_url", "open_file", "find_files", "read_file", "web_search",
   "describe_screen", "look_at_screen", "click_on", "click_number", "show_numbers", "hide_numbers", "type_text", "press_keys", "scroll", "switch_to_window",
   "media_control", "send_email", "check_email", "calendar", "send_whatsapp", "create_file",
-  "remember", "recall", "get_time", "handoff", "ada_help",
+  "remember", "recall", "get_time", "get_weather", "handoff", "ada_help",
   // only offered when set up: the knowledge base, skills, the inbox and scheduling
   "search_knowledge", "use_skill", "add_to_inbox", "schedule_task", "set_reminder",
 ]);

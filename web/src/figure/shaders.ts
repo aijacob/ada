@@ -355,6 +355,9 @@ uniform vec3 uPrimary;
 uniform vec3 uAccent;
 uniform float uAspect;
 uniform float uEnergy;
+uniform float uStars;
+uniform vec4 uHalo;     // the ring behind ADA: centre, radius, how much smoke
+uniform float uDawn;    // the glow along the mountains
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -378,7 +381,16 @@ void main() {
   col += uAccent * smoothstep(0.7, 1.0, fbm(p * 1.7 - q - t)) * 0.06 * uEnergy;
   // faint stars
   float star = step(0.9975, hash(floor(vUv * vec2(uAspect, 1.0) * 380.0)));
-  col += star * 0.18 * (0.5 + 0.5 * sin(uTime * 2.0 + hash(floor(vUv * 380.0)) * 30.0));
+  // smoke curling around the ring
+  vec2 w = (vUv - 0.5) * vec2(uAspect, 1.0) * 2.5;
+  float hr = length(w - uHalo.xy) / max(uHalo.z, 0.01);
+  float wisps = smoothstep(0.38, 0.95, n) * (0.55 + 0.9 * q.x);
+  float shell = exp(-pow((hr - 1.12) / 0.36, 2.0)) + 0.18 * exp(-hr * hr * 1.4);
+  col += mix(uPrimary, uAccent, 0.22 * q.y) * wisps * shell * uHalo.w * 0.42;
+  // first light behind the summits
+  float dawn = exp(-pow((w.y - 0.18) / 0.42, 2.0)) * uDawn;
+  col += mix(uPrimary, uAccent, smoothstep(-0.4, 1.8, w.x) * 0.75) * dawn * (0.075 + 0.075 * smoothstep(-0.3, 1.6, w.x));
+  col += star * uStars * 0.18 * (0.5 + 0.5 * sin(uTime * 2.0 + hash(floor(vUv * 380.0)) * 30.0));
   // vignette
   float v = smoothstep(1.25, 0.25, length((vUv - 0.5) * vec2(uAspect * 0.9, 1.15)));
   gl_FragColor = vec4(col * (0.2 + 0.8 * v), 1.0);

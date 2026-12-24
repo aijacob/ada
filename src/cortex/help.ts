@@ -45,6 +45,24 @@ Safety: a button can approve an ordinary request. It can't approve sending somet
 Unanswered requests time out after 90 seconds and land in your inbox.`,
   },
   {
+    id: "look",
+    title: "Mountains, ring and Look",
+    keys: ["mountain", "mountains", "himalaya", "ring", "orb", "background", "look", "design dial", "sliders", "appearance", "live map", "map", "voice line", "overview", "clock", "scenery"],
+    say: "Open Look, the mountain button at the top, to change what stands behind me: the mountains, the ring, how bright everything is, and whether I'm a figure or an orb. You can also just say hide the mountains, or turn into an orb.",
+    body: `Look (the mountain button in the top bar) holds everything about the picture. Start from one of five looks (Himalaya, Quiet peaks, Golden hour, Orb, Night sky), then move the sliders: every change shows at once and is kept. Double-click a slider to put it back, and use Copy and Load to share a look.
+By voice or typing: "show the mountains", "hide the mountains", "hide the ring", "turn into an orb", "be yourself", "show the live map".
+The ring opens up with ADA's voice, listens with yours, and light runs around it while she thinks. In a scene with several characters it moves behind whoever is speaking.
+Live map (first button in the top bar): every character and ability around ADA. An ability lights up when she really uses it; click one to see what it does, what it last did, and things to ask. With the map closed, only the ability in use shows for a moment.
+The corner shows the time, the weather and your next reminder. Turn it, and the voice line, on or off in Look.`,
+  },
+  {
+    id: "weather",
+    title: "Weather",
+    keys: ["weather", "forecast", "temperature", "my city", "rain"],
+    say: "Set your city once in Look, then ask what's the weather, or will it rain tomorrow. You can name any other city too.",
+    body: `"What's the weather?", "will it rain tomorrow?", "weather in Kochi". Set your own city in Look › Overview; ADA never works out where you are. The forecast comes from Open-Meteo, which needs no account; the only thing sent is the name of the city.`,
+  },
+  {
     id: "missed",
     title: "What did I miss",
     keys: ["missed", "catch me up", "while i was away", "summary", "inbox", "what happened", "update me"],

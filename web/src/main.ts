@@ -12,6 +12,9 @@ import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { Stage } from "./figure/stage";
 import { fuzzyName, learnedNames } from "./app/wakename";
+import { normLook, type Look } from "./figure/look";
+import { AgentWeb, abilityOf } from "./app/agentweb";
+import { Overview, VoiceLine } from "./app/overview";
 
 export interface Character {
   id: string;
@@ -45,6 +48,9 @@ export const app = {
   speaker: new Speaker(),
   listener: null as unknown as Listener,
   webllm: null as unknown as InWindowModel,
+  /** what stands behind ADA, figure or orb, and every slider of it */
+  look: normLook(store.get("look", {})) as Look,
+  overview: null as unknown as Overview,
   entered: false,
   async refresh() {
     const s = await api.get("state");
@@ -72,6 +78,7 @@ export const app = {
     this.stage.setCast(list.map((c) => ({ id: c.id, appearance: c.appearance })));
     if (this.entered || instant) this.stage.summonAll(instant);
     if (list[0]) setAccent(list[0]);
+    web?.render();
   },
   serverStt(): boolean {
     const b = this.config?.brains ?? [];
@@ -113,7 +120,7 @@ async function voiceSetting(t: string): Promise<boolean> {
     patch = { range: "near", loudness: 100 };
     line = "Welcome back. Normal hearing and voice.";
   }
-  if (!patch) return false;
+  if (!patch) return lookByVoice(s);
   try {
     const r = await api.put("config", { voice: { ...(app.config?.voice ?? {}), ...patch } });
     app.config = r.config;
@@ -121,6 +128,32 @@ async function voiceSetting(t: string): Promise<boolean> {
   } catch {
     /* the spoken reply still lands */
   }
+  sayAsAda(line);
+  return true;
+}
+
+/** "Show the mountains", "turn into an orb", "open the live map": the look by voice. */
+function lookByVoice(s: string): boolean {
+  const l = app.look;
+  const has = (re: RegExp) => re.test(s);
+  let next: Partial<Look> | null = null;
+  let line = "";
+  if (has(/^(?:show|bring back|turn on|put back)(?: me)?(?: the)? (?:mountains?|himalayas?|peaks)$/)) (next = { scenery: "himalaya" }), (line = "The mountains are up.");
+  else if (has(/^(?:hide|remove|turn off|take away)(?: the)? (?:mountains?|himalayas?|peaks)$/)) (next = { scenery: "nebula" }), (line = "Just the night sky, then.");
+  else if (has(/^(?:show|bring back|turn on)(?: the)? ring(?: of light)?$/)) (next = { ring: true }), (line = "Ring on.");
+  else if (has(/^(?:hide|remove|turn off|take away)(?: the)? ring(?: of light)?$/)) (next = { ring: false }), (line = "Ring off.");
+  else if (has(/^(?:turn into|become|be|show me|switch to) (?:an?|the|your) orb$/)) (next = { body: "orb" }), (line = "Like this?");
+  else if (has(/^(?:be yourself(?: again)?|turn back(?: into yourself)?|(?:turn into|become|be|show me|switch to) (?:a |the |your )?(?:figure|human|person|body))$/)) (next = { body: "figure" }), (line = "Here I am.");
+  else if (has(/^(?:show|open)(?: me)?(?: the| your)? (?:live map|map of (?:your )?(?:abilities|agents)|agents|abilities)$/)) {
+    toggleWeb(true);
+    sayAsAda("This is everything I can do. Pick one to see more.");
+    return true;
+  } else if (has(/^(?:hide|close)(?: the| your)? (?:live map|agents|abilities)$/)) {
+    toggleWeb(false);
+    return true;
+  }
+  if (!next) return false;
+  setLook({ ...l, ...next });
   sayAsAda(line);
   return true;
 }
@@ -203,6 +236,7 @@ export function setInboxCount(n: number) {
   inboxBadge.hidden = !n;
   inboxBadge.textContent = n > 9 ? "9+" : String(n);
 }
+const webBtn = iconBtn("map", "Live map: everything ADA can do, lit up as she uses it", () => toggleWeb());
 const top = h(
   "header",
   { class: "top" },
@@ -214,6 +248,7 @@ const top = h(
   h(
     "div",
     { class: "icons" },
+    webBtn,
     cortexBtn,
     muteBtn,
     inboxBtn,
@@ -221,6 +256,7 @@ const top = h(
     iconBtn("studio", "Studio: characters and scenes", () => openPanel("studio")),
     iconBtn("memory", "Memory", () => openPanel("memory")),
     iconBtn("commands", "Commands", () => openPanel("commands")),
+    iconBtn("look", "Look: the mountains, the ring, figure or orb", () => openPanel("look")),
     iconBtn("settings", "Settings", () => openPanel("settings")),
     iconBtn("expand", "Full screen (F11)", () => toggleFullscreen()),
   ),
@@ -244,8 +280,8 @@ const dock = h(
     onsubmit: (e: Event) => {
       e.preventDefault();
       const t = input.value.trim();
-      if (t) say(t);
       input.value = "";
+      if (t && !lookByVoice(t.toLowerCase().replace(/[.!?]+$/, "").trim())) say(t);
     },
   },
   micBtn,
@@ -254,7 +290,47 @@ const dock = h(
   h("button", { class: "send", type: "submit", "aria-label": "Send" }, icon("send")),
 );
 
-root.append(intro, top, cortex, captions, approvals, dock);
+/** The live map around ADA: her characters and abilities, lit up as they're really used. */
+const web: AgentWeb = new AgentWeb({
+  characters: () => {
+    const on = new Set(app.cast().map((c) => c.id));
+    return app.characters.map((c) => ({ id: c.id, name: c.name, tagline: c.tagline, colour: c.appearance?.palette?.primary ?? "#9b5cff", expertise: c.persona?.expertise ?? [], onStage: on.has(c.id) }));
+  },
+  centre: () => app.stage?.ringOnScreen() ?? { x: innerWidth / 2, y: innerHeight * 0.42, r: innerHeight * 0.3, inset: 0 },
+  say: (t) => say(t),
+  fill: (t) => ((input.value = t), input.focus()),
+  bring: (id) => {
+    const s = app.scenes.filter((x) => x.characters.includes(id)).sort((a, b) => a.characters.length - b.characters.length)[0];
+    if (s) switchScene(s.id);
+    else openPanel("studio");
+  },
+});
+webBtn.classList.toggle("on", web.shown);
+function toggleWeb(on?: boolean) {
+  const shown = web.toggle(on);
+  webBtn.classList.toggle("on", shown);
+  document.body.classList.toggle("web-on", shown);
+}
+document.body.classList.toggle("web-on", web.shown);
+
+const overview = (app.overview = new Overview({ openLook: () => openPanel("look"), openTasks: () => openPanel("console", "automations") }));
+const voiceLine = new VoiceLine(() => {
+  const f = app.cast().map((c) => app.stage?.get(c.id)).find((x) => x && x.state !== "idle");
+  const state = f?.state ?? "idle";
+  return { state, level: state === "talking" ? (f?.voice ?? 0) : state === "listening" ? app.stage.hearing : 0 };
+});
+document.body.classList.toggle("no-voiceline", !store.get("voiceLine", true));
+
+/** Change the look: shown at once, kept a moment later. */
+export function setLook(l: Look) {
+  app.look = l;
+  app.stage?.setLook(l);
+  clearTimeout(lookTimer);
+  lookTimer = window.setTimeout(() => store.set("look", app.look), 250);
+}
+let lookTimer = 0;
+
+root.append(intro, web.el, overview.el, top, cortex, captions, voiceLine.el, approvals, dock);
 
 /* ---------------- helpers ---------------- */
 
@@ -364,6 +440,7 @@ app.link.on("route", (e) => {
   for (const id of e.speakers) app.stage.get(id)?.setState("thinking");
 });
 app.link.on("speaking", (e) => {
+  web.light(`who:${e.characterId}`, "", 5000);
   app.stage.setActive(e.characterId);
   const c = app.char(e.characterId);
   if (c) setAccent(c);
@@ -413,8 +490,17 @@ app.link.on("expression", (e) => {
   } else if (e.kind === "mood") f.setMood(e.value);
   else if (e.kind === "gesture") f.doGesture(e.value);
 });
-app.link.on("trace", (e) => trace(e.stage, e.detail, e.stage === "fallback" ? "err" : ""));
+app.link.on("trace", (e) => {
+  trace(e.stage, e.detail, e.stage === "fallback" ? "err" : "");
+  // starting to use something shows at once; its result fills in the card when it arrives
+  if (e.stage === "act") {
+    const id = abilityOf(String(e.detail).split(" ")[0]);
+    if (id) web.light(id, "", 8000);
+  } else if (e.stage === "knowledge") web.light("knowledge", `found ${e.detail}`);
+  else if (e.stage === "handoff") for (const c of app.characters) if (String(e.detail).includes(`→ ${c.name}`)) web.light(`who:${c.id}`, `handed over: ${e.detail}`, 5000);
+});
 app.link.on("tool", (e) => {
+  web.tool(e.name, String(e.result));
   trace(e.name, e.result.split("\n")[0], "tool");
   runlog.tool(e.name, e.args, e.result);
   // anything ADA looked at or captured is shown, so you always know when she sees your screen
@@ -534,6 +620,7 @@ app.link.on("done", () => runlog.finish());
 app.link.on("brain", (e) => setBrain(e.label, !/offline/i.test(e.label)));
 app.link.on("memory", (e) => {
   for (const m of e.added) trace("memory", m.text, "tool");
+  if (e.added[0]) web.light("memory", `remembered: ${e.added[0].text}`);
   if (e.added[0]) toast(`Remembered: ${e.added[0].text}`, "mem");
 });
 app.link.on("error", (e) => {
@@ -542,7 +629,10 @@ app.link.on("error", (e) => {
   settle();
 });
 app.link.on("browser-model", () => void app.refresh());
-app.link.on("inbox", (e) => setInboxCount(e.unread));
+app.link.on("inbox", (e) => {
+  setInboxCount(e.unread);
+  void overview.refresh();
+});
 app.link.on("usage", (e) => setUsage(e.usage));
 // background work (tasks, loops) finished: show it, and say it if asked to
 app.link.on("notice", (e) => {
@@ -880,6 +970,7 @@ hfBtn.addEventListener("click", (e) => {
 window.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName);
   if (e.key === "Escape") {
+    if (web.closeCard()) return;
     if (panelOpen()) closePanel();
     else {
       app.speaker.stop();
@@ -932,6 +1023,10 @@ async function boot() {
   app.stage = new Stage($("#stage")!);
   // light by default: the figure draws gently and the rest of the computer stays quick
   app.stage.setPerformance(store.get("perf", "light"));
+  app.stage.setLook(app.look);
+  app.stage.mic = () => app.listener?.level ?? 0;
+  overview.show(store.get("overview", true));
+  voiceLine.start();
   window.addEventListener("focus", () => app.stage.setFocused(true));
   window.addEventListener("blur", () => app.stage.setFocused(document.body.classList.contains("compact")));
   for (const ev of ["route", "speaking", "token", "say", "approval"]) app.link.on(ev, () => app.stage.poke(4000));
@@ -984,6 +1079,7 @@ async function boot() {
   // compact: a small ADA in the corner of the screen while she works in other apps
   (window as any).adaDesktop?.onCompact?.((on: boolean) => {
     document.body.classList.toggle("compact", on);
+    app.stage.setCompact(on);
     app.stage.resize();
   });
   // clicking the small corner ADA brings her back full size

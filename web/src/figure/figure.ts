@@ -392,6 +392,11 @@ export class LightFigure extends THREE.Group {
     this.gaze = { yaw, pitch };
   }
 
+  /** How strongly she is speaking right now, 0..1 (the ring and the mountains follow it). */
+  get voice() {
+    return Math.min(1, this.talk);
+  }
+
   setTalk(level: number) {
     this.talkTarget = Math.max(0, Math.min(1, level));
   }

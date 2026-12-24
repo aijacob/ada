@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const buddy = require("./buddy.cjs");
 const startup = require("./startup.cjs");
+const { openPrefs } = require("./prefs.cjs");
 
 // CI can switch the smoke test on from the command line too: an installed Store package
 // is started by Windows and doesn't inherit the environment
@@ -386,7 +387,9 @@ async function startAda() {
   const token = crypto.randomBytes(24).toString("base64url");
   ada = startServer({
     host: "127.0.0.1",
-    port: 0,
+    // the same address as last time when it's free, so what the window keeps there (a downloaded
+    // model, for one) is still there; any other free one if not
+    port: await freePort(Number(prefs().all()["desktop.port"])),
     dataDir: path.join(app.getPath("userData"), "data"),
     rootDir: ROOT,
     token,
@@ -401,8 +404,25 @@ async function startAda() {
   });
   const port = ada.server.address().port;
   origin = `http://127.0.0.1:${port}`;
+  prefs().set("desktop.port", String(port));
   app.on("before-quit", () => ada.shutdown());
   return `${origin}/?token=${token}`;
+}
+
+let kept = null;
+/** The window's settings, kept in a file between starts. */
+function prefs() {
+  return (kept ??= openPrefs(path.join(app.getPath("userData"), "window.json")));
+}
+
+/** `want` if nothing else is using it, or 0 (any free one). */
+function freePort(want) {
+  if (!Number.isInteger(want) || want < 1024 || want > 65535) return Promise.resolve(0);
+  return new Promise((ok) => {
+    const probe = require("node:net").createServer();
+    probe.once("error", () => ok(0));
+    probe.listen(want, "127.0.0.1", () => probe.close(() => ok(want)));
+  });
 }
 
 function createWindow(url) {
@@ -604,6 +624,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("orb", (_e, state) => {
     if (["idle", "listening", "thinking", "done", "error"].includes(state)) setOrb({ state });
   });
+  ipcMain.on("prefs-load", (e) => {
+    e.returnValue = prefs().all();
+  });
+  ipcMain.on("prefs-set", (_e, k, v) => void prefs().set(k, v));
+  app.on("before-quit", () => prefs().flush());
   ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
   // while ADA listens hands-free the computer stays awake; from across the room the screen stays on too
   let awake = { id: -1, kind: "" };

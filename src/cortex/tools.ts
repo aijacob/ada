@@ -70,7 +70,9 @@ export interface ToolContext {
 }
 
 export function toolsFor(me: Character, onStage: Character[], memoryEnabled: boolean, handsEnabled = true): ToolDef[] {
-  return me.tools
+  // whoever can tell the time can tell the weather (characters saved before it existed too)
+  const names = me.tools.includes("get_time") && !me.tools.includes("get_weather") ? [...me.tools, "get_weather"] : me.tools;
+  return names
     .filter((t) => (t in HAND_TOOLS ? handsEnabled : true))
     .filter((t) => (t === "handoff" || t === "consult" ? onStage.length > 1 : true))
     .filter((t) => (["remember", "recall", "forget"].includes(t) ? memoryEnabled : true))

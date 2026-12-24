@@ -1,3 +1,4 @@
+import { sayWeather, weatherFor } from "./weather.js";
 import { arch, cpus, freemem, hostname, platform, release, totalmem, uptime } from "node:os";
 import type { AdaConfig } from "../config.js";
 import type { ToolDef } from "../providers/types.js";
@@ -63,6 +64,11 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
     name: "web_search",
     description: "Search the web. Returns titles, links and snippets. Use read_webpage for detail.",
     parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+  },
+  get_weather: {
+    name: "get_weather",
+    description: "The weather now, today or tomorrow. Leave city empty for the user's own city.",
+    parameters: { type: "object", properties: { city: { type: "string" }, day: { type: "string", enum: ["today", "tomorrow"] } } },
   },
   read_webpage: {
     name: "read_webpage",
@@ -381,6 +387,11 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         await gate(ask.web, "Search the web", String(args.query));
         const results = await webSearch(String(args.query ?? ""));
         return results.length ? results.map((r, i) => `${i + 1}. ${r.title} (${r.url})\n   ${truncate(r.snippet, 220)}`).join("\n") : "No results.";
+      }
+      case "get_weather": {
+        const city = String(args.city ?? "").trim() || cfg.home.city;
+        if (!city) return "Which city? Say \"the weather in\" and a city, or set yours in Look › Overview.";
+        return sayWeather(await weatherFor(city), args.day === "tomorrow" ? "tomorrow" : "today");
       }
       case "read_webpage": {
         await gate(ask.web, "Read a web page", String(args.url));

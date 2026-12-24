@@ -1,3 +1,4 @@
+import { weatherAsk } from "../hands/weather.js";
 import { looksLikeUrl } from "../hands/web.js";
 import { placeFor } from "../hands/places.js";
 
@@ -126,6 +127,10 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   // Reminders and timers: "remind me to call mum in 10 minutes", "remind me at 5 pm to stretch", "set a timer for 10 minutes"
   const rem = reminderReflex(text);
   if (rem) return [rem];
+
+  // "What's the weather?", "weather in Kochi tomorrow"
+  const sky = weatherAsk(text);
+  if (sky) return [{ name: "get_weather", args: { ...(sky.city ? { city: sky.city } : {}), day: sky.day } }];
 
   // Several steps in one breath: "press tab, then press enter, then select all"
   if (/\bthen\b|;|, and (press|type|click)|\band (press|hit) (enter|return|tab|escape|space)\b/.test(t)) {

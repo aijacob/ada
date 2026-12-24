@@ -1,7 +1,17 @@
 // The only bridge between ADA's page and the desktop: full screen, hide, compact, and the summon shortcut.
 const { contextBridge, ipcRenderer } = require("electron");
 
+// settings of the window, read once before the page starts and saved as they change
+const prefs = ipcRenderer.sendSync("prefs-load") || {};
+
 contextBridge.exposeInMainWorld("adaDesktop", {
+  prefs: {
+    get: (k) => (Object.prototype.hasOwnProperty.call(prefs, k) ? prefs[k] : null),
+    set: (k, v) => {
+      prefs[String(k)] = String(v);
+      ipcRenderer.send("prefs-set", String(k), String(v));
+    },
+  },
   platform: process.platform,
   toggleFullscreen: () => ipcRenderer.invoke("fullscreen"),
   hide: () => ipcRenderer.invoke("hide"),

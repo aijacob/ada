@@ -15,6 +15,7 @@ import { isSlug, log, newId, truncate } from "../util/misc.js";
 import { parseBodyCommand } from "./commands.js";
 import { route } from "./conductor.js";
 import { ExpressionParser, stripExpressions } from "./expression.js";
+import type { Expression } from "../sight.js";
 import { systemPrompt, transcript, turnContext, withContext } from "./prompt.js";
 import { extractFacts, insights, naiveSummary, summarize } from "./reflect.js";
 import { reflexes } from "./reflexes.js";
@@ -185,6 +186,9 @@ export class Cortex {
     if (!id) return this.sayLine(emit, who, t(this.lang(), "nothingWaiting"));
     this.answerApproval(id, { kind: allow ? "yes" : "no" }, "button");
   }
+
+  /** One word about the person's face, sent along with what they said when they chose to share it. */
+  onFace?: Expression;
 
   /** Set by the server: check ADA's health, fix what can be fixed, and say how it went. */
   troubleshoot?: () => Promise<string>;
@@ -677,6 +681,7 @@ export class Cortex {
     system += pc.fixed;
     const extra: string[] = [];
     if (pc.now) extra.push(pc.now);
+    if (this.onFace && !a.headless) extra.push(`The camera shows the user is ${this.onFace === "eyes closed" ? "sitting with their eyes closed" : this.onFace}. That is what their face is doing, not necessarily how they feel: let it shape your tone, and mention it only if they bring it up.`);
     const pl = cfg.hands.pilot;
     if (cfg.hands.enabled && me.tools.includes("look_at_screen") && pl) {
       if (pl.guide) system += "\n\nGuide mode is on: you never click, type or change anything. Look at the screen, then point_at or annotate (circle, arrow, note) each place in turn and explain aloud, one step at a time, so the user does it themselves.";

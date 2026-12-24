@@ -480,7 +480,7 @@ test("local brain: model size follows memory, remote brains are left alone", asy
 
 test("models and the model runtime are never answered with the app page", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
-  assert.match(src, /\(models\|ort\)/);
+  assert.match(src, /\(models\|ort\|vision\)/);
   assert.match(src, /cross-origin-embedder-policy/);
 });
 

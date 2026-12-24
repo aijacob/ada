@@ -46,6 +46,12 @@ export class Stage {
   private clock = new THREE.Clock();
   private pointer = { x: 0, y: 0, at: 0 };
   private externalGaze: { x: number; y: number; at: number } | null = null;
+  /** who the camera sees, and how far she has stepped after them */
+  private watching: { x: number; y: number; roll: number; walk: boolean; at: number } | null = null;
+  private wander = 0;
+  /** how long one picture takes without a graphics card, in milliseconds */
+  private cost = 100;
+  private pixel = new Uint8Array(4);
   private raf = 0;
   private bgTarget = new THREE.Color("#0a0414");
   private primaryTarget = new THREE.Color("#9b5cff");
@@ -82,6 +88,9 @@ export class Stage {
     host.appendChild(this.renderer.domElement);
     this.software = isSoftware(this.renderer);
     if (this.software) this.perf = PERF.software;
+    LightFigure.detail = this.software ? "low" : "high";
+    // the page around her keeps still too: every moving glow would repaint the whole window
+    document.body.classList.toggle("no-gpu", this.software);
     this.camera = new THREE.OrthographicCamera(-1, 1, WORLD_H / 2, -WORLD_H / 2, -10, 10);
     this.camera.position.z = 5;
 
@@ -288,7 +297,7 @@ export class Stage {
       const f = this.figures.get(id);
       if (!f) return;
       f.scale.setScalar(scale);
-      f.position.set((i - (n - 1) / 2) * spacing + this.shift, n === 1 ? -0.06 : -0.18, 0);
+      f.position.set((i - (n - 1) / 2) * spacing + this.shift + this.wander, n === 1 ? -0.06 : -0.18, 0);
       f.setPixelScale(((this.renderer.domElement.height / WORLD_H) * scale) / (window.devicePixelRatio > 1 ? 1 : 1));
     });
   }
@@ -354,6 +363,18 @@ export class Stage {
     this.externalGaze = { x, y, at: performance.now() };
   }
 
+  /**
+   * Someone (or a hand) the camera sees: x and y from -1 to 1 as in a mirror. Everyone on stage
+   * turns to them, and with `walk` they step to the side with you. null: nobody there.
+   */
+  setWatch(w: { x: number; y: number; roll?: number; walk?: boolean } | null) {
+    if (!w) return void (this.watching = null);
+    const moved = !this.watching || Math.hypot(w.x - this.watching.x, w.y - this.watching.y) > 0.012;
+    this.watching = { x: w.x, y: w.y, roll: w.roll ?? 0, walk: w.walk !== false, at: performance.now() };
+    // smooth while you move, the gentle idle rate while you stand still
+    if (moved) this.poke(700);
+  }
+
   summonAll(skip = false) {
     let i = 0;
     if (!this.order.some((id) => this.figures.get(id)?.isSummoned)) this.backdrop.restart(skip);
@@ -371,7 +392,9 @@ export class Stage {
     const loop = (t: number) => {
       this.raf = requestAnimationFrame(loop);
       const fps = !this.focused ? this.perf.bgFps : t < this.activeUntil || this.busy() ? this.perf.fps : this.perf.idleFps;
-      if (t - this.lastFrame < 1000 / fps - 4) return;
+      // drawn by the processor: never more than about a third of its time, however slow it is
+      const rest = this.software ? this.cost / (fps >= this.perf.fps ? 0.35 : 0.1) : 0;
+      if (t - this.lastFrame < Math.max(1000 / fps - 4, rest)) return;
       this.lastFrame = t;
       this.frame();
     };
@@ -412,11 +435,23 @@ export class Stage {
       this.shift += (targetShift - this.shift) * (1 - Math.exp(-dt * 6));
       for (const f of this.figures.values()) f.position.x += this.shift - prev;
     }
-    const g = this.externalGaze && performance.now() - this.externalGaze.at < 1500 ? this.externalGaze : performance.now() - this.pointer.at < 4000 ? this.pointer : { x: 0, y: 0 };
+    const seen = this.watching && performance.now() - this.watching.at < 2500 ? this.watching : null;
+    // she steps after you, as far as the room beside her allows
+    const count = this.order.length;
+    const room = Math.max(0, Math.min(count === 1 ? 0.42 : 0.1, this.camera.right * (count === 1 ? 0.3 : 0.06)));
+    const wanderTo = seen?.walk && this.look.body === "figure" ? seen.x * room : 0;
+    if (Math.abs(wanderTo - this.wander) > 1e-4) {
+      const prev = this.wander;
+      this.wander += (wanderTo - this.wander) * (1 - Math.exp(-dt * 1.8));
+      for (const f of this.figures.values()) f.position.x += this.wander - prev;
+    }
+    const g = seen ?? (this.externalGaze && performance.now() - this.externalGaze.at < 1500 ? this.externalGaze : performance.now() - this.pointer.at < 4000 ? this.pointer : { x: 0, y: 0 });
     let i = 0;
     for (const id of this.order) {
       const f = this.figures.get(id)!;
       const fx = f.position.x / (this.camera.right || 1);
+      // you stand in front of the screen, not on it: how far to turn depends on where she stands
+      f.followTo(seen ? { yaw: Math.atan2(seen.x * 1.15 - f.position.x * 0.5, 1.2), pitch: Math.max(-0.3, Math.min(0.3, seen.y * 0.3)), roll: seen.roll } : null);
       f.gazeAt(Math.max(-0.5, Math.min(0.5, (g.x - fx) * 0.45)), Math.max(-0.3, Math.min(0.3, g.y * 0.3)));
       f.update(dt, time + i++ * 0.7);
     }
@@ -442,8 +477,14 @@ export class Stage {
 
   private draw() {
     // without a graphics card the glow passes cost more than the figure itself: drawn plain
-    if (this.software) this.renderer.render(this.scene, this.camera);
-    else this.composer.render();
+    if (this.software) {
+      const t0 = performance.now();
+      this.renderer.render(this.scene, this.camera);
+      // asking for one pixel waits until the picture is really done, so the time is the true cost
+      const gl = this.renderer.getContext();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.pixel);
+      this.cost += (Math.min(3000, performance.now() - t0) - this.cost) * 0.4;
+    } else this.composer.render();
   }
 
   // drawn fresh and read straight away: keeping every frame around for this (preserveDrawingBuffer)

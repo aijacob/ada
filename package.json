@@ -27,7 +27,7 @@
     "dev": "npm run build:server && node dist/server/cli.js start --dev",
     "dev:web": "vite --config web/vite.config.ts",
     "start": "node dist/server/cli.js start",
-    "test": "npm run build:server && node --test test/unit.test.mjs test/e2e.test.mjs test/platform.test.mjs test/desktop.test.mjs test/voice.test.mjs test/control.test.mjs test/usage.test.mjs test/look.test.mjs",
+    "test": "npm run build:server && node --test test/unit.test.mjs test/e2e.test.mjs test/platform.test.mjs test/desktop.test.mjs test/voice.test.mjs test/control.test.mjs test/usage.test.mjs test/look.test.mjs test/sight.test.mjs test/figure.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "prepublishOnly": "npm run build && npm test",
     "desktop": "npm run build && npm --prefix desktop install && npm --prefix desktop start",
@@ -66,6 +66,7 @@
   },
   "devDependencies": {
     "@huggingface/transformers": "^3.7.6",
+    "@mediapipe/tasks-vision": "0.10.35",
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^8.0.2",
     "@types/three": "0.171.0",

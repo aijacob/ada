@@ -5,6 +5,7 @@ import { IN_WINDOW_MODELS } from "./webllm";
 import { KOKORO_VOICES, kokoro } from "./kokoro";
 import { teachNameControl } from "./wakename";
 import { lookBody } from "./lookpanel";
+import { cameraBody } from "./camerapanel";
 
 /* ---------------- drawer shell ---------------- */
 
@@ -23,7 +24,7 @@ export function closePanel() {
   current = null;
   onClose?.();
   onClose = null;
-  document.querySelectorAll(".ib.on").forEach((b) => b.getAttribute("title")?.startsWith("Cortex") || b.classList.remove("on"));
+  document.querySelectorAll(".ib.on").forEach((b) => b.getAttribute("title")?.startsWith("Cortex") || b.classList.contains("keeps") || b.classList.remove("on"));
 }
 
 function shell(title: string, tabs: [string, string][], active: string, render: (tab: string, body: HTMLElement) => void | Promise<void>) {
@@ -58,20 +59,28 @@ export function openPanel(name: string, tab?: string) {
   else if (name === "memory") memory();
   else if (name === "commands") commands();
   else if (name === "console") consolePanel(tab);
-  else if (name === "look") lookPanel();
+  else if (name === "look") drawnPanel("Look", "look", lookBody);
+  else if (name === "camera") drawnPanel("Camera", "camera", cameraBody);
   else settings(tab);
 }
 
-/** What's behind ADA, figure or orb, the overview and the Design dial. */
-function lookPanel() {
-  shell("Look", [["look", "Look"]], "look", (_t, body) => {
+/** The camera started or stopped while its panel is open: draw it again. */
+export function refreshPanel(name: string) {
+  if (current === name) redraw?.();
+}
+let redraw: (() => void) | null = null;
+
+/** A panel that draws itself again after each choice. */
+function drawnPanel(title: string, id: string, fill: (body: HTMLElement, again: () => void) => void) {
+  shell(title, [[id, title]], id, (_t, body) => {
     const draw = () => {
       // drawn again after a choice, without losing your place in the list
       const at = body.scrollTop;
       body.replaceChildren();
-      lookBody(body, draw);
+      fill(body, draw);
       body.scrollTop = at;
     };
+    redraw = draw;
     draw();
   });
 }

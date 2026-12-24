@@ -14,6 +14,7 @@ Email **aijacob@oldport.ae** with the subject "ADA security". Please include wha
 - The server binds to `127.0.0.1` by default. Binding anywhere else requires an access token.
 - State-changing API calls require JSON and a same-origin `Origin`; WebSocket upgrades are origin-checked.
 - API keys and passwords never leave the server; the page only sees masked values.
+- The camera is off until you turn it on. Its pictures stay in ADA's window, are never saved or sent, and a sign is on screen while it runs.
 - No telemetry.
 
 ## In scope

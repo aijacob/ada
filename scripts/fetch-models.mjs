@@ -7,7 +7,8 @@
  *
  *   node scripts/fetch-models.mjs [destination]
  */
-import { createWriteStream, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -70,5 +71,31 @@ for (const m of MODELS) {
   manifest.bytes += bytes;
   console.log(`${m.repo}: ${files.length} files, ${(bytes / 1e6).toFixed(1)} MB (${fresh} downloaded)`);
 }
+// ADA's sight (hands, face, someone across the room): Google's MediaPipe models, Apache-2.0
+const SIGHT = [
+  ["gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task", "97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482"],
+  ["face_landmarker/face_landmarker/float16/1/face_landmarker.task", "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"],
+  ["pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"],
+];
+const sum = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
+for (const [path, want] of SIGHT) {
+  const dest = join(out, "vision", path.split("/").pop());
+  if (existsSync(dest) && sum(dest) === want) continue;
+  mkdirSync(dirname(dest), { recursive: true });
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(`https://storage.googleapis.com/mediapipe-models/${path}`);
+      if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+      await pipeline(Readable.fromWeb(r.body), createWriteStream(dest));
+      if (sum(dest) !== want) throw new Error("the file isn't the one expected");
+      break;
+    } catch (e) {
+      rmSync(dest, { force: true });
+      if (i >= 4) throw new Error(`${path}: ${e.message}`);
+      await new Promise((ok) => setTimeout(ok, 1500 * i));
+    }
+  }
+}
+console.log("vision models ready");
 writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest, null, 2));
 console.log(`speech models ready: ${(manifest.bytes / 1e6).toFixed(1)} MB in ${out}`);

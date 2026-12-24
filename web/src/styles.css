@@ -409,3 +409,38 @@ body.compact .overview, body.compact .voiceline, body.compact .web, body.zen .we
 .captions:has(.cap-text:not(:empty))::before { content: ""; position: absolute; inset: -14px -30px; z-index: -1; background: radial-gradient(closest-side, rgba(7, 2, 16, 0.72), transparent); transition: opacity 1.2s; }
 .captions.fade::before { opacity: 0; }
 .cap-you { color: var(--ink-2); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9); }
+
+/* ---------- the camera sign: on screen the whole time the camera is on ---------- */
+.cam { position: fixed; right: 18px; bottom: 24px; width: 176px; z-index: 9; border-radius: 14px; overflow: hidden; background: var(--glass-strong); border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45); transition: right 0.3s; }
+.cam[hidden] { display: none; }
+.cam-view { position: relative; aspect-ratio: 4 / 3; background: #05020c; overflow: hidden; }
+.cam-view video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: 0.85; }
+.cam-hand { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; border: 2px solid var(--accent-2); opacity: 0; transition: opacity 0.2s, left 0.1s linear, top 0.1s linear; }
+.cam-hand.on { opacity: 1; }
+.cam-ring { --done: 0; position: absolute; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: conic-gradient(var(--accent-2) calc(var(--done) * 360deg), rgba(255, 255, 255, 0.18) 0); mask: radial-gradient(closest-side, transparent 80%, #000 83%); }
+.cam-ring[hidden] { display: none; }
+.cam-done { position: absolute; inset: auto 0 6px; text-align: center; font-size: 13px; font-weight: 500; color: #fff; text-shadow: 0 1px 6px #000, 0 0 12px #000; opacity: 0; }
+.cam.did .cam-done { animation: cam-did 1.8s ease; }
+@keyframes cam-did { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.cam footer { display: flex; align-items: center; gap: 7px; padding: 3px 4px 3px 10px; font-size: 12px; color: var(--ink-2); }
+.cam-word { flex: 1; min-width: 0; line-height: 1.25; }
+.cam .ib { width: 30px; height: 30px; }
+.cam .ib svg { width: 15px; height: 15px; }
+.cam-live { width: 7px; height: 7px; border-radius: 50%; background: #ff4d5e; flex: none; }
+.cam.small { width: auto; }
+.cam.small .cam-view { display: none; }
+.cam-btn.live { color: #ff6b79; }
+.panel-open .cam { right: calc(min(480px, 100vw) + 18px); }
+body.compact .cam { right: 8px; bottom: 8px; width: auto; }
+body.compact .cam-view, body.compact .cam-word { display: none; }
+.cam-opt { margin-bottom: 10px; }
+.cam-opt .muted { margin: 2px 0 0 28px; }
+.cam-map label { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; color: var(--ink-2); }
+.cam-error { color: #ff9aa5; font-size: 13px; }
+@media (max-width: 760px) { .cam { bottom: 96px; right: 10px; width: 120px; } .cam-word { display: none; } .cam footer { justify-content: flex-end; } .cam-live { margin-right: auto; } .panel-open .cam { display: none; } }
+@media (prefers-reduced-motion: reduce) { .cam-hand { transition: none; } }
+/* no graphics card: nothing on the page moves or blurs by itself, the processor has better things to do */
+body.no-gpu .mic.live::after { animation: none; opacity: 0.6; }
+body.no-gpu .web-flow.lit { animation: none; stroke-dasharray: none; opacity: 0.8; }
+body.no-gpu *, body.no-gpu *::before { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body.no-gpu .web-node, body.no-gpu .web-line, body.no-gpu .web-flow, body.no-gpu .web::before, body.no-gpu .voiceline, body.no-gpu .cam-hand { transition: none; }

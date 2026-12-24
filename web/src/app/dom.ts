@@ -37,6 +37,7 @@ export const ICONS: Record<string, string> = {
   commands: P('<path d="M4 17l5-5-5-5M11 19h9"/>'),
   settings: P('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
   map: P('<circle cx="12" cy="12" r="3"/><circle cx="4.5" cy="6" r="1.8"/><circle cx="19.5" cy="7" r="1.8"/><circle cx="5" cy="18" r="1.8"/><circle cx="19" cy="17.5" r="1.8"/><path d="M9.6 10.2L6 7.1M14.6 10.5l3.3-2.6M9.7 14l-3.3 2.9M14.5 13.8l3 2.6"/>'),
+  camera: P('<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
   look: P('<path d="M3 18l6-10 3.5 5.5L15 10l6 8z"/><circle cx="17.5" cy="5.5" r="1.8"/>'),
   expand: P('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   pulse: P('<path d="M3 12h4l2.5-6 5 12 2.5-6H21"/>'),

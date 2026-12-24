@@ -56,6 +56,20 @@ Live map (first button in the top bar): every character and ability around ADA. 
 The corner shows the time, the weather and your next reminder. Turn it, and the voice line, on or off in Look.`,
   },
   {
+    id: "camera",
+    title: "Camera, hand signs and following you",
+    keys: ["camera", "webcam", "gesture", "gestures", "hand", "hand signs", "thumbs up", "wave", "expression", "expressions", "smile", "face", "follow me", "watch me", "see me"],
+    say: "Turn on the camera with the eye button at the top, or say turn on the camera. I'll turn to you, follow your hand, and understand a thumbs up, a thumbs down, an open palm to stop, and pointing up to talk. The pictures never leave your computer.",
+    body: `The eye button in the top bar opens Camera. It is off until you turn it on there, and a small mirror with a red dot stays on screen the whole time it is on.
+Following: ADA turns to you and steps to the side as you walk around. Raise a hand and she follows it; lower it or hold it still and she looks back at you. From across the room she follows your whole figure.
+Hand signs, held still for about a second: open palm = stop, pointing up = start listening (no need to say her name), thumbs up = yes, thumbs down = no, peace sign = repeat, wave = hello. Change what each one does in Camera.
+A thumbs up is worth one yes, like a headset button: ordinary requests only. Sending something in your name takes a second yes, and paying, deleting for good or running a command needs the spoken code or a click.
+Expressions: smile and she brightens, frown and she softens. It reads what a face is doing, not what you feel. "Tell her brain" is off unless you turn it on; it then adds one word, like "smiling", to what you say.
+By voice: "turn on the camera", "turn off the camera", "follow me", "stop following me", "can you see me?".
+Privacy: pictures are looked at once by small models on this computer and dropped. Nothing is recorded, saved or sent. The camera also turns off when ADA's window is hidden or minimised.
+Good light and facing the camera help. If it says the camera is blocked, allow it for ADA in Windows Settings › Privacy & security › Camera, or macOS System Settings › Privacy & Security › Camera.`,
+  },
+  {
     id: "weather",
     title: "Weather",
     keys: ["weather", "forecast", "temperature", "my city", "rain"],

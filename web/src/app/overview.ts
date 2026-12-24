@@ -76,8 +76,11 @@ export class VoiceLine {
 
   start() {
     if (this.timer) return;
-    let still = 0;
+    let still = 0,
+      turn = 0;
     this.timer = window.setInterval(() => {
+      // without a graphics card each redraw of the bars repaints the window: a few a second are enough
+      if (document.body.classList.contains("no-gpu") && turn++ % 5) return;
       if (document.hidden || document.body.classList.contains("compact")) return;
       const { state, level } = this.read();
       if (state !== this.state) {

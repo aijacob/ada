@@ -1,3 +1,4 @@
+import { EXPRESSIONS, type Expression } from "./sight.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -721,7 +722,7 @@ export function startServer(o: ServerOptions) {
     const safe = file.startsWith(resolve(webDir));
     const exists = safe && existsSync(file) && statSync(file).isFile();
     // models and the model runtime are real files or nothing: never the app page in their place
-    if (!exists && /^\/(models|ort)\//.test(p)) {
+    if (!exists && /^\/(models|ort|vision)\//.test(p)) {
       res.writeHead(404, { "content-type": "text/plain" });
       return res.end("not shipped with this build");
     }
@@ -735,7 +736,7 @@ export function startServer(o: ServerOptions) {
     res.writeHead(200, {
       "content-type": MIME[ext] ?? "application/octet-stream",
       "content-length": size,
-      "cache-control": target.includes(`${join("web", "assets")}`) || /^\/(models|ort)\//.test(p) ? "public, max-age=31536000, immutable" : "no-cache",
+      "cache-control": target.includes(`${join("web", "assets")}`) || /^\/(models|ort|vision)\//.test(p) ? "public, max-age=31536000, immutable" : "no-cache",
       // cross-origin isolation lets the speech models use several CPU threads
       "cross-origin-opener-policy": "same-origin",
       "cross-origin-embedder-policy": "credentialless",
@@ -809,6 +810,8 @@ export function startServer(o: ServerOptions) {
         case "join":
           break;
         case "say":
+          // one word about their face, only when they chose to share it (Camera › Tell her brain)
+          cortex.onFace = EXPRESSIONS.includes(m.seen as Expression) && m.seen !== "neutral" ? (m.seen as Expression) : undefined;
           if (typeof m.text === "string") void cortex.handle(meta.sceneId, m.text, emit, typeof m.target === "string" ? m.target : undefined);
           break;
         case "greet":

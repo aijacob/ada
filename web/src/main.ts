@@ -1,7 +1,7 @@
 import "./styles.css";
 import { api, Link } from "./app/api";
 import { $, h, icon, store, toast } from "./app/dom";
-import { openPanel, closePanel, panelOpen } from "./app/panels";
+import { openPanel, refreshPanel, closePanel, panelOpen } from "./app/panels";
 import { Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
 import { localModels, resample } from "./app/localmodels";
 import { InWindowModel } from "./app/webllm";
@@ -15,6 +15,8 @@ import { fuzzyName, learnedNames } from "./app/wakename";
 import { normLook, type Look } from "./figure/look";
 import { AgentWeb, abilityOf } from "./app/agentweb";
 import { Overview, VoiceLine } from "./app/overview";
+import { Camera } from "./app/camera";
+import { GESTURES, cameraAsk, sayWhatISee, type Expression, type Gesture } from "../../src/sight";
 
 export interface Character {
   id: string;
@@ -51,6 +53,8 @@ export const app = {
   /** what stands behind ADA, figure or orb, and every slider of it */
   look: normLook(store.get("look", {})) as Look,
   overview: null as unknown as Overview,
+  /** her sight: off until it's turned on, and everything it sees stays in this window */
+  camera: null as unknown as Camera,
   entered: false,
   async refresh() {
     const s = await api.get("state");
@@ -134,6 +138,7 @@ async function voiceSetting(t: string): Promise<boolean> {
 
 /** "Show the mountains", "turn into an orb", "open the live map": the look by voice. */
 function lookByVoice(s: string): boolean {
+  if (cameraByVoice(s)) return true;
   const l = app.look;
   const has = (re: RegExp) => re.test(s);
   let next: Partial<Look> | null = null;
@@ -237,6 +242,9 @@ export function setInboxCount(n: number) {
   inboxBadge.textContent = n > 9 ? "9+" : String(n);
 }
 const webBtn = iconBtn("map", "Live map: everything ADA can do, lit up as she uses it", () => toggleWeb());
+webBtn.classList.add("keeps");
+const camBtn = iconBtn("camera", "Camera: follow you, hand signs, expressions", () => openPanel("camera"));
+camBtn.classList.add("keeps", "cam-btn");
 const top = h(
   "header",
   { class: "top" },
@@ -249,6 +257,7 @@ const top = h(
     "div",
     { class: "icons" },
     webBtn,
+    camBtn,
     cortexBtn,
     muteBtn,
     inboxBtn,
@@ -297,7 +306,7 @@ const web: AgentWeb = new AgentWeb({
     return app.characters.map((c) => ({ id: c.id, name: c.name, tagline: c.tagline, colour: c.appearance?.palette?.primary ?? "#9b5cff", expertise: c.persona?.expertise ?? [], onStage: on.has(c.id) }));
   },
   centre: () => app.stage?.ringOnScreen() ?? { x: innerWidth / 2, y: innerHeight * 0.42, r: innerHeight * 0.3, inset: 0 },
-  say: (t) => say(t),
+  say: (t) => void (lookByVoice(t.toLowerCase().replace(/[.!?]+$/, "").trim()) || say(t)),
   fill: (t) => ((input.value = t), input.focus()),
   bring: (id) => {
     const s = app.scenes.filter((x) => x.characters.includes(id)).sort((a, b) => a.characters.length - b.characters.length)[0];
@@ -321,6 +330,89 @@ const voiceLine = new VoiceLine(() => {
 });
 document.body.classList.toggle("no-voiceline", !store.get("voiceLine", true));
 
+/* ---------------- her sight ---------------- */
+
+app.camera = new Camera({
+  watch: (w) => app.stage?.setWatch(w && { x: w.x, y: w.y, roll: w.roll, walk: app.camera.settings.walk }),
+  gesture: (g) => onGesture(g),
+  expression: (e) => onExpression(e),
+  changed: () => {
+    const on = app.camera.state === "on" || app.camera.state === "starting";
+    camBtn.classList.toggle("on", on);
+    camBtn.classList.toggle("live", on);
+    refreshPanel("camera");
+  },
+  openPanel: () => openPanel("camera"),
+});
+
+let saidHello = 0;
+/** A hand sign that was held: it can do what a headset button can, and nothing more. */
+function onGesture(g: Gesture) {
+  const does = app.camera.settings.map[g];
+  if (does === "none") return;
+  const asking = !!document.querySelector(".approval:not(.answered)");
+  const busy = app.speaker.busy || app.cast().some((c) => (app.stage.get(c.id)?.state ?? "idle") !== "idle");
+  const lead = app.stage.get(app.cast()[0]?.id ?? "");
+  const name = GESTURES.find((x) => x.id === g)!.name.split(",")[0];
+  const did = (what: string) => (trace("camera", `${name}: ${what}`, "tool"), app.camera.flash(what));
+  if (does === "allow" || does === "deny") {
+    // only an answer when something is being asked; otherwise a friendly nod
+    if (asking) return did(does === "allow" ? "yes" : "no"), remoteAction(does);
+    lead?.doGesture(does === "allow" ? "nod" : "shake");
+    if (does === "allow") lead?.setMood("joy", 4);
+  } else if (does === "stop") {
+    if (busy) did("stop"), remoteAction("stop");
+  } else if (does === "talk") {
+    did("listening");
+    cues.press();
+    if (app.speaker.busy) (app.speaker.stop(), app.link.send({ type: "interrupt" }));
+    wake.lastTalk = Date.now(); // the next words are for her, without her name
+    if (!app.listener.isLive) toggleMic();
+    lead?.setMood("curious", 4);
+  } else if (does === "repeat") did("again"), remoteAction("repeat");
+  else if (does === "missed") did("what did I miss"), say("what did I miss?");
+  else if (does === "scene") {
+    const i = app.scenes.findIndex((s) => s.id === app.sceneId);
+    const next = app.scenes[(i + 1) % app.scenes.length];
+    if (next) did(next.name), switchScene(next.id);
+  } else if (does === "hello") {
+    for (const c of app.cast()) (app.stage.get(c.id)?.setMood("joy", 6), app.stage.get(c.id)?.doGesture("nod"));
+    lead?.doGesture("hair");
+    did("hello");
+    if (Date.now() - saidHello > 60_000 && !app.speaker.busy) sayAsAda(["Hi there.", "Hello!", "Hey, good to see you."][Math.floor(Math.random() * 3)]);
+    saidHello = Date.now();
+  }
+}
+
+/** Her manner follows your face: a smile back, a softer look when you frown. */
+function onExpression(e: Expression) {
+  const mood = { smiling: "joy", surprised: "curious", frowning: "concerned", yawning: "calm", "eyes closed": "calm", neutral: "" }[e];
+  if (mood) for (const c of app.cast()) app.stage.get(c.id)?.setMood(mood, 7);
+  if (e !== "neutral") web.light("sight", e, 2200);
+}
+
+/** "Turn on the camera", "can you see me?", "follow me": said or typed. */
+function cameraByVoice(s: string): boolean {
+  const ask = cameraAsk(s);
+  if (!ask) return false;
+  const cam = app.camera;
+  if (ask === "see") sayAsAda(sayWhatISee({ on: cam.state === "on", seen: cam.seen, expression: cam.expression }));
+  else if (ask === "off") {
+    if (cam.state === "off") sayAsAda("My camera is already off.");
+    else cam.off(), sayAsAda("Camera off.");
+  } else if (ask === "unfollow") cam.save({ follow: false }), sayAsAda("I'll stay put.");
+  else {
+    if (ask === "follow") cam.save({ follow: true });
+    if (cam.state === "on") sayAsAda(ask === "follow" ? "I'm right with you." : "My camera is on already.");
+    else if (!cam.settings.agreed) {
+      // the first time, the explanation comes before the camera
+      openPanel("camera");
+      sayAsAda("Here's what my camera does. Turn it on there when you're ready.");
+    } else void cam.on().then((ok) => sayAsAda(ok ? "I can see now." : cam.error || "The camera didn't start."));
+  }
+  return true;
+}
+
 /** Change the look: shown at once, kept a moment later. */
 export function setLook(l: Look) {
   app.look = l;
@@ -330,7 +422,7 @@ export function setLook(l: Look) {
 }
 let lookTimer = 0;
 
-root.append(intro, web.el, overview.el, top, cortex, captions, voiceLine.el, approvals, dock);
+root.append(intro, web.el, overview.el, top, cortex, captions, voiceLine.el, approvals, app.camera.el, dock);
 
 /* ---------------- helpers ---------------- */
 
@@ -426,7 +518,7 @@ function say(text: string) {
   (window as any).adaDesktop?.orb?.("thinking");
   const last = heardLog[heardLog.length - 1];
   timing = { at: performance.now(), entry: last && last.sent === text ? last : null };
-  app.link.send({ type: "say", text });
+  app.link.send({ type: "say", text, seen: app.camera.forBrain });
 }
 
 function greetAll() {
@@ -948,6 +1040,25 @@ const dictation = {
   },
 };
 
+/** A headset button, a media key or a hand sign. */
+function remoteAction(action: string) {
+  cues.press();
+  if (!app.entered) enter();
+  if (action === "talk") {
+    if (app.speaker.busy) {
+      app.speaker.stop();
+      app.link.send({ type: "interrupt" });
+    }
+    toggleMic();
+  } else if (action === "repeat") app.link.send({ type: "say", text: "repeat that" });
+  else if (action === "allow" || action === "deny") app.link.send({ type: "remote", action });
+  else if (action === "stop") {
+    app.speaker.stop();
+    if ((window as any).adaDesktop?.stopAll) (window as any).adaDesktop.stopAll();
+    else app.link.send({ type: "interrupt" });
+  }
+}
+
 function toggleMic() {
   if (!app.entered) enter();
   if (app.listener.isLive) app.listener.stop();
@@ -1060,22 +1171,10 @@ async function boot() {
     warmLook();
   });
   // headset buttons and media keys, passed on by the desktop app
-  (window as any).adaDesktop?.onRemote?.((action: string) => {
-    cues.press();
-    if (!app.entered) enter();
-    if (action === "talk") {
-      if (app.speaker.busy) {
-        app.speaker.stop();
-        app.link.send({ type: "interrupt" });
-      }
-      toggleMic();
-    } else if (action === "repeat") app.link.send({ type: "say", text: "repeat that" });
-    else if (action === "allow" || action === "deny") app.link.send({ type: "remote", action });
-    else if (action === "stop") {
-      app.speaker.stop();
-      (window as any).adaDesktop?.stopAll?.();
-    }
-  });
+  (window as any).adaDesktop?.onRemote?.((action: string) => remoteAction(action));
+  // hidden or minimised: the camera goes off until the window is back
+  (window as any).adaDesktop?.onVisible?.((on: boolean) => app.camera.visible(on));
+  app.camera.resume();
   // compact: a small ADA in the corner of the screen while she works in other apps
   (window as any).adaDesktop?.onCompact?.((on: boolean) => {
     document.body.classList.toggle("compact", on);

@@ -39,6 +39,10 @@ contextBridge.exposeInMainWorld("adaDesktop", {
     ipcRenderer.removeAllListeners("compact");
     ipcRenderer.on("compact", (_e, on) => fn(!!on));
   },
+  onVisible: (fn) => {
+    ipcRenderer.removeAllListeners("visible");
+    ipcRenderer.on("visible", (_e, on) => fn(!!on));
+  },
   onSummon: (fn) => {
     ipcRenderer.removeAllListeners("summon");
     ipcRenderer.on("summon", () => fn());

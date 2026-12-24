@@ -461,6 +461,8 @@ function createWindow(url) {
   for (const ev of ["focus", "blur", "show", "hide", "minimize", "restore", "enter-full-screen", "leave-full-screen"]) {
     win.on(ev, () => {
       syncOverlay();
+      // nobody can see the window: the page switches its camera off until it's back
+      if (["show", "hide", "minimize", "restore"].includes(ev)) win?.webContents.send("visible", ev === "show" || ev === "restore");
       if (Date.now() - since > 10_000) (since = Date.now()), (changes = 0);
       if (++changes <= 12) log(`window: ${ev}`);
       else if (changes === 13) log("window: changing a lot (more than 12 times in 10 seconds)");
@@ -607,11 +609,24 @@ app.on("child-process-gone", (_e, d) => log(`helper process stopped: ${d.type} $
 
 app.whenReady().then(async () => {
   // Microphone and camera only for ADA's own page.
-  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
-    const ok = wc.getURL().startsWith(origin) && ["media", "fullscreen", "clipboard-sanitized-write"].includes(permission);
+  // and the camera only once its explanation was shown and it was turned on there
+  const cameraAgreed = () => {
+    try {
+      return JSON.parse(prefs().all().camera || "{}").agreed === true;
+    } catch {
+      return false;
+    }
+  };
+  session.defaultSession.setPermissionRequestHandler(async (wc, permission, cb, details) => {
+    let ok = wc.getURL().startsWith(origin) && ["media", "fullscreen", "clipboard-sanitized-write"].includes(permission);
+    if (ok && permission === "media" && details?.mediaTypes?.includes("video")) {
+      ok = cameraAgreed();
+      if (ok && process.platform === "darwin") ok = await systemPreferences.askForMediaAccess("camera").catch(() => false);
+      log(`camera: ${ok ? "allowed" : "not allowed"}`);
+    }
     cb(ok);
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin) => requestingOrigin.startsWith(origin) && ["media", "fullscreen"].includes(permission));
+  session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => requestingOrigin.startsWith(origin) && ["media", "fullscreen"].includes(permission) && (details?.mediaType !== "video" || cameraAgreed()));
 
   ipcMain.handle("fullscreen", () => {
     if (win) win.setFullScreen(!win.isFullScreen());

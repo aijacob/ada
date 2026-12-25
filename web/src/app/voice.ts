@@ -257,9 +257,10 @@ export class Listener {
   private rec: any;
   private live = false;
   private paused = false;
-  private stream?: MediaStream;
-  private ctx?: AudioContext;
-  private proc?: AudioNode;
+  /** ends the microphone session that is running (one at a time, always) */
+  private release?: () => void;
+  /** which session is current: one that was stopped while still opening must not come back to life */
+  private session = 0;
   private chunks: Float32Array[] = [];
   private speaking = false;
   private silentFor = 0;
@@ -324,12 +325,16 @@ export class Listener {
   async start(serverStt: boolean) {
     if (this.live) return;
     const eng = this.resolved(serverStt);
+    const session = ++this.session;
     this.live = true;
     this.ev.onState(true);
     try {
       if (eng === "browser") this.startBrowser();
-      else await this.startCapture(eng);
+      else await this.startCapture(eng, session);
     } catch (e) {
+      if (session !== this.session) return; // stopped meanwhile: not this session's news any more
+      this.release?.();
+      this.release = undefined;
       this.live = false;
       this.ev.onState(false);
       this.ev.onError(micProblem(e));
@@ -337,6 +342,7 @@ export class Listener {
   }
 
   stop() {
+    this.session++;
     this.live = false;
     this.ev.onState(false);
     try {
@@ -346,10 +352,13 @@ export class Listener {
     }
     this.rec = null;
     if (this.speaking && this.chunks.length) void this.endSegment();
-    this.proc?.disconnect();
-    this.stream?.getTracks().forEach((t) => t.stop());
-    this.stream = undefined;
-    this.proc = undefined;
+    this.release?.();
+    this.release = undefined;
+    // the next session starts clean, with nothing left over from this one
+    this.chunks = [];
+    this.preroll = [];
+    this.speaking = false;
+    this.silentFor = this.speechFor = this.segPeak = 0;
   }
 
   private startBrowser() {
@@ -373,6 +382,8 @@ export class Listener {
       this.ev.onError(e.error === "network" ? "browser speech needs the internet; switch to Whisper in Settings → Voice" : `speech: ${e.error}`);
     };
     rec.onend = () => {
+      // an earlier recogniser finishing must not restart itself next to the current one
+      if (this.rec !== rec) return;
       if (this.live && this.handsFree) {
         try {
           rec.start();
@@ -388,17 +399,24 @@ export class Listener {
     this.rec = rec;
   }
 
-  private async startCapture(eng: "server" | "local") {
+  private async startCapture(eng: "server" | "local", session: number) {
     if (eng === "local") this.warm();
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    this.ctx = new AudioContext({ sampleRate: 16000 });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (session !== this.session) return stream.getTracks().forEach((t) => t.stop());
+    const ctx = new AudioContext({ sampleRate: 16000 });
+    // Closing the audio context is what ends a session. Disconnecting alone doesn't: the capture
+    // keeps running, and its silence gets mixed into everything heard after the next start.
+    this.release = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx.close().catch(() => {});
+    };
     // a page that wasn't clicked yet starts its audio suspended: nothing would ever be heard
-    if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
     const frameSec = 4096 / 16000;
     const pushToTalk = !this.handsFree;
     if (pushToTalk) this.speaking = true;
     const onFrame = (data: Float32Array) => {
-      if (!this.live) return;
+      if (!this.live || session !== this.session) return;
       let sum = 0;
       for (const v of data) sum += v * v;
       const rms = Math.sqrt(sum / data.length);
@@ -447,8 +465,8 @@ export class Listener {
       // a pause ends the request; so does a very long stretch (a noisy room never goes quiet)
       if (this.speaking && (this.silentFor > 0.65 || this.speechFor > 15)) void this.endSegment();
     };
-    this.proc = await micCapture(this.ctx, this.stream, onFrame);
     this.captureEngine = eng;
+    await micCapture(ctx, stream, onFrame);
   }
   private captureEngine: "server" | "local" = "server";
 

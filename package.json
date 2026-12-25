@@ -27,7 +27,7 @@
     "dev": "npm run build:server && node dist/server/cli.js start --dev",
     "dev:web": "vite --config web/vite.config.ts",
     "start": "node dist/server/cli.js start",
-    "test": "npm run build:server && node --test test/unit.test.mjs test/e2e.test.mjs test/platform.test.mjs test/desktop.test.mjs test/voice.test.mjs test/control.test.mjs test/usage.test.mjs test/look.test.mjs test/sight.test.mjs test/figure.test.mjs test/listener.test.mjs",
+    "test": "npm run build:server && node --test test/unit.test.mjs test/e2e.test.mjs test/platform.test.mjs test/desktop.test.mjs test/desktop-window.test.mjs test/voice.test.mjs test/control.test.mjs test/usage.test.mjs test/look.test.mjs test/sight.test.mjs test/figure.test.mjs test/listener.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "prepublishOnly": "npm run build && npm test",
     "desktop": "npm run build && npm --prefix desktop install && npm --prefix desktop start",
@@ -61,7 +61,7 @@
   },
   "dependencies": {
     "imapflow": "^2.14.0",
-    "nodemailer": "^7.0.13",
+    "nodemailer": "^11.2.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
@@ -75,5 +75,9 @@
     "three": "0.171.0",
     "typescript": "5.9.3",
     "vite": "6.4.6"
+  },
+  "overrides": {
+    "sharp": "^0.35.6",
+    "onnxruntime-node": "^1.31.1"
   }
 }

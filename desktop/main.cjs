@@ -22,6 +22,9 @@ const SHORTCUT = "CommandOrControl+Shift+Space";
 const TALK = "Control+Alt+Space";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+// Without a graphics card the 3D view is drawn in software. Newer versions of Electron only do that when asked;
+// the window never shows anything but ADA's own page.
+app.commandLine.appendSwitch("enable-unsafe-swiftshader");
 
 
 // Everything ADA's desktop app does at startup goes to a log file you can send if something is wrong:
@@ -66,6 +69,14 @@ if (!app.requestSingleInstanceLock()) {
 let win = null;
 let tray = null;
 let origin = "";
+// Is this address ADA's own page? Compared as a whole: "http://127.0.0.1:7890@evil.example" also starts with our address.
+const ours = (url) => {
+  try {
+    return !!origin && new URL(url).origin === origin;
+  } catch {
+    return false;
+  }
+};
 let quitting = false;
 let compact = false;
 let saved = null;
@@ -490,7 +501,7 @@ function createWindow(url) {
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => {
-    if (!url.startsWith(origin)) {
+    if (!ours(url)) {
       e.preventDefault();
       if (/^https?:\/\//.test(url)) shell.openExternal(url);
     }
@@ -618,7 +629,7 @@ app.whenReady().then(async () => {
     }
   };
   session.defaultSession.setPermissionRequestHandler(async (wc, permission, cb, details) => {
-    let ok = wc.getURL().startsWith(origin) && ["media", "fullscreen", "clipboard-sanitized-write"].includes(permission);
+    let ok = ours(wc.getURL()) && ["media", "fullscreen", "clipboard-sanitized-write"].includes(permission);
     if (ok && permission === "media" && details?.mediaTypes?.includes("video")) {
       ok = cameraAgreed();
       if (ok && process.platform === "darwin") ok = await systemPreferences.askForMediaAccess("camera").catch(() => false);
@@ -626,7 +637,7 @@ app.whenReady().then(async () => {
     }
     cb(ok);
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => requestingOrigin.startsWith(origin) && ["media", "fullscreen"].includes(permission) && (details?.mediaType !== "video" || cameraAgreed()));
+  session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => ours(requestingOrigin) && ["media", "fullscreen"].includes(permission) && (details?.mediaType !== "video" || cameraAgreed()));
 
   ipcMain.handle("fullscreen", () => {
     if (win) win.setFullScreen(!win.isFullScreen());

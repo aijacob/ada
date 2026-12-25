@@ -763,51 +763,6 @@ app.whenReady().then(async () => {
       } catch (e) {
         log("speech self-test FAILED:", e);
       }
-      if (process.env.ADA_DIAG) {
-        const wav = require("node:fs").readFileSync(process.env.ADA_SMOKE_AUDIO).toString("base64");
-        const out = {};
-        await win.webContents.executeJavaScript(`(() => {
-          const bytes = () => Uint8Array.from(atob(${JSON.stringify(wav)}), (c) => c.charCodeAt(0)).buffer;
-          window.ada.listener.stop();
-          let frames = 0; const count = () => { frames++; requestAnimationFrame(count); }; count();
-          window.__measure = async (srcHint, secs) => {
-            const ctx = new AudioContext({ latencyHint: srcHint }); await ctx.resume();
-            const buf = await ctx.decodeAudioData(bytes()); const dest = ctx.createMediaStreamDestination();
-            const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(dest); s.start();
-            const stop = [], info = { src: [ctx.sampleRate, ctx.baseLatency, ctx.outputLatency] }, pcm = {};
-            const via = async (name, hint) => {
-              const c = new AudioContext({ sampleRate: 16000, latencyHint: hint }); await c.resume();
-              await c.audioWorklet.addModule("/capture-worklet.js");
-              const n = new AudioWorkletNode(c, "ada-capture", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
-              const g = c.createGain(); g.gain.value = 0; g.connect(c.destination); const l = (pcm[name] = []); n.port.onmessage = (e) => l.push(e.data);
-              c.createMediaStreamSource(dest.stream).connect(n); n.connect(g); info[name] = [c.baseLatency, c.outputLatency]; stop.push(() => c.close());
-            };
-            await via("interactive", "interactive"); await via("playback", "playback");
-            const r = new MediaStreamTrackProcessor({ track: dest.stream.getAudioTracks()[0].clone(), maxBufferSize: 1000 }).readable.getReader(); let done = false; const tl = (pcm.track = []);
-            (async () => { while (!done) { const { value: v, done: d } = await r.read(); if (d) break; const f = new Float32Array(v.numberOfFrames); v.copyTo(f, { planeIndex: 0, format: "f32-planar" }); info.trackRate = v.sampleRate; tl.push(f); v.close(); } })();
-            const f0 = frames, t0 = performance.now(), c0 = ctx.currentTime; await new Promise((ok) => setTimeout(ok, secs * 1000));
-            info.fps = ((frames - f0) / (performance.now() - t0)) * 1000; info.clock = (ctx.currentTime - c0) / ((performance.now() - t0) / 1000);
-            done = true; s.stop(); stop.forEach((f) => f()); await ctx.close();
-            info.cost = window.ada.stage.cost; info.software = window.ada.stage.software;
-            const gl = document.createElement("canvas").getContext("webgl"); const x = gl.getExtension("WEBGL_debug_renderer_info"); info.gpu = gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-            const res = { info };
-            for (const k in pcm) { const n = pcm[k].reduce((a, c) => a + c.length, 0), i16 = new Int16Array(n); let o = 0; for (const c of pcm[k]) for (const v of c) i16[o++] = Math.max(-1, Math.min(1, v)) * 32767; let b = ""; const u = new Uint8Array(i16.buffer); for (let i = 0; i < u.length; i += 8192) b += String.fromCharCode(...u.subarray(i, i + 8192)); res[k] = btoa(b); }
-            return res;
-          };
-          return true;
-        })()`);
-        const run = async (name, js) => { try { out[name] = await win.webContents.executeJavaScript(js); out[name].load = require("node:os").loadavg(); log("diag", name, JSON.stringify(out[name].info), out[name].load); } catch (e) { log("diag", name, "failed", e); } };
-        await run("app-interactive", "window.__measure('interactive', 16)");
-        await run("app-playback", "window.__measure('playback', 16)");
-        await win.webContents.executeJavaScript("cancelAnimationFrame(window.ada.stage.raf); document.querySelectorAll('canvas').forEach((c) => (c.style.display = 'none')); true");
-        await run("still-interactive", "window.__measure('interactive', 16)");
-        await run("still-playback", "window.__measure('playback', 16)");
-        require("node:fs").writeFileSync(process.env.ADA_DIAG, JSON.stringify(out));
-        log("diag done");
-        quitting = true;
-        app.quit();
-        return;
-      }
       // the voice check: a recording ("Ada, what time is it?") becomes the microphone, and goes through
       // ADA's own capture, speech detection, recogniser and wake word, hands-free. (Chromium's
       // play-a-file-as-the-microphone switch doesn't reach Electron's audio process: that gave silence.)
@@ -817,6 +772,8 @@ app.whenReady().then(async () => {
           .executeJavaScript(
             `(async () => {
               const bytes = Uint8Array.from(atob(${JSON.stringify(wav)}), (c) => c.charCodeAt(0)).buffer;
+              window.__made = []; window.__frames = [];
+              const N = window.AudioWorkletNode; window.AudioWorkletNode = class extends N { constructor(...a) { super(...a); const id = window.__made.push(Math.round(performance.now())); this.port.addEventListener("message", (e) => { let p = 0; for (const v of e.data) p = Math.max(p, Math.abs(v)); if (window.__frames.length < 400) window.__frames.push([id, Math.round(performance.now()), +p.toFixed(3)]); }); } };
               const ctx = new AudioContext();
               const buf = await ctx.decodeAudioData(bytes);
               const dest = ctx.createMediaStreamDestination();
@@ -834,11 +791,21 @@ app.whenReady().then(async () => {
         let heard = [];
         for (let i = 0; i < 120; i++) {
           heard = await win.webContents.executeJavaScript("JSON.stringify(window.__adaHeard || [])").then(JSON.parse).catch(() => []);
-          if (heard.some((x) => x.sent && /time/i.test(x.sent))) break;
+          if (process.env.ADA_DIAG) {
+            const c = await win.webContents.executeJavaScript(`(() => { const p = window.__adaLastClip; if (!p || p === window.__seen) return null; window.__seen = p; const i = Int16Array.from(p, (v) => Math.max(-1, Math.min(1, v)) * 32767), u = new Uint8Array(i.buffer); let b = ""; for (let k = 0; k < u.length; k += 8192) b += String.fromCharCode(...u.subarray(k, k + 8192)); return btoa(b); })()`).catch(() => null);
+            if (c) (global.__clips ??= []).push([heard.length ? heard[heard.length - 1].text : "", c]);
+            if (i === 60) break;
+          } else if (heard.some((x) => x.sent && /time/i.test(x.sent))) break;
           await new Promise((ok) => setTimeout(ok, 1000));
         }
         const hit = heard.find((x) => x.sent && /time/i.test(x.sent));
         const state = await win.webContents.executeJavaScript("JSON.stringify({ live: window.ada?.listener?.isLive, handsFree: window.ada?.listener?.handsFree, level: window.ada?.listener?.lastLevel })").catch(() => "{}");
+        if (process.env.ADA_DIAG) {
+          const info = await win.webContents.executeJavaScript("JSON.stringify({ made: window.__made, proc: window.ada.listener.proc?.constructor?.name, eng: window.ada.listener.captureEngine, rate: window.ada.listener.ctx?.sampleRate, frames: window.__frames })").catch(String);
+          log("diag", info, JSON.stringify(heard));
+          require("node:fs").writeFileSync(process.env.ADA_DIAG, JSON.stringify({ clips: global.__clips, heard, info }));
+          log("diag done"); quitting = true; return app.quit();
+        }
         log(hit ? `voice command ok: heard "${hit.text}", sent "${hit.sent}"` : `voice command FAILED: heard ${JSON.stringify(heard)} ${state}`);
         // the recording stops repeating: the next checks have the computer to themselves
         await win.webContents.executeJavaScript("window.__adaSmokeStop = true; window.ada?.listener?.stop(); true").catch(() => {});

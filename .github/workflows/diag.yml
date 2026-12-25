@@ -22,9 +22,19 @@ jobs:
       - run: node scripts/fetch-models.mjs
       - run: npm ci
         working-directory: desktop
-      - name: Compare models
+      - name: Listen
+        env:
+          ADA_SMOKE: ${{ runner.temp }}/smoke.png
+          ADA_SMOKE_MS: "15000"
+          ADA_SMOKE_AUDIO: ${{ github.workspace }}/test/fixtures/voice-what-time.wav
+          ADA_DIAG: ${{ runner.temp }}/diag.json
         run: |
-          bash tools/diag/get.sh | tail -14
-          cd desktop && npx electron ../tools/diag/main.cjs > "$RUNNER_TEMP/r.txt" 2>&1 & pid=$!
-          for i in $(seq 1 1300); do grep -q ALLDONE "$RUNNER_TEMP/r.txt" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
-          kill $pid 2>/dev/null || true; sysctl -n machdep.cpu.brand_string; grep -E 'RESULT|ALLDONE' "$RUNNER_TEMP/r.txt" || cat "$RUNNER_TEMP/r.txt"
+          for a in ada-desktop ADA; do mkdir -p "$HOME/Library/Application Support/$a/data"; echo '{"setupDone":true,"brain":{"autoSetup":false}}' > "$HOME/Library/Application Support/$a/data/config.json"; done
+          cd desktop; npx electron . > "$RUNNER_TEMP/out.txt" 2>&1 & pid=$!
+          for i in $(seq 1 600); do [ -f "$ADA_DIAG" ] && break; kill -0 $pid 2>/dev/null || break; sleep 1; done; sleep 3; kill $pid 2>/dev/null || true
+          tail -60 "$RUNNER_TEMP/out.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag
+          path: ${{ runner.temp }}/diag.json

@@ -61,7 +61,7 @@
   },
   "dependencies": {
     "imapflow": "^2.14.0",
-    "nodemailer": "^7.0.13",
+    "nodemailer": "^11.2.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
@@ -75,5 +75,9 @@
     "three": "0.171.0",
     "typescript": "5.9.3",
     "vite": "6.4.6"
+  },
+  "overrides": {
+    "sharp": "^0.35.6",
+    "tar": "^8.0.2"
   }
 }

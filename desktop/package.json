@@ -16,8 +16,8 @@
     "dist:store": "npm run bundle && electron-builder --win appx"
   },
   "devDependencies": {
-    "electron": "38.8.6",
-    "electron-builder": "26.0.12"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
   },
   "build": {
     "appId": "ae.oldport.ada",
@@ -105,5 +105,13 @@
     },
     "artifactName": "ADA-${version}-${os}-${arch}.${ext}",
     "publish": null
+  },
+  "overrides": {
+    "minimatch@^9.0.0": "11.0.12",
+    "minimatch@^10.0.0": "11.0.12",
+    "tar": "8.1.7",
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    }
   }
 }

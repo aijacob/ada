@@ -15,10 +15,13 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
+    # attaches the installers to the release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:

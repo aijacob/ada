@@ -31,7 +31,8 @@ export interface GenOptions {
 export interface GenResult {
   text: string;
   toolCalls: ToolCall[];
-  usage?: { input: number; output: number };
+  /** tokens read (without cache), written, and read from or written to the prompt cache */
+  usage?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
 }
 
 export interface Provider {

@@ -1,5 +1,5 @@
 // ADA desktop: runs ADA's server inside the app and shows it full screen.
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog, systemPreferences } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog, systemPreferences, powerSaveBlocker } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -135,6 +135,7 @@ async function setCompact(on) {
     win.focus();
   }
   win.webContents.send("compact", on);
+  syncOverlay();
 }
 
 /** Before ADA clicks or types in another app: shrink to the corner and hand focus back to that app. */
@@ -183,9 +184,30 @@ function createOverlay() {
   overlay.setAlwaysOnTop(true, "screen-saver");
   if (mac) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlay.loadFile(path.join(__dirname, "overlay.html"));
-  const showOverlay = () => overlay && !overlay.isDestroyed() && !overlay.isVisible() && overlay.showInactive();
-  overlay.once("ready-to-show", showOverlay);
-  setTimeout(showOverlay, 5000);
+  overlay.once("ready-to-show", () => syncOverlay());
+  setTimeout(() => syncOverlay(), 5000);
+}
+
+/**
+ * The screen layer is for when ADA works in other apps. While her own full window is in front it
+ * stays hidden: a see-through layer on top of a full-screen window makes Windows switch the way it
+ * draws that window on and off, which shows as flicker on some graphics drivers.
+ */
+let overlayTimer = null;
+function overlayWanted() {
+  return !(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !compact && win.isFocused());
+}
+function syncOverlay(now = false) {
+  clearTimeout(overlayTimer);
+  const apply = () => {
+    if (!overlay || overlay.isDestroyed()) return;
+    const want = now || overlayWanted();
+    if (want && !overlay.isVisible()) overlay.showInactive();
+    else if (!want && overlay.isVisible()) overlay.hide();
+  };
+  // focus can bounce during a full-screen change: settle first, unless something is to be drawn now
+  if (now) apply();
+  else overlayTimer = setTimeout(apply, 350);
 }
 
 /** Mouse units (pixels on Windows and Linux, points on a Mac) to the overlay's own coordinates. */
@@ -225,6 +247,7 @@ function draw(marks, seconds) {
     if (typeof k.x2 === "number") [o.x2, o.y2] = toOverlay(k.x2, k.y2);
     return o;
   });
+  if (m.length) syncOverlay(true);
   overlayRun(`window.drawMarks && window.drawMarks(${JSON.stringify({ marks: m, seconds, colours: overlayColours() })})`);
 }
 
@@ -412,6 +435,17 @@ function createWindow(url) {
     win.setFullScreen(true);
   };
   win.once("ready-to-show", () => reveal("ready"));
+  // the screen layer follows ADA's window, and window changes go in the log (to see any flicker)
+  let changes = 0;
+  let since = Date.now();
+  for (const ev of ["focus", "blur", "show", "hide", "minimize", "restore", "enter-full-screen", "leave-full-screen"]) {
+    win.on(ev, () => {
+      syncOverlay();
+      if (Date.now() - since > 10_000) (since = Date.now()), (changes = 0);
+      if (++changes <= 12) log(`window: ${ev}`);
+      else if (changes === 13) log("window: changing a lot (more than 12 times in 10 seconds)");
+    });
+  }
   // never stay invisible: some graphics drivers never report "ready", so show it anyway
   setTimeout(() => reveal("timeout"), 5000);
   win.webContents.on("did-fail-load", (_e, code, desc, failedUrl) => {
@@ -571,6 +605,14 @@ app.whenReady().then(async () => {
     if (["idle", "listening", "thinking", "done", "error"].includes(state)) setOrb({ state });
   });
   ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
+  // while ADA listens hands-free the computer stays awake; from across the room the screen stays on too
+  let awake = { id: -1, kind: "" };
+  ipcMain.handle("keep-awake", (_e, on, screenOn) => {
+    const kind = on ? (screenOn ? "prevent-display-sleep" : "prevent-app-suspension") : "";
+    if (kind === awake.kind) return;
+    if (awake.id >= 0 && powerSaveBlocker.isStarted(awake.id)) powerSaveBlocker.stop(awake.id);
+    awake = { id: kind ? powerSaveBlocker.start(kind) : -1, kind };
+  });
   // ADA's answer, shown on the screen when her window is out of the way
   ipcMain.handle("caption", (_e, text) => caption(String(text || ""), 9));
   // first-run setup: start with the computer, and the Mac privacy pages ADA needs
@@ -693,7 +735,7 @@ app.whenReady().then(async () => {
               const ctx = new AudioContext();
               const buf = await ctx.decodeAudioData(bytes);
               const dest = ctx.createMediaStreamDestination();
-              const play = () => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
+              const play = () => { if (window.__adaSmokeStop) return; const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
               play();
               navigator.mediaDevices.getUserMedia = async () => dest.stream;
               const l = window.ada.listener;
@@ -713,6 +755,54 @@ app.whenReady().then(async () => {
         const hit = heard.find((x) => x.sent && /time/i.test(x.sent));
         const state = await win.webContents.executeJavaScript("JSON.stringify({ live: window.ada?.listener?.isLive, handsFree: window.ada?.listener?.handsFree, level: window.ada?.listener?.lastLevel })").catch(() => "{}");
         log(hit ? `voice command ok: heard "${hit.text}", sent "${hit.sent}"` : `voice command FAILED: heard ${JSON.stringify(heard)} ${state}`);
+        // the recording stops repeating: the next checks have the computer to themselves
+        await win.webContents.executeJavaScript("window.__adaSmokeStop = true; window.ada?.listener?.stop(); true").catch(() => {});
+      }
+      // the hands check: numbering the window in front (UI Automation / Accessibility) and reading the screen (OCR)
+      // on Windows, a real Notepad window in front, so there are menus and a text box to number
+      let notepad = null;
+      if (process.platform === "win32") {
+        try {
+          // a plain window with ordinary buttons, a text box and a check box: the same on every Windows
+          const form = [
+            "Add-Type -AssemblyName System.Windows.Forms",
+            "$f = New-Object System.Windows.Forms.Form; $f.Text = 'ADA numbers check'; $f.Width = 520; $f.Height = 320; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true",
+            "foreach ($i in 0..2) { $b = New-Object System.Windows.Forms.Button; $b.Text = 'Button ' + ($i + 1); $b.Left = 20 + $i * 150; $b.Top = 20; $b.Width = 130; $f.Controls.Add($b) }",
+            "$t = New-Object System.Windows.Forms.TextBox; $t.Left = 20; $t.Top = 80; $t.Width = 420; $f.Controls.Add($t)",
+            "$c = New-Object System.Windows.Forms.CheckBox; $c.Text = 'Remember'; $c.Left = 20; $c.Top = 130; $f.Controls.Add($c)",
+            "$f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()",
+          ].join("\n");
+          notepad = require("node:child_process").spawn("powershell.exe", ["-NoProfile", "-STA", "-EncodedCommand", Buffer.from(form, "utf16le").toString("base64")], { stdio: "ignore" });
+          await new Promise((ok) => setTimeout(ok, 6000));
+          log("numbers setup:", await serverMod.focusWindowFor("ADA numbers check").catch((e) => `couldn't bring the test window forward: ${e.message}`));
+          await new Promise((ok) => setTimeout(ok, 800));
+        } catch (e) {
+          log("numbers setup: couldn't open Notepad:", e && e.message ? e.message : e);
+        }
+      }
+      try {
+        const check = () => Promise.race([serverMod.handsCheck(), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 90000))]);
+        let r = await check();
+        // a CI screen can be blank for a moment (no window in front, nothing to read): bring the test window back and look again
+        for (let i = 0; i < 2 && process.platform === "win32" && r.targets < 2; i++) {
+          log(`numbers setup: nothing yet (${r.targets} things, ${r.words} words, window '${r.window || ""}'), looking again`);
+          await new Promise((ok) => setTimeout(ok, 5000));
+          await serverMod.focusWindowFor("ADA numbers check").catch(() => {});
+          await new Promise((ok) => setTimeout(ok, 1500));
+          r = await check();
+        }
+        const detail = `${r.targets} things to number (from the ${r.from}), ${r.words === null ? "no screen reader" : `${r.words} words read`}${r.window ? `; window in front: ${r.window}` : ""}`;
+        // a CI machine has no interactive session, so UI Automation sees only plain panes there and the
+        // numbers come from the words on the screen; a real desktop gives the controls themselves
+        const bad = process.platform === "win32" && (r.targets < 2 || /native sees failed/.test(r.window || ""));
+        log(bad ? `hands check FAILED: ${detail}` : `hands check ok: ${detail}`);
+      } catch (e) {
+        log("hands check FAILED:", e && e.message ? e.message : e);
+      }
+      try {
+        if (notepad) notepad.kill();
+      } catch {
+        /* already gone */
       }
       quitting = true;
       app.quit();

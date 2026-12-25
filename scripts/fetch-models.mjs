@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Download the speech models the desktop app ships with, into .cache/models, so listening
- * (Whisper base, multilingual) and ADA's natural voice (Kokoro) work offline from the first
+ * (Moonshine base for English, Whisper base for other languages) and ADA's natural voice (Kokoro) work offline from the first
  * launch. The desktop bundler copies them in; the npm package never includes them.
  * Files already there at the right size are skipped.
  *
@@ -20,6 +20,11 @@ const MODELS = [
   {
     repo: "onnx-community/whisper-base",
     // the quantised encoder and decoder, which run well on any CPU
+    want: (p) => /^[^/]+\.json$/.test(p) || p === "onnx/encoder_model_quantized.onnx" || p === "onnx/decoder_model_merged_quantized.onnx",
+  },
+  {
+    // English listening: sized to what was said (no 30-second window), so it answers several times sooner
+    repo: "onnx-community/moonshine-base-ONNX",
     want: (p) => /^[^/]+\.json$/.test(p) || p === "onnx/encoder_model_quantized.onnx" || p === "onnx/decoder_model_merged_quantized.onnx",
   },
   {

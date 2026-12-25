@@ -47,6 +47,14 @@ button { cursor: pointer; }
 .scene.on { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .spacer { flex: 1; }
 .brain { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); font: 12px var(--mono); color: var(--ink-2); max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; }
+.meter { position: relative; display: flex; align-items: baseline; gap: 6px; padding: 5px 12px 7px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: 12px var(--mono); white-space: nowrap; overflow: hidden; }
+.meter small { color: var(--ink-2); font: 10.5px var(--mono); letter-spacing: 0.04em; }
+.meter .bar { position: absolute; left: 12px; right: 12px; bottom: 3px; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); display: none; }
+.meter.budget .bar { display: block; }
+.meter .fill { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--ok); transition: width 0.4s; }
+.meter.warn .fill { background: var(--warn); }
+.meter.over { border-color: color-mix(in srgb, var(--warn) 70%, transparent); }
+.meter.over .fill { background: var(--err, #ff5d6c); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); flex: none; }
 .dot.off { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 .icons { display: flex; gap: 4px; }
@@ -179,6 +187,7 @@ button { cursor: pointer; }
 @media (max-width: 720px) {
   .top { gap: 10px; padding: 12px; }
   .brain { display: none; }
+  .meter { display: none; }
   .cortex { display: none; }
   .captions { bottom: 100px; }
   .dock { bottom: 14px; }
@@ -303,3 +312,18 @@ body.compact .setup-card { display: none; }
 .health-row.fail .health-icon { background: color-mix(in srgb, #ff8a8a 25%, transparent); color: #ff8a8a; }
 .health-row.skip .health-icon { background: var(--line); }
 .health-answer pre { white-space: pre-wrap; font: inherit; line-height: 1.5; }
+
+/* ---------- token usage ---------- */
+.usage-chart { display: grid; grid-template-columns: repeat(14, 1fr); gap: 6px; height: 120px; align-items: end; margin: 4px 0 6px; }
+.usage-chart .col { position: relative; height: 100%; display: flex; flex-direction: column-reverse; align-items: stretch; padding-bottom: 16px; }
+.usage-chart .col i { display: block; border-radius: 3px 3px 0 0; min-height: 0; }
+.usage-chart .col small { position: absolute; bottom: 0; left: 0; right: 0; text-align: center; font: 10px var(--mono); color: var(--ink-2); }
+.usage-chart .api, .key.api { background: var(--accent); }
+.usage-chart .local, .key.local { background: rgba(255, 255, 255, 0.18); }
+.key { display: inline-block; width: 9px; height: 9px; border-radius: 2px; vertical-align: middle; }
+table.usage { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.usage th { text-align: left; font: 11px var(--mono); color: var(--ink-2); font-weight: 400; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+table.usage td { padding: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); font-variant-numeric: tabular-nums; }
+table.usage td:not(:first-child), table.usage th:not(:first-child) { text-align: right; }
+.progress.warn i { background: var(--warn); }
+.progress.over i { background: #ff5d6c; }

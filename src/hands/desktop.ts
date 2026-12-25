@@ -34,7 +34,7 @@ export interface Capture {
 
 /** A drawing on the screen, in the mouse's units. */
 export interface Mark {
-  shape: "circle" | "box" | "arrow" | "text";
+  shape: "circle" | "box" | "arrow" | "text" | "tag";
   x: number;
   y: number;
   w?: number;
@@ -167,6 +167,7 @@ export function annotate(raw: unknown, seconds = 12): string {
 /** Stop everything ADA is doing on the screen (Esc twice, the Stop button, or your own mouse). */
 export function stop(reason = "Stopped.") {
   state.stopped = reason;
+  if (numbered.length) hideNumbers();
   orb("paused", undefined, reason);
 }
 
@@ -289,7 +290,10 @@ while ($true) {
           clearTimeout(w.timer);
           this.served += 1;
           if (r.ok) w.ok(String(r.out ?? "").trim());
-          else w.fail(new Error(String(r.out ?? "PowerShell error").trim().split("\n").slice(-3).join(" ").slice(0, 300)));
+          else {
+            const msg = String(r.out ?? "PowerShell error").trim();
+            w.fail(new Error((/COMPILE \[/.test(msg) ? msg.slice(msg.indexOf("COMPILE [")) : msg.split("\n").slice(-3).join(" ")).slice(0, 900)));
+          }
         } catch {
           /* a stray line */
         }
@@ -317,6 +321,7 @@ while ($true) {
 
   /** Run one script; one at a time, in order. */
   run(script: string, env: Record<string, string>, timeout = 20000): Promise<string> {
+    const asked = Date.now();
     const next = this.chain.then(
       () =>
         new Promise<string>((ok, fail) => {
@@ -324,12 +329,20 @@ while ($true) {
           const id = ++this.seq;
           // exit would end the whole PowerShell; inside one request it means "stop this script"
           const code = script.replace(/\bexit\b/g, "return");
+          const began = Date.now();
+          const what = `${scriptLabel(script)}${began - asked > 2000 ? ` (waited ${began - asked} ms in line)` : ""}`;
           const timer = setTimeout(() => {
             this.waiting.delete(id);
             this.kill();
+            psSlow(`gave up after ${timeout} ms: ${what}`);
             fail(new Error("powershell.exe took too long"));
           }, timeout);
-          this.waiting.set(id, { ok, fail, timer });
+          const done = (f: (v: any) => void) => (v: any) => {
+            const ms = Date.now() - began;
+            if (ms > 4000) psSlow(`${ms} ms: ${what}`);
+            f(v);
+          };
+          this.waiting.set(id, { ok: done(ok), fail: done(fail), timer });
           this.child!.stdin!.write(JSON.stringify({ id, env, s: Buffer.from(code, "utf8").toString("base64") }) + "\n");
         }),
     );
@@ -353,6 +366,19 @@ while ($true) {
 }
 
 export const psHost = new PsHost();
+
+/** The first line of a script that says what it does, for the log. */
+function scriptLabel(script: string): string {
+  const line = script.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#") && !/^(Add-Type|\$ErrorActionPreference|if \(-not)/.test(l)) ?? "";
+  return line.slice(0, 90);
+}
+/** Slow helper requests go in the log (the last few are kept for Troubleshoot too). */
+export const psSlowLog: string[] = [];
+function psSlow(msg: string) {
+  psSlowLog.push(`${new Date().toISOString().slice(11, 19)} ${msg}`);
+  if (psSlowLog.length > 20) psSlowLog.shift();
+  console.warn(`[ada] screen helper slow: ${msg}`);
+}
 
 /** PowerShell through the warm host, falling back to a fresh process if the host misbehaves. */
 const ps = async (script: string, env: Record<string, string> = {}, timeout?: number): Promise<string> => {
@@ -392,8 +418,33 @@ const PS_PRELUDE = `$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not ([System.Management.Automation.PSTypeName]'AdaU').Type) {
 Add-Type @"
-using System; using System.Text; using System.Runtime.InteropServices;
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
 public static class AdaU {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // reads a window's title without asking the window itself, so a busy or frozen app can't hold ADA up
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int InternalGetWindowText(IntPtr h, StringBuilder s, int n);
+  public static string Title(IntPtr h) { var sb = new StringBuilder(400); InternalGetWindowText(h, sb, 400); return sb.ToString(); }
+  /** The open windows, "process<TAB>title" per line: visible, top-level, with a title. */
+  public static string Windows() {
+    var names = new Dictionary<uint, string>();
+    var lines = new List<string>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || (GetWindowLong(h, -20) & 0x80) != 0) return true;
+      string t = Title(h);
+      if (t.Length == 0) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      string n;
+      if (!names.TryGetValue(pid, out n)) { try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; } names[pid] = n; }
+      lines.Add(n + "\\t" + t.Replace("\\t", " ").Replace("\\n", " "));
+      return true;
+    }, IntPtr.Zero);
+    return string.Join("\\n", lines);
+  }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, UIntPtr e);
@@ -446,12 +497,24 @@ async function frontNote(): Promise<string> {
 }
 
 /** The title of the window in front (on a Mac, the front app and its window). */
-export async function frontWindow(): Promise<string> {
+/** A request still under way is shared by everyone who asks meanwhile, not queued again. */
+const inFlight = new Map<string, Promise<unknown>>();
+function shared<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const p = inFlight.get(key) as Promise<T> | undefined;
+  if (p) return p;
+  const q = fn();
+  inFlight.set(key, q);
+  void q.finally(() => inFlight.get(key) === q && inFlight.delete(key)).catch(() => {});
+  return q;
+}
+
+export function frontWindow(): Promise<string> {
+  return shared("frontWindow", readFrontWindow);
+}
+async function readFrontWindow(): Promise<string> {
   try {
     if (OS === "win32") {
-      const out = await ps(`$fb = New-Object System.Text.StringBuilder 400
-[AdaU]::GetWindowText([AdaU]::GetForegroundWindow(), $fb, 400) | Out-Null
-$fb.ToString()`);
+      const out = await ps(`[AdaU]::Title([AdaU]::GetForegroundWindow())`, {}, 8000);
       return out.trim();
     }
     if (OS === "darwin")
@@ -477,8 +540,21 @@ $fb.ToString()`);
  * turn, so ADA always knows what you're looking at, with any brain (no image needed).
  */
 let screenCache: { at: number; text: string; items?: boolean } | null = null;
+let screenReading: Promise<string> | null = null;
 export async function screenContext(maxAgeMs = 2000, withItems = false): Promise<string> {
   if (screenCache && Date.now() - screenCache.at < maxAgeMs && (!withItems || screenCache.items)) return screenCache.text;
+  // one look at a time: a reading still under way is shared, never queued again behind itself
+  // (each request asked anew would wait in the helper's queue and hold up clicks and typing)
+  if (screenReading && !withItems) return screenReading;
+  const reading = readScreen(withItems);
+  if (!withItems) {
+    screenReading = reading;
+    void reading.finally(() => screenReading === reading && (screenReading = null)).catch(() => {});
+  }
+  return reading;
+}
+
+async function readScreen(withItems: boolean): Promise<string> {
   const timeout = <T>(p: Promise<T>, ms: number, fallback: T) => Promise.race([p.catch(() => fallback), new Promise<T>((ok) => setTimeout(() => ok(fallback), ms))]);
   const priv = state.pilot.privateApp;
   // every turn: the front window and the open windows (milliseconds); the buttons and fields
@@ -783,6 +859,13 @@ function dry(what: string, at?: [number, number]): string {
 
 export async function click(xIn: unknown, yIn: unknown, button: "left" | "right" = "left", double = false): Promise<string> {
   const [x, y] = toScreen(num(xIn, "x"), num(yIn, "y"));
+  return clickScreen(x, y, button, double);
+}
+
+/** Click at a position in screen (mouse) units. */
+async function clickScreen(x: number, y: number, button: "left" | "right" = "left", double = false): Promise<string> {
+  x = Math.round(x);
+  y = Math.round(y);
   const what = `${double ? "double-click" : button === "right" ? "right-click" : "click"} at ${x}, ${y}`;
   if (state.pilot.dryRun) return dry(what, [x, y]);
   guard();
@@ -1067,9 +1150,14 @@ if ($old) { Set-Clipboard -Value $old }`,
 
 // ---------------------------------------------------------------- windows and controls
 
-export async function listWindows(): Promise<string[]> {
+export function listWindows(): Promise<string[]> {
+  return shared("listWindows", readWindows);
+}
+async function readWindows(): Promise<string[]> {
   if (OS === "win32") {
-    const out = await ps(`Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)\`t$($_.MainWindowTitle)" }`);
+    // one pass over the windows (asking every process for its main window took seconds, and a
+    // frozen app could hold the helper for good)
+    const out = await ps(`[AdaU]::Windows()`, {}, 8000);
     return out.split(/\r?\n/).filter(Boolean).map((l) => l.replace("\t", ": "));
   }
   if (OS === "darwin") {
@@ -1146,7 +1234,7 @@ if ($env:ADA_RESTORE -eq '1') { Start-Sleep -Milliseconds 60; [AdaU]::SetCursorP
       30000,
     );
     settle();
-    if (out === "NOTFOUND") throw new Error(`I can't see anything called "${want}" in the window in front. Try look_at_screen and click by position`);
+    if (out === "NOTFOUND") return clickByReading(want);
     const m = /^(INVOKED|CLICKED) (-?\d+) (-?\d+) (.*)$/s.exec(out);
     if (m) orb("working", [Number(m[2]), Number(m[3])], m[4]);
     return `Clicked "${m ? m[4] : want}".`;
@@ -1169,10 +1257,18 @@ if ($env:ADA_RESTORE -eq '1') { Start-Sleep -Milliseconds 60; [AdaU]::SetCursorP
       [want],
     );
     settle();
-    if (out === "NOTFOUND") throw new Error(`I can't see anything called "${want}" in the window in front. Try look_at_screen and click by position`);
+    if (out === "NOTFOUND") return clickByReading(want);
     return `Clicked "${want}".`;
   }
   throw new Error("clicking by name isn't available on Linux; use look_at_screen and click by position");
+}
+
+/** The control didn't say its name to the system (web pages, games, drawn buttons): read the screen instead. */
+async function clickByReading(want: string): Promise<string> {
+  const hit = await findText(want).catch(() => null);
+  if (!hit) throw new Error(`I can't see anything called "${want}" on the screen. Say "show numbers" and pick a number, or try look_at_screen`);
+  const done = await clickScreen(hit.x, hit.y);
+  return `Clicked "${hit.text}".${done.includes("\n") ? done.slice(done.indexOf("\n")) : ""}`;
 }
 
 /** The named controls in the window in front (Windows), so a brain without eyes can still find its way. */
@@ -1240,6 +1336,419 @@ if ($f -and $f.Current.IsPassword) { 'YES' } else { 'NO' }`,
     /* can't tell: carry on */
   }
   return false;
+}
+
+// ---------------------------------------------------------------- numbers on the screen
+//
+// For using the computer from across the room: "show numbers" puts a big numbered badge on every
+// button, link, tab, menu item and box in the window in front; "click 7" clicks number seven.
+
+interface Target {
+  n: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+}
+let numbered: Target[] = [];
+let numberedAt = 0;
+
+/** Rows of "x<TAB>y<TAB>w<TAB>h<TAB>label" as targets: one per place, top to bottom, left to right. */
+export function targetsFrom(rows: string[], limit = 99): Omit<Target, "n">[] {
+  const items: Omit<Target, "n">[] = [];
+  for (const row of rows) {
+    const [x, y, w, h, ...rest] = row.split("\t");
+    const t = { x: Number(x), y: Number(y), w: Number(w), h: Number(h), label: rest.join(" ").replace(/^AX/, "").trim().slice(0, 80) };
+    if (![t.x, t.y, t.w, t.h].every(Number.isFinite) || t.w < 6 || t.h < 6) continue;
+    // one badge per place: nested controls share a spot
+    if (items.some((o) => Math.abs(o.x + o.w / 2 - (t.x + t.w / 2)) < 14 && Math.abs(o.y + o.h / 2 - (t.y + t.h / 2)) < 12)) continue;
+    items.push(t);
+  }
+  items.sort((a, b) => (Math.abs(a.y - b.y) < 14 ? a.x - b.x : a.y - b.y));
+  return items.slice(0, limit);
+}
+
+/** The clickable things in the window in front, in screen (mouse) units. */
+/**
+ * The native UI Automation (UIAutomationCore), for PowerShell. Its interop is built once from the
+ * system's own type library and kept in ADA's folder; no download, nothing installed.
+ */
+const NATIVE_UIA = `$core = Join-Path $env:WINDIR 'System32\\UIAutomationCore.dll'
+$ver = (Get-Item $core).VersionInfo.FileVersion -replace '[^0-9.]', ''
+$dir = Join-Path $env:LOCALAPPDATA ('ADA\\uia\\' + $ver)
+$dll = Join-Path $dir 'AdaUiaInterop.dll'
+if (-not ('AdaNative' -as [type])) {
+  if (-not (Test-Path $dll)) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    if (-not ('AdaTlb' -as [type])) {
+      Add-Type @"
+using System; using System.Reflection; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes;
+public static class AdaTlb {
+  [DllImport("oleaut32.dll", CharSet = CharSet.Unicode)] static extern int LoadTypeLibEx(string file, int kind, out ITypeLib lib);
+  class Sink : ITypeLibImporterNotifySink { public void ReportEvent(ImporterEventKind k, int c, string m) {} public Assembly ResolveRef(object t) { return null; } }
+  public static void Make(string core, string dir) {
+    ITypeLib lib; int hr = LoadTypeLibEx(core, 2, out lib); if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+    string was = Environment.CurrentDirectory; Environment.CurrentDirectory = dir;
+    try { var ab = new TypeLibConverter().ConvertTypeLibToAssembly(lib, "AdaUiaInterop.dll", TypeLibImporterFlags.None, new Sink(), null, null, "AdaUiaInterop", null); ab.Save("AdaUiaInterop.dll"); }
+    finally { Environment.CurrentDirectory = was; }
+  }
+}
+"@
+    }
+    [AdaTlb]::Make($core, $dir)
+  }
+  # compile against the file on disk (a copy just made in memory has no path to give the compiler)
+  $ref = $dll
+  $Error.Clear()
+  try {
+  Add-Type -ReferencedAssemblies $ref -TypeDefinition @"
+using System; using System.Collections.Generic; using System.Reflection; using AdaUiaInterop;
+public static class AdaNativeBoot {
+  static string path;
+  public static void Init(string p) {
+    if (path != null) return;
+    path = p;
+    AppDomain.CurrentDomain.AssemblyResolve += (s, e) => new AssemblyName(e.Name).Name == "AdaUiaInterop" ? Assembly.LoadFrom(path) : null;
+  }
+}
+public static class AdaNative {
+  static readonly Dictionary<int, string> Kinds = new Dictionary<int, string> {
+    {50000, "Button"}, {50002, "CheckBox"}, {50003, "ComboBox"}, {50004, "Edit"}, {50005, "Hyperlink"}, {50007, "ListItem"},
+    {50011, "MenuItem"}, {50013, "RadioButton"}, {50019, "TabItem"}, {50024, "TreeItem"}, {50029, "DataItem"}, {50031, "SplitButton"} };
+  public static string[] Targets(IntPtr hwnd, int max) {
+    var u = new CUIAutomation8Class();
+    var root = u.ElementFromHandle(hwnd);
+    var conds = new List<IUIAutomationCondition>();
+    foreach (var k in Kinds.Keys) conds.Add(u.CreatePropertyCondition(30003, k));
+    var all = root.FindAll(TreeScope.TreeScope_Descendants, u.CreateOrConditionFromArray(conds.ToArray()));
+    var outp = new List<string>();
+    for (int i = 0; i < all.Length && outp.Count < max; i++) {
+      try {
+        var e = all.GetElement(i);
+        if (e.CurrentIsOffscreen != 0 || e.CurrentIsEnabled == 0) continue;
+        var r = e.CurrentBoundingRectangle;
+        int w = r.right - r.left, h = r.bottom - r.top;
+        if (w < 6 || h < 6 || w > 2400) continue;
+        string kind; Kinds.TryGetValue(e.CurrentControlType, out kind);
+        outp.Add(r.left + "\\t" + r.top + "\\t" + w + "\\t" + h + "\\t" + kind + " " + (e.CurrentName ?? "").Replace("\\t", " ").Replace("\\n", " ").Replace("\\r", " "));
+      } catch { }
+    }
+    return outp.ToArray();
+  }
+  /** What the native UI Automation sees in a window: how many parts of each kind (for the self-check). */
+  public static string Summary(IntPtr hwnd) {
+    var u = new CUIAutomation8Class();
+    var all = u.ElementFromHandle(hwnd).FindAll(TreeScope.TreeScope_Descendants, u.CreateTrueCondition());
+    var counts = new SortedDictionary<int, int>();
+    for (int i = 0; i < all.Length; i++) { try { int k = all.GetElement(i).CurrentControlType; int c; counts.TryGetValue(k, out c); counts[k] = c + 1; } catch { } }
+    var parts = new List<string>();
+    foreach (var kv in counts) parts.Add(kv.Key + "x" + kv.Value);
+    return all.Length + " parts (" + string.Join(", ", parts) + ")";
+  }
+}
+"@
+  } catch {
+    $why = @($Error | ForEach-Object { $_.ToString() -split '\\r?\\n' } | Where-Object { $_ -notmatch '>>>' } | ForEach-Object { ($_ -replace '^.*?\\.cs\\(', 'line ') } | Select-Object -First 4) -join ' | '
+    throw ("COMPILE [ref " + $ref + "] " + $why)
+  }
+}
+`;
+
+let nativeUiaError = "";
+
+/** Clickable things in the window in front, with the native UI Automation: "x\ty\tw\th\tKind Name" rows. */
+const NATIVE_TARGETS = `[AdaNativeBoot]::Init($dll)
+[AdaNative]::Targets([AdaU]::GetForegroundWindow(), 400)`;
+
+async function clickableTargets(limit = 99): Promise<Omit<Target, "n">[]> {
+  let rows: string[] = [];
+  if (OS === "win32") {
+    // the native UI Automation first: it sees inside modern apps (new Notepad, Explorer, Settings),
+    // where the older .NET one sees only a couple of empty panes
+    try {
+      const native = await ps(NATIVE_UIA + NATIVE_TARGETS, {}, 45000);
+      const r = native.split(/\r?\n/).filter((l) => l.includes("\t"));
+      if (r.length) return targetsFrom(r, limit);
+    } catch (e) {
+      nativeUiaError = (e as Error).message;
+    }
+    const out = await ps(
+      `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$A = [System.Windows.Automation.AutomationElement]
+$root = $A::FromHandle([AdaU]::GetForegroundWindow())
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$n = 0
+foreach ($e in $all) {
+  $c = $e.Current
+  if ($c.IsOffscreen -or -not $c.IsEnabled) { continue }
+  $t = $c.ControlType.ProgrammaticName.Replace('ControlType.', '')
+  if ('Button','MenuItem','Hyperlink','TabItem','ListItem','Edit','CheckBox','RadioButton','ComboBox','TreeItem','SplitButton','DataItem' -notcontains $t) { continue }
+  $r = $c.BoundingRectangle
+  if ($r.Width -lt 6 -or $r.Height -lt 6 -or $r.Width -gt 2400) { continue }
+  "$([int]$r.X)\`t$([int]$r.Y)\`t$([int]$r.Width)\`t$([int]$r.Height)\`t$t $($c.Name)"
+  $n++; if ($n -ge 400) { break }
+}`,
+      {},
+      30000,
+    );
+    rows = out.split(/\r?\n/);
+  } else if (OS === "darwin") {
+    const out = await osa([
+      'tell application "System Events"',
+      "set p to first application process whose frontmost is true",
+      'set out to ""',
+      "set n to 0",
+      "repeat with e in (entire contents of window 1 of p)",
+      "try",
+      "set r to role of e",
+      'if r is in {"AXButton", "AXLink", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField", "AXTextArea", "AXTab", "AXRow", "AXComboBox", "AXCell"} then',
+      "set {px, py} to position of e",
+      "set {sw, sh} to size of e",
+      'set nm to ""',
+      "try",
+      "set nm to (name of e) as text",
+      "end try",
+      'set out to out & px & tab & py & tab & sw & tab & sh & tab & r & " " & nm & linefeed',
+      "set n to n + 1",
+      "if n > 300 then exit repeat",
+      "end if",
+      "end try",
+      "end repeat",
+      "return out",
+      "end tell",
+    ]);
+    rows = out.split(/\r?\n/);
+  } else throw new Error("numbers on the screen work on Windows and Mac");
+  return targetsFrom(rows, limit);
+}
+
+/** Put a big number on everything clickable in the window in front. */
+export async function showNumbers(): Promise<string> {
+  if (!state.hooks.draw) throw new Error("numbers on the screen need the ADA desktop app");
+  await aside();
+  const { items } = await numberTargets();
+  if (!items.length) throw new Error("I can't find anything to number in the window in front");
+  numbered = items.map((t, i) => ({ ...t, n: i + 1 }));
+  numberedAt = Date.now();
+  state.hooks.draw(
+    numbered.map((t) => ({ shape: "tag" as const, x: t.x, y: t.y, w: t.w, h: t.h, text: String(t.n) })),
+    180,
+  );
+  return `Numbers are on, 1 to ${numbered.length}. Say click and a number.`;
+}
+
+/** What number n is, if the numbers are showing ("Button Send"). */
+export function numberLabel(nIn: unknown): string {
+  return numbered.find((o) => o.n === Math.round(Number(nIn)))?.label.replace(/^\w+ ?/, "").trim() ?? "";
+}
+
+export function hideNumbers(): string {
+  numbered = [];
+  state.hooks.draw?.([], 0);
+  return "Numbers off.";
+}
+
+/** Click the thing with number n (from show numbers). */
+export async function clickNumber(nIn: unknown, button: "left" | "right" = "left", double = false): Promise<string> {
+  const n = Math.round(Number(nIn));
+  if (!numbered.length || Date.now() - numberedAt > 10 * 60_000) throw new Error('the numbers aren\'t showing. Say "show numbers" first');
+  const t = numbered.find((o) => o.n === n);
+  if (!t) throw new Error(`there's no number ${nIn}: they go from 1 to ${numbered.length}`);
+  hideNumbers();
+  const done = await clickScreen(t.x + t.w / 2, t.y + t.h / 2, button, double);
+  const what = t.label.replace(/^\w+ ?/, "").trim();
+  return what ? done.replace(/ at -?\d+, -?\d+\./, ` ${what}.`) : done;
+}
+
+/** Words read off the screen, in lines: "x<TAB>y<TAB>w<TAB>h<TAB>text" rows, a "LINE" row after each line. */
+export function matchText(rows: string[], want: string): { x: number; y: number; text: string } | null {
+  type Word = { x: number; y: number; w: number; h: number; t: string };
+  const lines: Word[][] = [];
+  let cur: Word[] = [];
+  for (const row of rows) {
+    if (row.trim() === "LINE") {
+      if (cur.length) lines.push(cur);
+      cur = [];
+      continue;
+    }
+    const [x, y, ww, hh, ...t] = row.split("\t");
+    const word = { x: Number(x), y: Number(y), w: Number(ww), h: Number(hh), t: t.join(" ").trim() };
+    if ([word.x, word.y, word.w, word.h].every(Number.isFinite) && word.t) cur.push(word);
+  }
+  if (cur.length) lines.push(cur);
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, "").replace(/\s+/g, " ").trim();
+  const target = norm(want);
+  if (!target) return null;
+  const words = target.split(" ").length;
+  let best: { x: number; y: number; text: string; score: number } | null = null;
+  for (const line of lines) {
+    for (let i = 0; i < line.length; i++) {
+      // the wanted words, in order, starting at word i (a Mac "word" can be a whole line)
+      const span: Word[] = [];
+      let text = "";
+      for (let j = i; j < line.length && span.length < words + 2; j++) {
+        span.push(line[j]);
+        text = norm(span.map((s) => s.t).join(" "));
+        if (text.includes(target)) break;
+      }
+      if (!text.includes(target)) continue;
+      // an exact label beats a longer one that contains it; fewer extra words beat more
+      const score = (text === target ? 20 : 10) - span.length - text.length / 100;
+      if (!best || score > best.score) {
+        const x1 = Math.min(...span.map((s) => s.x)), x2 = Math.max(...span.map((s) => s.x + s.w));
+        const y1 = Math.min(...span.map((s) => s.y)), y2 = Math.max(...span.map((s) => s.y + s.h));
+        best = { x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2), text: span.map((s) => s.t).join(" "), score };
+      }
+    }
+  }
+  return best && { x: best.x, y: best.y, text: best.text };
+}
+
+/**
+ * Find text on the screen by reading it (OCR), for things that don't say their name to the system:
+ * Windows' own OCR, or Apple's Vision on a Mac. Returns the centre of the best match in screen units.
+ */
+export async function findText(want: string): Promise<{ x: number; y: number; text: string } | null> {
+  if (!want.trim()) return null;
+  const rows = await screenWords();
+  return rows ? matchText(rows, want) : null;
+}
+
+/** What "show numbers" numbers: the window's controls, or failing that the lines of words on the screen. */
+async function numberTargets(): Promise<{ items: Omit<Target, "n">[]; from: "controls" | "words" }> {
+  // an app with no window open (Finder on its own) or one that refuses to answer: fall through to the words
+  const controls = () => clickableTargets(99).catch(() => [] as Omit<Target, "n">[]);
+  let items = await controls();
+  // browsers and Electron apps switch their accessibility on when first asked: ask again
+  if (items.length < 3) {
+    await new Promise((r) => setTimeout(r, 700));
+    const again = await controls();
+    if (again.length > items.length) items = again;
+  }
+  if (items.length) return { items, from: "controls" };
+  // nothing exposed (a game, a remote desktop, a canvas app): number the words on the screen instead
+  return { items: await wordTargets(99), from: "words" };
+}
+
+/** Each line of words on the screen as something to click, for windows that expose no controls. */
+async function wordTargets(limit: number): Promise<Omit<Target, "n">[]> {
+  const rows = await screenWords().catch(() => null);
+  if (!rows) return [];
+  const out: string[] = [];
+  let line: string[] = [];
+  const flush = () => {
+    const ws = line.map((r) => r.split("\t")).filter((p) => p.length >= 5);
+    line = [];
+    if (!ws.length) return;
+    const xs = ws.map((p) => Number(p[0])), ys = ws.map((p) => Number(p[1]));
+    const x2 = Math.max(...ws.map((p) => Number(p[0]) + Number(p[2]))), y2 = Math.max(...ws.map((p) => Number(p[1]) + Number(p[3])));
+    const text = ws.map((p) => p.slice(4).join(" ")).join(" ");
+    if (text.replace(/[^\p{L}\p{N}]/gu, "").length >= 2) out.push([Math.min(...xs), Math.min(...ys), x2 - Math.min(...xs), y2 - Math.min(...ys), `Text ${text}`].join("\t"));
+  };
+  for (const r of rows) {
+    if (r.trim() === "LINE") flush();
+    else if (r.trim()) line.push(r);
+  }
+  flush();
+  return targetsFrom(out, limit);
+}
+
+/** For the desktop app's self-check: can ADA number the window in front, and read the screen? */
+export async function handsCheck(): Promise<{ targets: number; from: string; words: number | null; window?: string }> {
+  let window = "";
+  if (OS === "win32")
+    window = await ps(
+      `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$h = [AdaU]::GetForegroundWindow()
+$sb = New-Object System.Text.StringBuilder 300
+[AdaU]::GetWindowText($h, $sb, 300) | Out-Null
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$kinds = @{}; foreach ($e in $all) { $k = $e.Current.ControlType.ProgrammaticName.Replace('ControlType.', ''); $kinds[$k] = 1 + [int]$kinds[$k] }
+"'$($sb.ToString())' class $($root.Current.ClassName), $($all.Count) parts: $(($kinds.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')"`,
+      {},
+      30000,
+    ).catch((e: Error) => `couldn't look: ${e.message}`);
+  const numbered = await numberTargets();
+  const targets = numbered.items.length;
+  const rows = await screenWords();
+  let native = "";
+  if (OS === "win32") native = await ps(NATIVE_UIA + "[AdaNativeBoot]::Init($dll)\n[AdaNative]::Summary([AdaU]::GetForegroundWindow())", {}, 45000).catch((e: Error) => `failed: ${e.message}`);
+  return { targets, from: numbered.from, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window: window + `; native sees ${native}` + (nativeUiaError ? `; native UI Automation: ${nativeUiaError}` : "") };
+}
+
+/** The words on the main screen ("x\ty\tw\th\tword" rows, "LINE" between lines), or null with no reader. */
+async function screenWords(): Promise<string[] | null> {
+  let rows: string[] = [];
+  if (OS === "win32") {
+    const out = await ps(
+      `Add-Type -AssemblyName System.Drawing, System.Windows.Forms, System.Runtime.WindowsRuntime
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size); $g.Dispose()
+$f = Join-Path $env:TEMP ("ada-ocr-" + [guid]::NewGuid() + ".png"); $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+try {
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
+  function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $null = $t.Wait(-1); $t.Result }
+  $null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+  $null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+  $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($f)) ([Windows.Storage.StorageFile])
+  $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+  $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $sb = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if (-not $eng) { 'NOOCR'; return }
+  $res = Await ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
+  foreach ($line in $res.Lines) {
+    foreach ($wd in $line.Words) { $r = $wd.BoundingRect; "$([int]($r.X + $b.X))\`t$([int]($r.Y + $b.Y))\`t$([int]$r.Width)\`t$([int]$r.Height)\`t$($wd.Text)" }
+    'LINE'
+  }
+  $stream.Dispose()
+} finally { Remove-Item $f -ErrorAction SilentlyContinue }`,
+      {},
+      45000,
+    );
+    if (out.trim() === "NOOCR") return null;
+    rows = out.split(/\r?\n/);
+  } else if (OS === "darwin") {
+    const file = join(tmpdir(), `ada-ocr-${process.pid}-${Date.now()}.png`);
+    try {
+      await exec("screencapture", ["-x", "-m", file]);
+      const out = await osa(
+        [
+          "ObjC.import('Vision'); ObjC.import('AppKit'); ObjC.import('Foundation');",
+          "function run(a) {",
+          "  const sw = +a[1], sh = +a[2];",
+          "  const req = $.VNRecognizeTextRequest.alloc.init; req.recognitionLevel = 0; req.usesLanguageCorrection = true;",
+          "  const h = $.VNImageRequestHandler.alloc.initWithURLOptions($.NSURL.fileURLWithPath(a[0]), $({}));",
+          "  h.performRequestsError($([req]), null);",
+          "  const res = req.results; const out = [];",
+          "  for (let i = 0; i < res.count; i++) { const o = res.objectAtIndex(i); const t = o.topCandidates(1).objectAtIndex(0).string.js; const b = o.boundingBox;",
+          "    out.push([Math.round(b.origin.x * sw), Math.round((1 - b.origin.y - b.size.height) * sh), Math.round(b.size.width * sw), Math.round(b.size.height * sh), t].join('\\t')); out.push('LINE'); }",
+          "  return out.join('\\n');",
+          "}",
+        ],
+        [file, String(await macScreenPoints("w")), String(await macScreenPoints("h"))],
+        true,
+      );
+      rows = out.split(/\r?\n/);
+    } finally {
+      try {
+        unlinkSync(file);
+      } catch {
+        /* never written */
+      }
+    }
+  } else return null;
+  return rows;
+}
+
+/** The main screen's size in points (macOS), for turning Vision's fractions into click positions. */
+async function macScreenPoints(which: "w" | "h"): Promise<number> {
+  const out = await osa(["ObjC.import('AppKit');", "function run(a) { const f = $.NSScreen.mainScreen.frame; return a[0] === 'w' ? f.size.width : f.size.height; }"], [which], true);
+  return Number(out) || 0;
 }
 
 // ---------------------------------------------------------------- clipboard and media

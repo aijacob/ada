@@ -11,6 +11,8 @@ import { placeFor } from "../hands/places.js";
 export interface Reflex {
   name: string;
   args: Record<string, unknown>;
+  /** one step of several said together: all of them run, or none */
+  chain?: boolean;
 }
 
 /** Drop the polite and wake-word bits from the front ("hey ada, could you please ..."), however many there are. */
@@ -107,13 +109,34 @@ export function spokenKeys(said: string): string | null {
   return out.join("+");
 }
 
+/**
+ * The recogniser sometimes hears a command as past tense ("pressed tab", "scrolled down"): at the
+ * start of a step, read it as the command it was.
+ */
+const PAST: Record<string, string> = { pressed: "press", clicked: "click", typed: "type", scrolled: "scroll", opened: "open", tapped: "tap", switched: "switch", closed: "close", selected: "select", showed: "show", hid: "hide", searched: "search", copied: "copy", pasted: "paste", saved: "save" };
+export function presentTense(text: string): string {
+  return text.replace(/(^|[,;]\s*|\bthen\s+|\band\s+|^(?:ada|aida|ayda)[,\s]+)(pressed|clicked|typed|scrolled|opened|tapped|switched|closed|selected|showed|hid|searched|copied|pasted|saved)\b/gi, (_m, lead: string, verb: string) => lead + PAST[verb.toLowerCase()]);
+}
+
 export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
+  text = presentTense(text);
   const t = strip(text.toLowerCase().replace(/^[a-z]+,\s*/, (m) => (/^(please|hey|ok)/.test(m) ? m : "")));
   const out: Reflex[] = [];
 
   // Reminders and timers: "remind me to call mum in 10 minutes", "remind me at 5 pm to stretch", "set a timer for 10 minutes"
   const rem = reminderReflex(text);
   if (rem) return [rem];
+
+  // Several steps in one breath: "press tab, then press enter, then select all"
+  if (/\bthen\b|;|, and (press|type|click)|\band (press|hit) (enter|return|tab|escape|space)\b/.test(t)) {
+    const chain = chainReflexes(text, apps);
+    if (chain) return chain;
+  }
+  // Numbers on the screen, scrolling, everyday shortcuts by name ("new tab", "undo", "go back")
+  {
+    const one = directControl(t);
+    if (one && one.name !== "wait") return [one];
+  }
 
   // Keyboard and clicks by voice: "type hello world", "press control s", "click Save"
   const typed = text.trim().match(/^(?:(?:hey |ok )?ada[,\s]+)?(?:please\s+)?(?:type|type in|type out|dictate)[:,]?\s+(.{1,500})$/i);
@@ -292,4 +315,129 @@ export function reminderReflex(text: string): Reflex | null {
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------- controlling the computer by voice
+//
+// For using the computer from across the room, with no mouse: everyday shortcuts by name,
+// scrolling, numbers on the screen ("show numbers", "click 7"), and several steps in one breath
+// ("press tab, then press enter, then select all").
+
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, to: 2, too: 2, for: 4, won: 1, ate: 8 };
+
+/** "7", "seven", "twenty one", "21": a number from 1 to 99. */
+export function spokenNumber(s: string): number | null {
+  const t = s.trim().toLowerCase().replace(/[-.!?,]+/g, " ").replace(/\s+/g, " ").trim();
+  if (/^\d{1,2}$/.test(t)) return Number(t) || null;
+  const parts = t.split(" ");
+  if (parts.length === 1 && NUMBER_WORDS[parts[0]] !== undefined) return NUMBER_WORDS[parts[0]];
+  if (parts.length === 2 && NUMBER_WORDS[parts[0]] >= 20 && NUMBER_WORDS[parts[0]] % 10 === 0 && NUMBER_WORDS[parts[1]] < 10) return NUMBER_WORDS[parts[0]] + NUMBER_WORDS[parts[1]];
+  return null;
+}
+
+/** Everyday shortcuts by name: "new tab", "undo", "select all", "go back", "zoom in", "page down". */
+export function shortcutReflex(t: string, platform = process.platform): Reflex | null {
+  const mac = platform === "darwin";
+  const m = mac ? "cmd" : "ctrl";
+  const table: [RegExp, string][] = [
+    [/^(open )?(a )?new tab$/, `${m}+t`],
+    [/^close (this |the )?tab$/, `${m}+w`],
+    [/^(go to |switch to )?(the )?next tab$/, "ctrl+tab"],
+    [/^(go to |switch to )?(the )?(previous|last) tab$/, "ctrl+shift+tab"],
+    [/^(re-?open|bring back) (the )?(closed |last )?tab$/, `${m}+shift+t`],
+    [/^(open )?(a )?new window$/, `${m}+n`],
+    [/^select (all|everything)$/, `${m}+a`],
+    [/^copy( (that|this|it))?$/, `${m}+c`],
+    [/^paste( (that|this|it))?$/, `${m}+v`],
+    [/^cut( (that|this|it))?$/, `${m}+x`],
+    [/^undo( (that|this|it))?$/, `${m}+z`],
+    [/^redo( (that|this|it))?$/, mac ? "cmd+shift+z" : "ctrl+y"],
+    [/^(make (it|that|this) )?bold$/, `${m}+b`],
+    [/^(make (it|that|this) )?(italic|italics)$/, `${m}+i`],
+    [/^underline( (it|that|this))?$/, `${m}+u`],
+    [/^save( (it|this|that|the file|the document))?$/, `${m}+s`],
+    [/^(find|search) (on |in )?(this |the )?page$|^find on page$/, `${m}+f`],
+    [/^(refresh|reload)( (the |this )?page)?$/, mac ? "cmd+r" : "f5"],
+    [/^go back$/, mac ? "cmd+[" : "alt+left"],
+    [/^go forward$/, mac ? "cmd+]" : "alt+right"],
+    [/^zoom in$/, `${m}+=`],
+    [/^zoom out$/, `${m}+-`],
+    [/^(reset|actual|normal) (zoom|size)$/, `${m}+0`],
+    [/^(go |make it )?full ?screen$|^exit full ?screen$/, mac ? "ctrl+cmd+f" : "f11"],
+    [/^(switch|change) (windows?|apps?)$|^next window$/, mac ? "cmd+tab" : "alt+tab"],
+    [/^minimi[sz]e( (it|this|the window|this window))?$/, mac ? "cmd+m" : "win+down"],
+    [/^maximi[sz]e( (it|this|the window|this window))?$/, mac ? "ctrl+cmd+f" : "win+up"],
+    [/^close (this |the )?window$/, mac ? "cmd+w" : "alt+f4"],
+    [/^(page down|next page)$/, "pagedown"],
+    [/^(page up|previous page)$/, "pageup"],
+    [/^((scroll|go|jump) to )?(the )?top( of (the )?page)?$/, mac ? "cmd+up" : "ctrl+home"],
+    [/^((scroll|go|jump) to )?(the )?bottom( of (the )?page)?$/, mac ? "cmd+down" : "ctrl+end"],
+    [/^(task view|show (all )?(my )?windows)$/, mac ? "ctrl+up" : "win+tab"],
+  ];
+  if (!mac) table.push([/^show (the )?desktop$/, "win+d"], [/^(open )?(the )?start menu$/, "win"]);
+  for (const [re, keys] of table) if (re.test(t)) return { name: "press_keys", args: { keys } };
+  return null;
+}
+
+/** One step of controlling the computer: a shortcut, a key, typing, a click, scrolling, numbers. */
+export function controlReflex(text: string, apps: Record<string, string> = {}): Reflex | null {
+  const t = strip(text.toLowerCase());
+  if (!t) return null;
+  const direct = directControl(t);
+  if (direct) return direct;
+  // the rest of the single-step commands (type, press, click, open, switch)
+  const one = reflexes(text, apps);
+  return one.length === 1 && CHAINABLE.has(one[0].name) ? one[0] : null;
+}
+
+/** Numbers, scrolling, waiting and shortcuts by name, from already-cleaned text. */
+function directControl(t: string): Reflex | null {
+  // numbers on the screen
+  if (/^(show|display|give me|turn on|put up)( me)?( the)? (numbers|labels|tags)( on( the)? screen)?$|^number (them|everything|the screen)$/.test(t)) return { name: "show_numbers", args: {} };
+  if (/^(hide|clear|remove|turn off|take away|no more)( the)? (numbers|labels|tags)$/.test(t)) return { name: "hide_numbers", args: {} };
+  const pick = /^(?:(double|right)[ -]?click|click|tap|choose|pick|select|number)?\s*(?:on\s+)?(?:number\s+)?(.{1,15})$/.exec(t);
+  if (pick) {
+    const n = spokenNumber(pick[2]);
+    // a bare number is only a number ("7"), not a word that could be anything
+    if (n && (pick[1] || /^(click|tap|choose|pick|select|number)\b/.test(t) || /^\d{1,2}$/.test(pick[2].trim())))
+      return { name: "click_number", args: { number: n, ...(pick[1] === "double" ? { double: true } : pick[1] === "right" ? { button: "right" } : {}) } };
+  }
+  // scrolling
+  const sc = /^scroll (up|down)(?: (a little|a bit|slightly|a lot|lots|way|more|(\d{1,2})(?: times)?))?$/.exec(t);
+  if (sc) return { name: "scroll", args: { direction: sc[1], amount: sc[3] ? Number(sc[3]) : /little|bit|slightly/.test(sc[2] ?? "") ? 2 : /lot|lots|way/.test(sc[2] ?? "") ? 15 : 5 } };
+  // waiting between steps
+  const wait = /^wait(?: (?:for )?(?:a (?:second|moment|sec|bit)|(\d{1,2}) seconds?))?$/.exec(t);
+  if (wait) return { name: "wait", args: { seconds: wait[1] ? Number(wait[1]) : 1 } };
+  return shortcutReflex(t);
+}
+
+/** Steps that can follow one another in one breath. */
+const CHAINABLE = new Set(["press_keys", "type_text", "click_on", "click_number", "show_numbers", "hide_numbers", "scroll", "wait", "open_app", "open_url", "open_place", "switch_to_window", "media_control"]);
+
+/**
+ * Several steps in one breath: "press tab, then press enter, then select all",
+ * "open chrome, then new tab, then type cats and press enter". Every step must be one the computer
+ * can do straight away; otherwise the whole request goes to the brain.
+ */
+export function chainReflexes(text: string, apps: Record<string, string> = {}): Reflex[] | null {
+  // split outside quotes on "then" and ";" (an "and" before "then" goes with it)
+  const parts: string[] = [];
+  let start = 0;
+  const sep = /"[^"]*"|“[^”]*”|\s*;\s*|,?\s+(?:and\s+)?then,?\s+|,\s*and\s+(?=(?:press|type|click|tap|scroll|open|go|switch|select|show|hide|wait|copy|paste|undo|save)\b)|\s+and\s+(?=(?:press|hit)\s+(?:enter|return|tab|escape|space)\b)/gi;
+  for (const m of text.matchAll(sep)) {
+    if (/^["“]/.test(m[0])) continue;
+    parts.push(text.slice(start, m.index));
+    start = m.index! + m[0].length;
+  }
+  parts.push(text.slice(start));
+  const clauses = parts.map((p) => p.trim().replace(/^(?:and|then)\s+/i, "")).filter(Boolean);
+  if (clauses.length < 2 || clauses.length > 12) return null;
+  const steps: Reflex[] = [];
+  for (const c of clauses) {
+    const r = controlReflex(c.replace(/^["“](.*)["”]$/, "$1"), apps);
+    if (!r) return null;
+    if (r.name === "type_text" && typeof r.args.text === "string") r.args.text = r.args.text.replace(/^["“](.*)["”]$/, "$1");
+    steps.push({ ...r, chain: true });
+  }
+  return steps;
 }

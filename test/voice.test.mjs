@@ -270,7 +270,10 @@ test("places on the computer by name", async () => {
 
 test("ADA can see the screen without asking, but acting on it still asks", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../src/cortex/index.ts", import.meta.url), "utf8");
-  assert.match(src, /SEE_TOOLS = new Set\(\["look_at_screen", "inspect_screen", "describe_screen"\]\)/);
+  // looking (and putting numbers on the screen) never asks; clicking, typing and pressing do
+  const see = /SEE_TOOLS = new Set\(\[([^\]]*)\]\)/.exec(src)?.[1] ?? "";
+  for (const n of ["look_at_screen", "inspect_screen", "describe_screen"]) assert.ok(see.includes(`"${n}"`), n);
+  for (const n of ["click", "click_on", "click_number", "type_text", "press_keys"]) assert.ok(!see.includes(`"${n}"`), n);
   const { DEFAULT_PILOT } = await import(`${d}/hands/desktop.js`);
   assert.equal(DEFAULT_PILOT.live, true, "keeps an eye on the screen by default");
 });

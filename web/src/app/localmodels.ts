@@ -67,3 +67,33 @@ export function resample(pcm: Float32Array, from: number, to: number): Float32Ar
   }
   return out;
 }
+
+/**
+ * Cut the quiet before and after the voice, keeping a little either side. Moonshine reads every
+ * sample it's given, so silence costs time, and a long silent stretch can make it stop early.
+ */
+export function trimSilence(pcm: Float32Array, rate = 16000): Float32Array {
+  const win = Math.round(rate * 0.02);
+  const n = Math.floor(pcm.length / win);
+  if (n < 3) return pcm;
+  const level = new Float32Array(n);
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let j = i * win; j < (i + 1) * win; j++) s += pcm[j] * pcm[j];
+    level[i] = Math.sqrt(s / win);
+    if (level[i] > peak) peak = level[i];
+  }
+  // the quietest tenth of the clip is the room; speech is well above it and within reach of the peak
+  const sorted = Array.from(level).sort((a, b) => a - b);
+  const room = sorted[Math.floor(n * 0.1)];
+  const line = Math.max(room * 3, peak * 0.06);
+  let a = 0;
+  while (a < n && level[a] < line) a++;
+  let b = n - 1;
+  while (b > a && level[b] < line) b--;
+  if (a >= b) return pcm;
+  const from = Math.max(0, (a - 10) * win); // 0.2 s before
+  const to = Math.min(pcm.length, (b + 18) * win); // 0.36 s after
+  return pcm.subarray(from, to);
+}

@@ -1,0 +1,13 @@
+<!doctype html><meta charset=utf8><script type=module>
+import * as tf from "/node_modules/@huggingface/transformers/dist/transformers.min.js";
+const q = new URLSearchParams(location.search);
+tf.env.backends.onnx.wasm.wasmPaths = "/dist/web/ort/"; tf.env.backends.onnx.wasm.numThreads = Number(q.get("t") || 2); tf.env.allowLocalModels = false;
+window.go = async () => {
+  const [e, d] = q.get("v").split("+");
+  const asr = await tf.pipeline("automatic-speech-recognition", "onnx-community/moonshine-base-ONNX", { device: "wasm", dtype: { encoder_model: e, decoder_model_merged: d || e } });
+  const out = [], segs = await (await fetch("/tools/diag/segs.json")).json(); const t0 = performance.now();
+  for (const [n, s] of segs) { const u = Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); const f = Float32Array.from(new Int16Array(u.buffer), (v) => v / 32768); out.push((await asr(f, { max_new_tokens: 24 })).text.trim()); }
+  return { ms: Math.round((performance.now() - t0) / segs.length), out, iso: crossOriginIsolated };
+};
+window.ready = 1;
+</script>

@@ -2,7 +2,7 @@ import { EXPRESSIONS, type Expression } from "./sight.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { CharacterStore } from "./characters.js";
 import { ConfigStore } from "./config.js";
@@ -197,6 +197,18 @@ export function startServer(o: ServerOptions) {
       if (g.length === want.length && timingSafeEqual(g, want)) return true;
     }
     return false;
+  };
+
+  /**
+   * Without a token, only this computer may talk to ADA, and by its own name. A website can point its
+   * domain at 127.0.0.1 (DNS rebinding); its pages then count as same-origin, and the Host header is
+   * the one thing that still gives them away.
+   */
+  const LOCAL_NAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+  const hostOk = (req: IncomingMessage): boolean => {
+    if (o.token) return true;
+    const name = String(req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    return LOCAL_NAMES.has(name) || name === o.host.toLowerCase();
   };
 
   /** Reject cross-site requests: browsers always send Origin on these. */
@@ -737,7 +749,7 @@ export function startServer(o: ServerOptions) {
     let p = decodeURIComponent(url.pathname);
     if (p === "/") p = "/index.html";
     const file = normalize(join(webDir, p));
-    const safe = file.startsWith(resolve(webDir));
+    const safe = file.startsWith(resolve(webDir) + sep);
     const exists = safe && existsSync(file) && statSync(file).isFile();
     // models and the model runtime are real files or nothing: never the app page in their place
     if (!exists && /^\/(models|ort|vision)\//.test(p)) {
@@ -775,6 +787,7 @@ export function startServer(o: ServerOptions) {
     res.setHeader("cross-origin-opener-policy", "same-origin");
     const url = parseTarget(req);
     if (!url) return send(res, 400, { error: "bad request" });
+    if (!hostOk(req)) return send(res, 421, { error: "Open ADA at http://localhost, or start it with --token to use another name." });
     try {
       if (o.token && url.searchParams.get("token") && tokenOk(req)) {
         res.writeHead(302, {
@@ -803,7 +816,7 @@ export function startServer(o: ServerOptions) {
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   server.on("upgrade", (req, socket, head) => {
-    if (parseTarget(req)?.pathname !== "/ws" || !tokenOk(req) || !originOk(req)) {
+    if (parseTarget(req)?.pathname !== "/ws" || !hostOk(req) || !tokenOk(req) || !originOk(req)) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
       return socket.destroy();
     }

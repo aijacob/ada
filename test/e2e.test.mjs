@@ -159,3 +159,24 @@ test("malformed requests are refused and never stop the server", async () => {
     locked.shutdown();
   }
 });
+
+test("a website that points its own name at this computer gets nothing", async () => {
+  const { port } = new URL(base);
+  const { request } = await import("node:http");
+  const ask = (method, path, host, body) => new Promise((done, fail) => {
+    const r = request({ host: "127.0.0.1", port, path, method, headers: { host, origin: `http://${host}`, "content-type": "application/json" } }, (res) => { res.resume(); done(res.statusCode); });
+    r.on("error", fail);
+    r.end(body);
+  });
+  const evil = `evil.example:${port}`;
+  assert.equal(await ask("GET", "/api/config", evil), 421);
+  assert.equal(await ask("PUT", "/api/config", evil, '{"platform":{"shell":{"enabled":true}}}'), 421);
+  assert.equal(app.config.get().platform.shell.enabled, false);
+  const refused = await new Promise((done) => {
+    const s = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { host: evil, origin: `http://${evil}` } });
+    s.on("open", () => done(false));
+    s.on("error", () => done(true));
+  });
+  assert.equal(refused, true);
+  for (const h of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]) assert.equal(await ask("GET", "/api/config", h), 200);
+});

@@ -73,7 +73,8 @@ before(async () => {
     platform: {
       automation: false,
       knowledgeContext: true,
-      shell: { enabled: true, folder: shellDir, timeoutSeconds: 10 },
+      // PowerShell can take over 10 seconds to start on a busy build machine
+      shell: { enabled: true, folder: shellDir, timeoutSeconds: 60 },
       mcp: [{ id: "echo", label: "Echo", enabled: true, command: process.execPath, args: [join(root, "test", "fixtures", "mcp-echo.mjs")], env: { ECHO_TOKEN: "secret-123456" } }],
       permissions: { "mcp:echo": "allow" },
     },
@@ -142,7 +143,8 @@ test("tools run through permissions, approvals and the audit trail", async () =>
   script.push({ tool: "run_command", args: { command: process.platform === "win32" ? "Get-ChildItem -Name" : "ls", why: "see the files" } }, { text: "There is hello.txt." });
   const ok = await say("What files are in the work folder?", true);
   assert.ok(ok.some((e) => e.type === "approval" && /terminal/i.test(e.title)));
-  assert.ok(ok.some((e) => e.type === "tool" && e.name === "run_command" && /hello\.txt/.test(e.result)));
+  const listed = ok.find((e) => e.type === "tool" && e.name === "run_command");
+  assert.match(String(listed?.result), /hello\.txt/); // on failure this shows what came back
 
   script.push({ tool: "run_command", args: { command: "rm -rf /" } }, { text: "I won't do that." });
   const bad = await say("Wipe the disk", true);

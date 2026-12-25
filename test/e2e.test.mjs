@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { connect } from "node:net";
 import WebSocket from "ws";
 
 const { startServer } = await import("../dist/server/server.js");
@@ -134,4 +135,48 @@ test("characters can be created, edited and deleted", async () => {
   assert.equal((await del.json()).result, "deleted");
   const sneaky = await fetch(`${base}/api/characters/%2E%2E%2F%2E%2E%2Fetc`, { method: "DELETE" });
   assert.equal(sneaky.status, 404, "ids are slugs; paths can't escape");
+});
+
+test("malformed requests are refused and never stop the server", async () => {
+  const locked = startServer({ host: "127.0.0.1", port: 0, dataDir: mkdtempSync(join(tmpdir(), "ada-lock-")), rootDir: root, token: "a-secret" });
+  await new Promise((r) => locked.server.once("listening", r));
+  const { port } = locked.server.address();
+  const raw = (target, ...headers) => new Promise((done) => {
+    let out = "";
+    const s = connect(port, "127.0.0.1", () => s.write([`GET ${target} HTTP/1.1`, `Host: 127.0.0.1:${port}`, ...headers, "", ""].join("\r\n")));
+    s.on("data", (d) => { out += d; s.end(); });
+    s.on("error", () => {});
+    s.on("close", () => done(out.split("\r\n")[0]));
+  });
+  const upgrade = ["Connection: Upgrade", "Upgrade: websocket", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=="];
+  try {
+    assert.match(await raw("//", "Connection: close"), / 400 /);
+    assert.match(await raw("//", ...upgrade), / 401 /);
+    assert.match(await raw("/ws", ...upgrade, "Cookie: ada_token=%E0%A4%A"), / 401 /);
+    assert.match(await raw("/api/config", "Connection: close", "Cookie: ada_token=%E0%A4%A"), / 401 /);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { authorization: "Bearer a-secret" } })).status, 200);
+  } finally {
+    locked.shutdown();
+  }
+});
+
+test("a website that points its own name at this computer gets nothing", async () => {
+  const { port } = new URL(base);
+  const { request } = await import("node:http");
+  const ask = (method, path, host, body) => new Promise((done, fail) => {
+    const r = request({ host: "127.0.0.1", port, path, method, headers: { host, origin: `http://${host}`, "content-type": "application/json" } }, (res) => { res.resume(); done(res.statusCode); });
+    r.on("error", fail);
+    r.end(body);
+  });
+  const evil = `evil.example:${port}`;
+  assert.equal(await ask("GET", "/api/config", evil), 421);
+  assert.equal(await ask("PUT", "/api/config", evil, '{"platform":{"shell":{"enabled":true}}}'), 421);
+  assert.equal(app.config.get().platform.shell.enabled, false);
+  const refused = await new Promise((done) => {
+    const s = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { host: evil, origin: `http://${evil}` } });
+    s.on("open", () => done(false));
+    s.on("error", () => done(true));
+  });
+  assert.equal(refused, true);
+  for (const h of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]) assert.equal(await ask("GET", "/api/config", h), 200);
 });

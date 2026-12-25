@@ -12,16 +12,18 @@ Many characters, one cortex, long-term memory, a knowledge base, work that runs 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
 <img alt="Node 20+" src="https://img.shields.io/badge/node-20%2B-9B5CFF?style=flat-square&labelColor=140A24">
-<img alt="Tests" src="https://img.shields.io/badge/tests-63%20passing-9B5CFF?style=flat-square&labelColor=140A24">
+<img alt="Tests" src="https://img.shields.io/badge/tests-128%20passing-9B5CFF?style=flat-square&labelColor=140A24">
 <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline%20too-FFB347?style=flat-square&labelColor=140A24">
 <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-FFB347?style=flat-square&labelColor=140A24">
 </p>
 
-<p align="center"><img src="docs/screenshots/hero.webp" width="900" alt="ADA as a figure of violet and gold light on a dark nebula, answering a spoken introduction"></p>
+<p align="center"><img src="docs/screenshots/hero.webp" width="900" alt="ADA as a figure of violet light in front of a glowing ring, with snow mountains behind her at dusk"></p>
 
 ---
 
-You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you: a real human bust with true proportions, rim-lit at every edge and traced with flowing lines from the neck to the heart, with hair made of hundreds of fine strands gathered into locks that frame her face. A breeze moves through her hair in gusts, light pulses from her heart as she speaks, and when you ask her to turn, lean, bow or toss her hair, her whole body moves and her hair swings after it.
+You press Enter and a small galaxy spins at the centre of the screen. Then ADA weaves her silhouette out of her own heart, line by line and grain by grain, until a figure of light stands in front of you: a real human bust with true proportions, rim-lit at every edge and traced with flowing lines from the neck to the heart, with hair combed from thousands of fine strands into locks that frame her face, rest on her shoulders and fall down her back. A breeze moves through her hair in gusts, light pulses from her heart as she speaks, and when you ask her to turn, lean, bow or toss her hair, her whole body moves and her hair swings after it.
+
+Behind her, a ring of light opens up when she speaks, and a Himalayan ridge of snow facets catches the last light: [mountains, ring and Look](#mountains-ring-and-look).
 
 Behind the light is a real assistant. ADA hears you, decides which character should answer, recalls what she knows about you and what your documents say, thinks with whichever model is available, acts on your computer when you ask (with your permission), and remembers what mattered afterwards. When you step away she keeps going: scheduled tasks, long-running goals and jobs handed between characters, all reporting to one inbox.
 
@@ -81,7 +83,7 @@ The desktop app opens full screen, lives in the system tray and starts with your
 
 | The Council | Roundtable |
 |---|---|
-| <img src="docs/screenshots/council.webp" alt="Three figures on stage: Orion in cyan, ADA in violet, Juno in pink"> | <img src="docs/screenshots/roundtable.webp" alt="Four figures side by side; Orion welcomes the user back by name"> |
+| <img src="docs/screenshots/council.webp" alt="Three figures in front of the mountains: Orion in cyan, ADA in violet, and Juno in pink with the ring behind her"> | <img src="docs/screenshots/roundtable.webp" alt="Four figures side by side in front of the mountains"> |
 | **Studio: design a character** | **Your own voice commands** |
 | <img src="docs/screenshots/studio.webp" alt="Studio panel with sliders for hair, shoulders, glow and particles, and colour swatches, next to a pink figure with a bun"> | <img src="docs/screenshots/commands.webp" alt="Commands panel with a good morning routine that reads the calendar and checks email"> |
 | **Brains with automatic backups** | **Asks before it acts** |
@@ -339,6 +341,30 @@ Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow
 
 <p align="center"><img src="docs/screenshots/motion.webp" width="900" alt="Four frames of ADA: at rest, hair streaming out after a toss, head and shoulders turned with the hair swinging behind, and leaning to one side"></p>
 
+### Mountains, ring and Look
+
+- **The mountains** are a digital Himalaya: thousands of snow and rock facets with glowing edges, gold on the summits, mist in the valleys. Light climbs the slopes when ADA talks.
+- **The ring of light** stands behind her. It opens with her voice, leans in with yours while she listens, and light runs around it while she thinks. In a scene with several characters it moves behind whoever is speaking.
+- **Look** (the mountain button) has five ready looks and a slider for everything, from the size of the ring to the snow line. Changes show at once and are kept. Prefer something quieter? Switch to the night sky, or turn ADA into an orb of light.
+- **By voice**: "hide the mountains", "hide the ring", "turn into an orb", "be yourself", "show the live map".
+- **The live map** shows every character and ability around ADA. They light up when she really uses them, and clicking one tells you what it does, what it last did and what to ask.
+- **The corner** has the time, the weather and your next reminder. The weather needs your city once and sends nothing but its name to [Open-Meteo](https://open-meteo.com).
+
+| The live map | Look | As an orb |
+|---|---|---|
+| <img src="docs/screenshots/map.webp" alt="ADA with her characters and abilities around her: Screen, Files, Messages, Memory, Apps, Web, Calendar, Knowledge"> | <img src="docs/screenshots/look.webp" alt="The Look panel with five ready looks, switches for the mountains, ring and voice line, and sliders"> | <img src="docs/screenshots/orb.webp" alt="ADA as an orb of light points inside the ring, in front of the mountains"> |
+
+### Eyes: following you, hand signs, expressions
+
+Turn on the camera with the eye button (it's off until you do) and ADA knows you're there:
+
+- **She follows you.** She turns her head, then her shoulders, and steps to the side as you walk around. Raise a hand and she follows that instead. In a group scene everyone turns to you.
+- **Hand signs**, held for about a second: open palm to stop her, point up to talk, thumbs up or down to answer what she's asking, a peace sign to hear it again, a wave to say hello. Each one can do something else, or nothing.
+- **Expressions.** Smile and she brightens; frown and she softens. It sees what a face is doing, not what you feel.
+- **It stays with you.** Every picture is looked at once by small models on your own computer and dropped: never recorded, saved or sent. A small mirror with a red dot stays on screen while the camera is on, and it turns off when the window is hidden. A thumbs up can only answer ordinary requests, never a payment or a deletion.
+
+<p align="center"><img src="docs/screenshots/camera.webp" width="900" alt="ADA turned to one side after someone walking past, with the Camera panel open: follow, step to the side, hand signs and what each one does"></p>
+
 ### Voice
 
 - **Listening**: Moonshine (English) or Whisper (other languages) running privately in their own worker (built into the desktop app), Whisper through Groq or OpenAI, or the browser's speech recognition. Troubleshoot › What I heard shows how long each request took: to understand, to her first words, and to her voice. Hands-free mode keeps listening; start talking and ADA stops to listen.
@@ -355,6 +381,7 @@ ADA can touch your files, apps and messages, so it is built to be safe by defaul
 - **Reach you choose.** ADA reaches the whole computer, your user folder, or only the folders you list (Settings → Hands). System folders are never written to, replacing a file asks, and deleting only ever moves to the Recycle Bin. Apps outside your mapped list are found among installed apps and always ask before launching. App commands containing shell characters are rejected, and nothing runs through a shell.
 - **Other agents get no more than ADA has.** `ada mcp` goes through the running ADA: the same permissions, approvals, countdowns and audit trail, and only screen tools.
 - **Never a password, never a payment on its own.** ADA refuses to type into password boxes, and clicks that pay, buy or order always ask, even when that tool is always allowed.
+- **The camera is yours.** Off until you turn it on in ADA's Camera panel, where it says what it does; the desktop app refuses the camera to the page before that. Pictures are processed in ADA's window and dropped, a sign stays on screen while it is on, and it stops when the window is hidden. The vision library is pinned to a version without usage reporting.
 - **The screen is visible.** Every time ADA looks at your screen, a thumbnail shows it. Clicking, typing and screenshots ask first unless you chose **Always allow**. Values reach the system scripts as environment variables, never pasted into script text, and ADA is told never to type passwords, card numbers or codes or to press buy, pay or send on a web page.
 - **Secrets are off limits.** `.env` files, SSH and cloud keys, key stores, wallets and anything named like a password or token are blocked even inside allowed folders.
 - **Local only by default.** The server binds to `127.0.0.1`. Listening beyond this machine requires an access token (one is generated if you don't set it), sent as a bearer token or an HttpOnly, SameSite cookie.
@@ -455,4 +482,4 @@ The mark is the orb ADA is born from: a spiral of violet and gold around a white
 
 ## License
 
-MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. The ADA name and logo belong to the author; the MIT license covers the code. Open models and voices are subject to their own licenses.
+MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. Hands and faces are read by [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its models (Apache-2.0). The ADA name and logo belong to the author; the MIT license covers the code. Open models and voices are subject to their own licenses.

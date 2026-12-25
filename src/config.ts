@@ -120,6 +120,8 @@ export interface UserCommand {
 }
 
 export interface AdaConfig {
+  /** Your city, for the weather in the overview (empty: not set; ADA never guesses it). */
+  home: { city: string };
   brains: BrainSpec[];
   /** autoSetup: the desktop app installs and starts a local brain (Ollama and a model) by itself. */
   /**
@@ -246,6 +248,7 @@ export const DEFAULT_BRAINS: BrainSpec[] = [
 ];
 
 export const DEFAULT_CONFIG: AdaConfig = {
+  home: { city: "" },
   brains: DEFAULT_BRAINS,
   brain: { temperature: 0.8, reflectBrain: "", embeddingBrain: "", embeddingModel: "", autoSetup: true, prefer: "fast", dailyTokenLimit: 0 },
   elevenlabs: { apiKey: "" },
@@ -381,7 +384,7 @@ function normMail(m: any): MailAccount | null {
 
 const ACTIONS = new Set([
   "say", "wait", "mood", "look", "find_files", "list_folder", "read_file", "open_file", "open_app", "open_url", "web_search",
-  "read_webpage", "calendar", "check_email", "read_email", "send_email", "send_whatsapp", "system_info", "get_time",
+  "read_webpage", "calendar", "check_email", "read_email", "send_email", "send_whatsapp", "system_info", "get_time", "get_weather",
 ]);
 
 function normContact(x: any): Contact | null {
@@ -512,6 +515,7 @@ export class ConfigStore {
     c.hands.contacts = (c.hands.contacts as any[]).map(normContact).filter((x): x is Contact => !!x).slice(0, 500);
     c.platform = normPlatform(raw?.platform);
     c.voice = normVoice(raw?.voice);
+    c.home = { city: typeof raw?.home?.city === "string" ? raw.home.city.trim().slice(0, 80) : "" };
     c.commands = (Array.isArray(raw?.commands) ? raw.commands : DEFAULT_CONFIG.commands).map(normCommand).filter((x: UserCommand | null): x is UserCommand => !!x).slice(0, 200);
     return c;
   }

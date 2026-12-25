@@ -45,6 +45,38 @@ Safety: a button can approve an ordinary request. It can't approve sending somet
 Unanswered requests time out after 90 seconds and land in your inbox.`,
   },
   {
+    id: "look",
+    title: "Mountains, ring and Look",
+    keys: ["mountain", "mountains", "himalaya", "ring", "orb", "background", "look", "design dial", "sliders", "appearance", "live map", "map", "voice line", "overview", "clock", "scenery"],
+    say: "Open Look, the mountain button at the top, to change what stands behind me: the mountains, the ring, how bright everything is, and whether I'm a figure or an orb. You can also just say hide the mountains, or turn into an orb.",
+    body: `Look (the mountain button in the top bar) holds everything about the picture. Start from one of five looks (Himalaya, Quiet peaks, Golden hour, Orb, Night sky), then move the sliders: every change shows at once and is kept. Double-click a slider to put it back, and use Copy and Load to share a look.
+By voice or typing: "show the mountains", "hide the mountains", "hide the ring", "turn into an orb", "be yourself", "show the live map".
+The ring opens up with ADA's voice, listens with yours, and light runs around it while she thinks. In a scene with several characters it moves behind whoever is speaking.
+Live map (first button in the top bar): every character and ability around ADA. An ability lights up when she really uses it; click one to see what it does, what it last did, and things to ask. With the map closed, only the ability in use shows for a moment.
+The corner shows the time, the weather and your next reminder. Turn it, and the voice line, on or off in Look.`,
+  },
+  {
+    id: "camera",
+    title: "Camera, hand signs and following you",
+    keys: ["camera", "webcam", "gesture", "gestures", "hand", "hand signs", "thumbs up", "wave", "expression", "expressions", "smile", "face", "follow me", "watch me", "see me"],
+    say: "Turn on the camera with the eye button at the top, or say turn on the camera. I'll turn to you, follow your hand, and understand a thumbs up, a thumbs down, an open palm to stop, and pointing up to talk. The pictures never leave your computer.",
+    body: `The eye button in the top bar opens Camera. It is off until you turn it on there, and a small mirror with a red dot stays on screen the whole time it is on.
+Following: ADA turns to you and steps to the side as you walk around. Raise a hand and she follows it; lower it or hold it still and she looks back at you. From across the room she follows your whole figure.
+Hand signs, held still for about a second: open palm = stop, pointing up = start listening (no need to say her name), thumbs up = yes, thumbs down = no, peace sign = repeat, wave = hello. Change what each one does in Camera.
+A thumbs up is worth one yes, like a headset button: ordinary requests only. Sending something in your name takes a second yes, and paying, deleting for good or running a command needs the spoken code or a click.
+Expressions: smile and she brightens, frown and she softens. It reads what a face is doing, not what you feel. "Tell her brain" is off unless you turn it on; it then adds one word, like "smiling", to what you say.
+By voice: "turn on the camera", "turn off the camera", "follow me", "stop following me", "can you see me?".
+Privacy: pictures are looked at once by small models on this computer and dropped. Nothing is recorded, saved or sent. The camera also turns off when ADA's window is hidden or minimised.
+Good light and facing the camera help. If it says the camera is blocked, allow it for ADA in Windows Settings › Privacy & security › Camera, or macOS System Settings › Privacy & Security › Camera.`,
+  },
+  {
+    id: "weather",
+    title: "Weather",
+    keys: ["weather", "forecast", "temperature", "my city", "rain"],
+    say: "Set your city once in Look, then ask what's the weather, or will it rain tomorrow. You can name any other city too.",
+    body: `"What's the weather?", "will it rain tomorrow?", "weather in Kochi". Set your own city in Look › Overview; ADA never works out where you are. The forecast comes from Open-Meteo, which needs no account; the only thing sent is the name of the city.`,
+  },
+  {
     id: "missed",
     title: "What did I miss",
     keys: ["missed", "catch me up", "while i was away", "summary", "inbox", "what happened", "update me"],

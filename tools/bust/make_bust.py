@@ -102,9 +102,19 @@ def faceless(V,body,G):
     target=inhead&used&(d<1.02)
     rt=rbf(np.stack([th[target],ph[target]],1))
     w=np.zeros(len(V)); w[target]=1-smoothstep(0.86,1.02,d[target])
-    # keep a soft suggestion of the nose bridge so the head still reads as a face when it turns
-    nose=np.exp(-(th/9.0)**2-((ph-4.0)/15.0)**2)
-    w[target]*=1-0.45*nose[target]
+    # then model a mannequin's face back on: quiet from the front, a real profile from the side
+    t,p=th[target],ph[target]
+    g=lambda x,s: np.exp(-(x/s)**2)
+    rise=smoothstep(0.0,1.0,(11.0-p)/13.0)                 # bridge to tip
+    under=1-smoothstep(1.0,13.0,-p)                     # and back in below it
+    rt=(rt
+        -0.050*g(t,34)*g(p+20,13)                       # the lower face is flatter than the filled-in dome
+        +0.074*rise*under*g(t,7.5+2.5*np.clip((8.0-p)/14.0,0,1))
+        -0.016*g(t,11)*g(p-11,4)                        # the dip at the top of the nose
+        -0.022*(g(t-18,10)+g(t+18,10))*g(p-6,8)          # eye sockets
+        +0.016*g(t,27)*g(p-16,5)                        # brow
+        +0.020*g(t,13)*(g(p+17.5,3.2)+0.9*g(p+23.5,3.2))  # lips
+        -0.012*g(t,15)*g(p+29,3.5))
     newr=r.copy(); newr[target]=rt
     blend=r+(newr-r)*w
     X=V.copy()

@@ -1,7 +1,7 @@
 {
   "name": "ada-desktop",
   "productName": "ADA",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "ADA desktop: your Adaptive Digital Ally, full screen, with access to your PC.",
   "author": "Athul Iyju Jacob <aijacob@oldport.ae>",
   "license": "MIT",
@@ -34,6 +34,7 @@
       "build/icon.png",
       "buddy.cjs",
       "startup.cjs",
+      "prefs.cjs",
       "buddy-preload.cjs",
       "buddy.html",
       "pets/**"
@@ -91,6 +92,7 @@
       "identity": null,
       "hardenedRuntime": false,
       "extendInfo": {
+        "NSCameraUsageDescription": "With the camera on, ADA turns to you and understands hand signs. Pictures stay on this Mac and are never saved.",
         "NSMicrophoneUsageDescription": "ADA listens when you talk to her.",
         "NSAppleEventsUsageDescription": "ADA uses System Events to click, type and switch apps when you ask her to.",
         "NSScreenCaptureUsageDescription": "ADA looks at your screen when you ask her to help with something on it."

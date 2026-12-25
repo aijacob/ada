@@ -276,6 +276,9 @@ export class Listener {
   /** what the microphone heard most recently, for Troubleshoot */
   lastLevel = 0;
   heardAt = 0;
+  /** loudness within the last block of sound, a value every 16 ms, for the bars that move with your voice */
+  private fine: number[] = [];
+  private fineAt = 0;
   private whisper: any = null;
   private whisperLoading: Promise<any> | null = null;
   /** hearing runs in a worker (Moonshine for English, Whisper for other languages) */
@@ -297,6 +300,14 @@ export class Listener {
 
   get isLive() {
     return this.live;
+  }
+
+  /** How loud the microphone is right now, 0..1 (0 while ADA herself is talking). */
+  get level(): number {
+    if (!this.live || this.paused || !this.fine.length) return 0;
+    const i = Math.floor((performance.now() - this.fineAt) / 16);
+    const rms = this.fine[i] ?? 0;
+    return Math.min(1, Math.max(0, Math.pow(Math.max(0, rms - this.floor * 1.5) * 9, 0.7)));
   }
 
   /** Pause while ADA talks so she doesn't hear herself. */
@@ -392,6 +403,12 @@ export class Listener {
       for (const v of data) sum += v * v;
       const rms = Math.sqrt(sum / data.length);
       this.lastLevel = rms;
+      this.fine = Array.from({ length: 16 }, (_, k) => {
+        let e = 0;
+        for (let q = k * 256; q < (k + 1) * 256; q++) e += (data[q] ?? 0) ** 2;
+        return Math.sqrt(e / 256);
+      });
+      this.fineAt = performance.now();
       // never stay deaf: if ADA's speech didn't report that it finished, listen again after 30 s
       if (this.paused && this.pausedAt && performance.now() - this.pausedAt > 30_000) this.setPaused(false);
       if (this.paused) return;

@@ -61,8 +61,9 @@ vec3 deform(vec3 p, float head, float sway, float seed, float t) {
   if (sway > 0.001) {
     float s = sway * uSwayAmt;
     float tip = t * t;
-    float gust = uWind.x * (0.55 + 0.45 * wave(uTime * 0.55 + seed * 3.0 - rest.y * 1.4)) + uWind.y;
-    float flutter = wave(uTime * 2.6 + rest.y * 9.0 + seed * 11.0) * 0.006 + wave(uTime * 5.3 + seed * 7.0 + t * 12.0) * 0.0025;
+    float gust = uWind.x * (0.55 + 0.45 * wave(uTime * 0.55 + seed * 0.2 + rest.x * 1.5 + rest.z - rest.y * 1.4)) + uWind.y;
+    // neighbours move together, a little out of step: hair in a breeze, not loose threads
+    float flutter = wave(uTime * 2.2 + rest.y * 6.0 + rest.x * 7.0 + rest.z * 5.0 + seed * 0.7) * 0.006 + wave(uTime * 4.6 + seed * 7.0 + t * 12.0) * 0.0014;
     p.x += s * tip * (gust * 0.13 + flutter * (1.2 + 1.5 * uWind.x));
     p.y += s * tip * abs(gust) * 0.03 + s * t * 0.005 * wave(uTime * 1.1 + seed * 5.0);
     p.xy += s * tip * uSwing;
@@ -72,8 +73,24 @@ vec3 deform(vec3 p, float head, float sway, float seed, float t) {
 }
 `;
 
+/** Rotate a direction by the same pose as posed() (no translation). */
+const poseDir = /* glsl */ `
+vec3 posedDir(vec3 n, float head) {
+  if (head > 0.001) {
+    n = rPitch(n, uPitch * head);
+    n = rYaw(n, uYaw * head);
+    n = rRoll(n, uRoll * head);
+  }
+  n = rPitch(n, uBow * 0.3);
+  n = rRoll(n, uLean);
+  return rYaw(n, uBodyYaw);
+}
+float headWeight(float y) { return smoothstep(0.06, 0.3, y); }
+`;
+
 export const strokeVert = /* glsl */ `
 ${pose}
+${poseDir}
 attribute vec4 aGeom;   // centre.xy, tangent.xy
 attribute vec4 aLine;   // side, t, width, tint
 attribute vec4 aMotion; // sway, head, delay, brightness
@@ -90,6 +107,8 @@ varying float vDist;
 varying float vGroup;
 varying float vSeed;
 varying float vY;
+varying float vSheen;
+uniform vec2 uHeadC;
 
 void main() {
   vec3 aCenter = vec3(aGeom.xy, aMeta.w);
@@ -99,7 +118,17 @@ void main() {
   float aDist = aMeta.x, aGroup = aMeta.y;
   vec3 c3 = deform(aCenter, aHead, aSway, aDelay, aT);
   vec3 c4 = deform(aCenter + aTangent * 0.006, aHead, aSway, aDelay, aT);
+  if (aGroup > 3.5 && aGroup < 4.5) {
+    // a halo always faces you, whichever way she turns
+    vec3 mid = posed(vec3(uHeadC, 0.1), 0.85);
+    c3 = vec3(mid.xy + aCenter.xy - uHeadC, -0.7);
+    c4 = c3 + vec3(aTangent.xy, 0.0) * 0.006;
+  }
   vec2 c = c3.xy;
+  // light on hair runs in a band across the strands, and moves over them as the head turns
+  vec3 along = normalize(c4 - c3 + 1e-6);
+  float across = dot(along, normalize(vec3(0.16, 0.44, 0.88)));
+  vSheen = pow(max(0.0, 1.0 - across * across), 14.0);
   // the ribbon always faces the viewer; a strand pointing straight at us keeps a sane width
   vec2 dd = c4.xy - c;
   vec2 dir = length(dd) > 1e-5 ? normalize(dd) : vec2(0.0, 1.0);
@@ -109,7 +138,9 @@ void main() {
   vSide = aSide;
   vT = aT;
   vTint = aTint;
-  vBright = aBright;
+  // hair turned edge-on to us piles up on itself; without this the outline burns out
+  float turned = dot(position, position) > 0.01 ? abs(normalize(posedDir(position, aHead)).z) : 1.0;
+  vBright = aBright * mix(0.3, 1.0, smoothstep(0.0, 0.55, turned));
   vDist = aDist;
   vGroup = aGroup;
   vSeed = fract(aDelay * 17.13);
@@ -139,6 +170,7 @@ varying float vDist;
 varying float vGroup;
 varying float vSeed;
 varying float vY;
+varying float vSheen;
 
 void main() {
   if (vReveal < 0.0) discard;
@@ -167,7 +199,9 @@ void main() {
   float cell = floor(vT * (90.0 + vSeed * 60.0));
   float h = fract(sin(cell * 12.9898 + vSeed * 78.233) * 43758.5453);
   float bead = 0.45 + 1.1 * pow(h, 2.5) * (0.6 + 0.4 * sin(uTime * (2.0 + h * 4.0) + h * 30.0));
-  shimmer *= mix(1.0, bead, step(vGroup, 4.5));
+  shimmer *= mix(1.0, bead, step(vGroup, 4.5) * (1.0 - 0.6 * isHair));
+  // hair is lit, not evenly glowing: that is what gives it shape
+  shimmer *= mix(1.0, 0.55 + 0.95 * vSheen, isHair);
   float energy = (1.0 + uTalk * 1.1 * heart + uListen * 0.3 + uThink * run * 3.0 + wave * 2.2) * uMoodBright * shimmer;
   // the body dissolves toward the bottom instead of ending in a hard edge
   float fade = vGroup > 4.5 ? 1.0 : smoothstep(-1.32, -0.7, vY);
@@ -238,20 +272,6 @@ void main() {
 
 /* ---------------- the sculpted body (raymarched) ---------------- */
 
-/** Rotate a direction by the same pose as posed() (no translation). */
-const poseDir = /* glsl */ `
-vec3 posedDir(vec3 n, float head) {
-  if (head > 0.001) {
-    n = rPitch(n, uPitch * head);
-    n = rYaw(n, uYaw * head);
-    n = rRoll(n, uRoll * head);
-  }
-  n = rPitch(n, uBow * 0.3);
-  n = rRoll(n, uLean);
-  return rYaw(n, uBodyYaw);
-}
-float headWeight(float y) { return smoothstep(0.06, 0.3, y); }
-`;
 
 export const bodyVert = /* glsl */ `
 ${pose}
@@ -266,6 +286,57 @@ void main() {
   p.y += (1.0 - hw) * uBreath * 0.006 * (p.y + 1.35);
   vN = normalize(normalMatrix * posedDir(normal, hw));
   gl_Position = projectionMatrix * modelViewMatrix * vec4(posed(p, hw), 1.0);
+}
+`;
+
+/* ---------------- the volume under the hair ---------------- */
+
+export const hairVert = /* glsl */ `
+${pose}
+${poseDir}
+attribute float aT;
+attribute float aHead;
+uniform float uSwayOf;
+varying vec3 vN;
+varying vec3 vLocal;
+varying float vT;
+void main() {
+  vLocal = position;
+  vT = aT;
+  vN = normalize(normalMatrix * posedDir(normal, aHead));
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(deform(position, aHead, uSwayOf, 0.9, aT), 1.0);
+}
+`;
+
+export const hairFrag = /* glsl */ `
+uniform float uBorn;
+uniform float uDim;
+uniform float uTalk;
+uniform float uMoodBright;
+uniform float uSwayOf;
+uniform vec3 uPrimary;
+uniform vec3 uCore;
+uniform vec3 uBg;
+varying vec3 vN;
+varying vec3 vLocal;
+varying float vT;
+const vec3 HEART = vec3(0.0, -0.36, 0.3);
+void main() {
+  // it closes over the head once the strands have found their places
+  float front = uBorn * 0.5 - 0.35 - length(vLocal - HEART);
+  if (front < 0.0) discard;
+  // near the tips of hanging hair only the strands are left; hair on the head itself is solid
+  float solid = uSwayOf > 0.5 ? 1.0 - smoothstep(0.62, 0.84, vT) : 1.0;
+  if (solid < 0.05) discard;
+  vec3 n = normalize(vN);
+  float outside = gl_FrontFacing ? 1.0 : 0.35;
+  float rim = 1.0 - abs(n.z);
+  vec3 col = uBg * 0.12;
+  // soft light from above, and a glow that gathers at the edge
+  col += uPrimary * (0.035 + 0.05 * max(n.y, 0.0) + 0.16 * pow(rim, 3.0)) * outside;
+  col += mix(uPrimary, uCore, 0.4) * pow(rim, 9.0) * 0.35 * outside;
+  col *= uMoodBright * (0.55 + 0.45 * uDim) * smoothstep(0.0, 0.25, front);
+  gl_FragColor = vec4(col, solid);
 }
 `;
 
@@ -302,7 +373,7 @@ void main() {
   float hd = length(lp - HEART);
   float front = uBorn * 0.55 - hd;
   float reveal = smoothstep(0.0, 0.14, front);
-  float burn = exp(-abs(front) * 22.0) * step(-0.25, front);
+  float burn = exp(-abs(front) * 34.0) * step(-0.25, front);
 
   float facing = clamp(abs(n.z), 0.0, 1.0);
   float rim = 1.0 - facing;
@@ -332,9 +403,10 @@ void main() {
   col += uAccent * pow(rim, 3.0) * uThink * smoothstep(0.9, 1.0, fract(lp.y * 1.3 - uTime * 0.7)) * 2.5;
 
   col *= uMoodBright * (0.55 + 0.45 * uDim);
-  col += uCore * burn * 2.2;
+  vec3 ember = mix(uPrimary, uCore, 0.45);
+  col += ember * burn * 0.85;
   float alpha = reveal * fadeB;
-  vec3 outc = col * alpha + uCore * burn * fadeB * (1.0 - reveal);
+  vec3 outc = col * alpha + ember * burn * fadeB * (1.0 - reveal) * 0.55;
   if (alpha < 0.08 && burn * fadeB < 0.02) discard;
   gl_FragColor = vec4(clamp(outc, 0.0, 40.0), clamp(alpha, 0.0, 1.0));
 }
@@ -355,6 +427,9 @@ uniform vec3 uPrimary;
 uniform vec3 uAccent;
 uniform float uAspect;
 uniform float uEnergy;
+uniform float uStars;
+uniform vec4 uHalo;     // the ring behind ADA: centre, radius, how much smoke
+uniform float uDawn;    // the glow along the mountains
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -378,7 +453,16 @@ void main() {
   col += uAccent * smoothstep(0.7, 1.0, fbm(p * 1.7 - q - t)) * 0.06 * uEnergy;
   // faint stars
   float star = step(0.9975, hash(floor(vUv * vec2(uAspect, 1.0) * 380.0)));
-  col += star * 0.18 * (0.5 + 0.5 * sin(uTime * 2.0 + hash(floor(vUv * 380.0)) * 30.0));
+  // smoke curling around the ring
+  vec2 w = (vUv - 0.5) * vec2(uAspect, 1.0) * 2.5;
+  float hr = length(w - uHalo.xy) / max(uHalo.z, 0.01);
+  float wisps = smoothstep(0.38, 0.95, n) * (0.55 + 0.9 * q.x);
+  float shell = exp(-pow((hr - 1.12) / 0.36, 2.0)) + 0.18 * exp(-hr * hr * 1.4);
+  col += mix(uPrimary, uAccent, 0.22 * q.y) * wisps * shell * uHalo.w * 0.42;
+  // first light behind the summits
+  float dawn = exp(-pow((w.y - 0.18) / 0.42, 2.0)) * uDawn;
+  col += mix(uPrimary, uAccent, smoothstep(-0.4, 1.8, w.x) * 0.75) * dawn * (0.075 + 0.075 * smoothstep(-0.3, 1.6, w.x));
+  col += star * uStars * 0.18 * (0.5 + 0.5 * sin(uTime * 2.0 + hash(floor(vUv * 380.0)) * 30.0));
   // vignette
   float v = smoothstep(1.25, 0.25, length((vUv - 0.5) * vec2(uAspect * 0.9, 1.15)));
   gl_FragColor = vec4(col * (0.2 + 0.8 * v), 1.0);

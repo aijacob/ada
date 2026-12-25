@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Appearance, Mood } from "../../../src/types";
 import { generateFigure, rng, type FigureGeometry, type Vec2 } from "./genome";
 import { bodyColumn, bustGeometry, sculptParams, surfaceZ } from "./sculpt";
-import { bodyFrag, bodyVert, dustFrag, dustVert, strokeFrag, strokeVert } from "./shaders";
+import { bodyFrag, bodyVert, dustFrag, dustVert, hairFrag, hairVert, strokeFrag, strokeVert } from "./shaders";
 import { linesFromSvg } from "./svg";
 
 export interface StrokeItem {
@@ -17,6 +17,8 @@ export interface StrokeItem {
   vis?: number[];
   /** Depth of each point (hair wraps round the head in 3D). */
   z?: number[];
+  /** Which way the surface under the line faces (hair only). */
+  face?: [number, number, number][];
 }
 
 /** Build ribbon geometry for lines of light (packed into a few vec4 attributes). */
@@ -43,8 +45,10 @@ export function strokeGeometry(items: StrokeItem[], dist: (p: Vec2) => number, b
       const t = i / (n - 1);
       const taper = Math.min(1, t * 8, (1 - t) * 8) * 0.6 + 0.4;
       const d = dist(ln.pts[i]);
+      // the shader takes the point itself from aGeom, so this slot carries the direction it faces
+      const f = ln.face?.[i];
       for (const s of [-1, 1]) {
-        pos.push(ln.pts[i][0], ln.pts[i][1], 0);
+        pos.push(f?.[0] ?? 0, f?.[1] ?? 0, f?.[2] ?? 0);
         geom.push(ln.pts[i][0], ln.pts[i][1], tx / len, ty / len);
         line.push(s, t, baseWidth * ln.width * taper, ln.tint);
         motion.push(ln.sway, ln.head[i] ?? 0, ln.delay, ln.brightness);
@@ -87,6 +91,18 @@ const MOODS: Record<Mood, { bright: number; sway: number; roll: number; pitch: n
   playful: { bright: 1.15, sway: 1.7, roll: 0.06, pitch: -0.04 },
 };
 
+/** Every third strand of hair, with half the points: the same shape for a sixth of the work. */
+function thinned(lines: FigureGeometry["lines"]): FigureGeometry["lines"] {
+  let n = 0;
+  return lines
+    .filter((l) => l.group !== "hair" || n++ % 3 === 0)
+    .map((l) => {
+      if (l.group !== "hair" || l.pts.length < 12) return l;
+      const keep = <T>(a?: T[]) => a?.filter((_, i) => i % 2 === 0 || i === a.length - 1);
+      return { ...l, pts: keep(l.pts)!, head: keep(l.head)!, z: keep(l.z), vis: keep(l.vis), face: keep(l.face), width: l.width * 1.5, brightness: l.brightness * 1.6 };
+    });
+}
+
 const color = (hex: string) => new THREE.Color(hex);
 const approach = (cur: number, target: number, rate: number, dt: number) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 
@@ -97,6 +113,8 @@ const approach = (cur: number, target: number, rate: number, dt: number) => cur 
  * pulses from the heart while it talks.
  */
 export class LightFigure extends THREE.Group {
+  /** "low" where the processor draws every pixel: fewer strands and grains, a little brighter each */
+  static detail: "high" | "low" = "high";
   readonly charId: string;
   appearance: Appearance;
   geo!: FigureGeometry;
@@ -112,6 +130,8 @@ export class LightFigure extends THREE.Group {
   private gesture: { kind: string; t: number } | null = null;
   /** Extra body turn in radians (Studio's turntable, screenshots). */
   turn = 0;
+  /** Someone in front of the camera to turn to: head first, then the body. */
+  private follow: { yaw: number; pitch: number; roll: number } | null = null;
   private lookTarget = { yaw: 0, pitch: 0 };
   private lookHold = 0;
   private gaze = { yaw: 0, pitch: 0 };
@@ -174,6 +194,7 @@ export class LightFigure extends THREE.Group {
     for (const o of [this.strokes, this.dust]) if (o) (this.remove(o), o.geometry.dispose());
     if (this.fill) (this.remove(this.fill), this.disposeGroup(this.fill));
     this.geo = appearance.svgPaths?.length ? linesFromSvg(appearance.svgPaths) : generateFigure(appearance, this.charId);
+    if (LightFigure.detail === "low") this.geo.lines = thinned(this.geo.lines);
     const p = appearance.palette;
     this.uniforms.uCore.value = color(p.core);
     this.uniforms.uPrimary.value = color(p.primary);
@@ -191,10 +212,12 @@ export class LightFigure extends THREE.Group {
     this.uniforms.uMasc.value = sp.masc;
 
     this.fill = this.buildBody(sp);
+    this.addHairVolume(this.fill);
     this.fill.visible = !appearance.svgPaths?.length; // a custom silhouette replaces the sculpted body
     this.strokes = this.buildStrokes();
     this.dust = this.buildDust(appearance);
-    this.fill.children.forEach((c) => (c.renderOrder = 1));
+    // the body first, then the hair over it: the other way round the sky would show through a hairline
+    this.fill.children.forEach((c) => (c.renderOrder = c.userData.hair ? 1.5 : 1));
     this.strokes.renderOrder = 2;
     this.dust.renderOrder = 3;
     this.add(this.fill, this.strokes, this.dust);
@@ -249,6 +272,25 @@ export class LightFigure extends THREE.Group {
     return g;
   }
 
+  /** The dark volume the strands lie on: it hides what is behind the hair. */
+  private addHairVolume(to: THREE.Group) {
+    for (const s of this.geo.sheets ?? []) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(s.pos, 3));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(s.normal, 3));
+      g.setAttribute("aT", new THREE.Float32BufferAttribute(s.t, 1));
+      g.setAttribute("aHead", new THREE.Float32BufferAttribute(s.head, 1));
+      g.setIndex(s.index);
+      const m = new THREE.Mesh(
+        g,
+        new THREE.ShaderMaterial({ uniforms: { ...this.uniforms, uSwayOf: { value: s.sway } }, vertexShader: hairVert, fragmentShader: hairFrag, side: THREE.DoubleSide, transparent: true, depthWrite: true, depthTest: true }),
+      );
+      m.frustumCulled = false;
+      m.userData.hair = true;
+      to.add(m);
+    }
+  }
+
   private buildStrokes() {
     const heart = this.geo.heart;
     const g = strokeGeometry(this.geo.lines.map((ln) => ({ ...ln, group: GROUP_ID[ln.group] })), (p) => Math.hypot(p[0] - heart[0], p[1] - heart[1]));
@@ -260,7 +302,7 @@ export class LightFigure extends THREE.Group {
   private buildDust(a: Appearance) {
     const r = rng(this.charId + "dust");
     const lines = this.geo.lines;
-    const total = Math.round(4000 + a.dust * 10000);
+    const total = Math.round((4000 + a.dust * 10000) * (LightFigure.detail === "low" ? 0.4 : 1));
     const target: number[] = [],
       zs: number[] = [],
       seed: number[] = [],
@@ -392,6 +434,16 @@ export class LightFigure extends THREE.Group {
     this.gaze = { yaw, pitch };
   }
 
+  /** Turn to someone the camera sees (radians), or back to the front with null. */
+  followTo(f: { yaw: number; pitch: number; roll: number } | null) {
+    this.follow = f;
+  }
+
+  /** How strongly she is speaking right now, 0..1 (the ring and the mountains follow it). */
+  get voice() {
+    return Math.min(1, this.talk);
+  }
+
   setTalk(level: number) {
     this.talkTarget = Math.max(0, Math.min(1, level));
   }
@@ -415,10 +467,11 @@ export class LightFigure extends THREE.Group {
 
     // look: explicit target first, then soft gaze
     if (this.lookHold > 0) this.lookHold -= dt;
-    const want = this.lookHold > 0 ? this.lookTarget : { yaw: this.gaze.yaw * 0.6, pitch: this.gaze.pitch * 0.5 };
-    let yaw = approach(u.uYaw.value, want.yaw, 4, dt);
-    let pitch = approach(u.uPitch.value, want.pitch + mood.pitch, 4, dt);
-    let roll = approach(u.uRoll.value, mood.roll + (this.mood === "playful" ? Math.sin(time * 1.3) * 0.05 : 0), 3, dt);
+    const fo = this.lookHold > 0 ? null : this.follow;
+    const want = this.lookHold > 0 ? this.lookTarget : fo ? { yaw: Math.max(-0.5, Math.min(0.5, fo.yaw * 0.6)), pitch: Math.max(-0.3, Math.min(0.3, fo.pitch)) } : { yaw: this.gaze.yaw * 0.6, pitch: this.gaze.pitch * 0.5 };
+    let yaw = approach(u.uYaw.value, want.yaw, fo ? 6 : 4, dt);
+    let pitch = approach(u.uPitch.value, want.pitch + mood.pitch, fo ? 6 : 4, dt);
+    let roll = approach(u.uRoll.value, mood.roll + (fo ? Math.max(-0.14, Math.min(0.14, fo.roll * -0.35)) : 0) + (this.mood === "playful" ? Math.sin(time * 1.3) * 0.05 : 0), 3, dt);
 
     // gestures layer on top
     let pulse = 0;
@@ -444,7 +497,7 @@ export class LightFigure extends THREE.Group {
     const hold = g ? smooth01(g.t / 0.7) * (1 - smooth01((g.t - (GESTURE_SECONDS[g.kind] ?? 1.6) + 0.8) / 0.8)) : 0;
     const turnWant =
       g?.kind === "profile" ? 1.45 * hold : g?.kind === "back" ? Math.PI * hold : g?.kind === "spin" ? Math.PI * 2 * smooth01(g.t / (GESTURE_SECONDS.spin - 0.3)) : 0;
-    const bodyWant = yaw * 0.45 + turnWant + this.turn;
+    const bodyWant = (fo ? Math.max(-0.6, Math.min(0.6, fo.yaw * 0.55)) : yaw * 0.45) + turnWant + this.turn;
     const leanWant =
       (this.mood === "curious" ? 0.02 : this.mood === "playful" ? Math.sin(time * 1.1) * 0.035 : 0) +
       (g?.kind === "lean-left" ? 0.11 * env : g?.kind === "lean-right" ? -0.11 * env : 0) +

@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const buddy = require("./buddy.cjs");
 const startup = require("./startup.cjs");
+const { openPrefs } = require("./prefs.cjs");
 
 // CI can switch the smoke test on from the command line too: an installed Store package
 // is started by Windows and doesn't inherit the environment
@@ -386,7 +387,9 @@ async function startAda() {
   const token = crypto.randomBytes(24).toString("base64url");
   ada = startServer({
     host: "127.0.0.1",
-    port: 0,
+    // the same address as last time when it's free, so what the window keeps there (a downloaded
+    // model, for one) is still there; any other free one if not
+    port: await freePort(Number(prefs().all()["desktop.port"])),
     dataDir: path.join(app.getPath("userData"), "data"),
     rootDir: ROOT,
     token,
@@ -401,8 +404,25 @@ async function startAda() {
   });
   const port = ada.server.address().port;
   origin = `http://127.0.0.1:${port}`;
+  prefs().set("desktop.port", String(port));
   app.on("before-quit", () => ada.shutdown());
   return `${origin}/?token=${token}`;
+}
+
+let kept = null;
+/** The window's settings, kept in a file between starts. */
+function prefs() {
+  return (kept ??= openPrefs(path.join(app.getPath("userData"), "window.json")));
+}
+
+/** `want` if nothing else is using it, or 0 (any free one). */
+function freePort(want) {
+  if (!Number.isInteger(want) || want < 1024 || want > 65535) return Promise.resolve(0);
+  return new Promise((ok) => {
+    const probe = require("node:net").createServer();
+    probe.once("error", () => ok(0));
+    probe.listen(want, "127.0.0.1", () => probe.close(() => ok(want)));
+  });
 }
 
 function createWindow(url) {
@@ -441,6 +461,8 @@ function createWindow(url) {
   for (const ev of ["focus", "blur", "show", "hide", "minimize", "restore", "enter-full-screen", "leave-full-screen"]) {
     win.on(ev, () => {
       syncOverlay();
+      // nobody can see the window: the page switches its camera off until it's back
+      if (["show", "hide", "minimize", "restore"].includes(ev)) win?.webContents.send("visible", ev === "show" || ev === "restore");
       if (Date.now() - since > 10_000) (since = Date.now()), (changes = 0);
       if (++changes <= 12) log(`window: ${ev}`);
       else if (changes === 13) log("window: changing a lot (more than 12 times in 10 seconds)");
@@ -587,11 +609,24 @@ app.on("child-process-gone", (_e, d) => log(`helper process stopped: ${d.type} $
 
 app.whenReady().then(async () => {
   // Microphone and camera only for ADA's own page.
-  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
-    const ok = wc.getURL().startsWith(origin) && ["media", "fullscreen", "clipboard-sanitized-write"].includes(permission);
+  // and the camera only once its explanation was shown and it was turned on there
+  const cameraAgreed = () => {
+    try {
+      return JSON.parse(prefs().all().camera || "{}").agreed === true;
+    } catch {
+      return false;
+    }
+  };
+  session.defaultSession.setPermissionRequestHandler(async (wc, permission, cb, details) => {
+    let ok = wc.getURL().startsWith(origin) && ["media", "fullscreen", "clipboard-sanitized-write"].includes(permission);
+    if (ok && permission === "media" && details?.mediaTypes?.includes("video")) {
+      ok = cameraAgreed();
+      if (ok && process.platform === "darwin") ok = await systemPreferences.askForMediaAccess("camera").catch(() => false);
+      log(`camera: ${ok ? "allowed" : "not allowed"}`);
+    }
     cb(ok);
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin) => requestingOrigin.startsWith(origin) && ["media", "fullscreen"].includes(permission));
+  session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => requestingOrigin.startsWith(origin) && ["media", "fullscreen"].includes(permission) && (details?.mediaType !== "video" || cameraAgreed()));
 
   ipcMain.handle("fullscreen", () => {
     if (win) win.setFullScreen(!win.isFullScreen());
@@ -604,6 +639,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("orb", (_e, state) => {
     if (["idle", "listening", "thinking", "done", "error"].includes(state)) setOrb({ state });
   });
+  ipcMain.on("prefs-load", (e) => {
+    e.returnValue = prefs().all();
+  });
+  ipcMain.on("prefs-set", (_e, k, v) => void prefs().set(k, v));
+  app.on("before-quit", () => prefs().flush());
   ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
   // while ADA listens hands-free the computer stays awake; from across the room the screen stays on too
   let awake = { id: -1, kind: "" };

@@ -18,15 +18,22 @@ export interface SculptParams {
   bust: number; // 1 feminine .. 0 masculine (used by the line drawing)
   neck: number; // kept for compatibility
   masc: number; // 0 feminine .. 1 masculine: blend between the two builds
+  /** 1 when the hair leaves the ears bare: then they are real ears, not tucked away */
+  ears: number;
   key: string;
 }
 
 export function sculptParams(a: Appearance): SculptParams {
   const masc = a.build === "masculine" ? 1 : a.build === "neutral" ? 0.45 : 0;
-  const shoulders = 0.9 + a.shoulderWidth * 0.2;
+  const shoulders = 0.9 + a.shoulderWidth * 0.2 - 0.05 * masc;
   const head = 1.0 + a.headSize * 0.2;
-  return { shoulders, head, bust: 1 - masc, neck: 1, masc, key: `${masc}|${shoulders.toFixed(3)}|${head.toFixed(3)}` };
+  const ears = a.hair === "short" || a.hair === "bun" || a.hair === "none" ? 1 : 0;
+  return { shoulders, head, bust: 1 - masc, neck: 1, masc, ears, key: `${masc}|${shoulders.toFixed(3)}|${head.toFixed(3)}|${ears}` };
 }
+
+/** The head is carried this much further back than the scan it came from: upright, not craning. */
+const UPRIGHT = 0.05;
+const carried = (y: number) => UPRIGHT * smooth(-0.12, 0.3, y);
 
 export const HEAD_C: [number, number, number] = [0, 0.525, 0.12];
 export const HEART: [number, number, number] = [0, -0.36, 0.3];
@@ -73,10 +80,10 @@ function build(s: SculptParams): Built {
     let x = f[i * 3] + (m[i * 3] - f[i * 3]) * s.masc;
     let y = f[i * 3 + 1] + (m[i * 3 + 1] - f[i * 3 + 1]) * s.masc;
     let z = f[i * 3 + 2] + (m[i * 3 + 2] - f[i * 3 + 2]) * s.masc;
-    // tuck the ears in close to the skull (a mannequin's ears are quiet)
+    // under long hair the ears are tucked in close to the skull, so nothing pokes through
     const earBand = smooth(0.3, 0.38, y) * (1 - smooth(0.6, 0.68, y));
     const ax = Math.abs(x);
-    if (earBand > 0 && ax > 0.235) x = Math.sign(x) * (ax - (ax - 0.235) * 0.65 * earBand);
+    if (earBand > 0 && ax > 0.235) x = Math.sign(x) * (ax - (ax - 0.235) * (s.ears ? 0.12 : 0.65) * earBand);
     // shoulders and torso widen below the neck
     x *= 1 + (s.shoulders - 1) * (1 - smooth(-0.12, 0.08, y));
     // the head scales about its centre
@@ -86,7 +93,7 @@ function build(s: SculptParams): Built {
     z = HEAD_C[2] + (z - HEAD_C[2]) * k;
     pos[i * 3] = x;
     pos[i * 3 + 1] = y;
-    pos[i * 3 + 2] = z;
+    pos[i * 3 + 2] = z - carried(y);
   }
   const built = { positions: pos, index: idx, depth: depthMap(pos, idx) };
   cache.set(s.key, built);
@@ -146,7 +153,17 @@ export function surfaceZ(x: number, y: number, s: SculptParams): number | null {
     j = Math.floor((y - d.y0) / d.cell);
   if (i < 0 || j < 0 || i >= d.w || j >= d.h) return null;
   const v = d.z[j * d.w + i];
-  return Number.isFinite(v) ? v : null;
+  if (!Number.isFinite(v)) return null;
+  // between the middles of the four nearest cells, so lines on the skin run smooth, not in steps
+  const fx = (x - d.x0) / d.cell - 0.5,
+    fy = (y - d.y0) / d.cell - 0.5;
+  const i0 = Math.floor(fx),
+    j0 = Math.floor(fy);
+  if (i0 < 0 || j0 < 0 || i0 + 1 >= d.w || j0 + 1 >= d.h) return v;
+  const at = (a: number, b: number) => { const q = d.z[b * d.w + a]; return Number.isFinite(q) ? q : v; };
+  const u = fx - i0,
+    w = fy - j0;
+  return (at(i0, j0) * (1 - u) + at(i0 + 1, j0) * u) * (1 - w) + (at(i0, j0 + 1) * (1 - u) + at(i0 + 1, j0 + 1) * u) * w;
 }
 
 /** Front and back depth of the body at (x, y), or null off the body. */
@@ -164,7 +181,7 @@ export function skull(s: SculptParams): { c: [number, number, number]; r: [numbe
   const c: [number, number, number] = [0, 0.59, 0.16 - 0.015 * s.masc];
   const r: [number, number, number] = [0.245 + 0.01 * s.masc, 0.335, 0.325 + 0.035 * s.masc];
   return {
-    c: [HEAD_C[0] + (c[0] - HEAD_C[0]) * s.head, HEAD_C[1] + (c[1] - HEAD_C[1]) * s.head, HEAD_C[2] + (c[2] - HEAD_C[2]) * s.head],
+    c: [HEAD_C[0] + (c[0] - HEAD_C[0]) * s.head, HEAD_C[1] + (c[1] - HEAD_C[1]) * s.head, HEAD_C[2] + (c[2] - HEAD_C[2]) * s.head - UPRIGHT],
     r: [r[0] * s.head, r[1] * s.head, r[2] * s.head],
   };
 }

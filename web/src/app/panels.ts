@@ -4,6 +4,8 @@ import { $, debounce, h, icon, store, toast } from "./dom";
 import { IN_WINDOW_MODELS } from "./webllm";
 import { KOKORO_VOICES, kokoro } from "./kokoro";
 import { teachNameControl } from "./wakename";
+import { lookBody } from "./lookpanel";
+import { cameraBody } from "./camerapanel";
 
 /* ---------------- drawer shell ---------------- */
 
@@ -18,10 +20,11 @@ export function closePanel() {
   drawer.classList.remove("open");
   document.body.classList.remove("panel-open");
   app.stage.setInset(0);
+  window.dispatchEvent(new Event("ada-layout"));
   current = null;
   onClose?.();
   onClose = null;
-  document.querySelectorAll(".ib.on").forEach((b) => b.getAttribute("title")?.startsWith("Cortex") || b.classList.remove("on"));
+  document.querySelectorAll(".ib.on").forEach((b) => b.getAttribute("title")?.startsWith("Cortex") || b.classList.contains("keeps") || b.classList.remove("on"));
 }
 
 function shell(title: string, tabs: [string, string][], active: string, render: (tab: string, body: HTMLElement) => void | Promise<void>) {
@@ -44,6 +47,7 @@ function shell(title: string, tabs: [string, string][], active: string, render: 
   drawer.classList.add("open");
   if (window.innerWidth > 900) document.body.classList.add("panel-open");
   app.stage.setInset(window.innerWidth > 900 ? drawer.getBoundingClientRect().width || 480 : 0);
+  window.dispatchEvent(new Event("ada-layout"));
 }
 
 export function openPanel(name: string, tab?: string) {
@@ -55,7 +59,30 @@ export function openPanel(name: string, tab?: string) {
   else if (name === "memory") memory();
   else if (name === "commands") commands();
   else if (name === "console") consolePanel(tab);
+  else if (name === "look") drawnPanel("Look", "look", lookBody);
+  else if (name === "camera") drawnPanel("Camera", "camera", cameraBody);
   else settings(tab);
+}
+
+/** The camera started or stopped while its panel is open: draw it again. */
+export function refreshPanel(name: string) {
+  if (current === name) redraw?.();
+}
+let redraw: (() => void) | null = null;
+
+/** A panel that draws itself again after each choice. */
+function drawnPanel(title: string, id: string, fill: (body: HTMLElement, again: () => void) => void) {
+  shell(title, [[id, title]], id, (_t, body) => {
+    const draw = () => {
+      // drawn again after a choice, without losing your place in the list
+      const at = body.scrollTop;
+      body.replaceChildren();
+      fill(body, draw);
+      body.scrollTop = at;
+    };
+    redraw = draw;
+    draw();
+  });
 }
 
 /* ---------------- form helpers ---------------- */
@@ -97,7 +124,7 @@ const TOOL_LABELS: Record<string, string> = {
   remember: "Remember", recall: "Recall", forget: "Forget", handoff: "Hand off", consult: "Consult others", get_time: "Time",
   find_files: "Find files", list_folder: "List folders", read_file: "Read files", open_file: "Open files", open_app: "Open apps",
   open_url: "Open websites", web_search: "Web search", read_webpage: "Read web pages", calendar: "Calendar", check_email: "Check email",
-  read_email: "Read email", send_email: "Send email", send_whatsapp: "WhatsApp", find_contact: "Contacts", system_info: "System info",
+  read_email: "Read email", send_email: "Send email", send_whatsapp: "WhatsApp", find_contact: "Contacts", system_info: "System info", get_weather: "Weather",
 };
 
 function studio(tab = "characters") {
@@ -885,7 +912,7 @@ function aboutTab(body: HTMLElement) {
   body.append(
     sec(
       "Performance",
-      "How hard ADA's window works your computer. Light keeps everything else quick; Full is for a strong graphics card.",
+      "How hard ADA's window works your computer. Light keeps everything else quick; Full is for a strong graphics card. The mountains and the ring are in Look (the mountain button in the top bar).",
       h(
         "select",
         { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; store.set("perf", v); app.stage.setPerformance(v as any); toast("Performance updated."); } },

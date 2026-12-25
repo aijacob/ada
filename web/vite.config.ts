@@ -11,6 +11,10 @@ function modelRuntime(): Plugin {
     apply: "build",
     closeBundle() {
       mkdirSync(to, { recursive: true });
+      // ADA's sight: the vision runtime, used only when the camera is turned on
+      const vision = resolve(__dirname, "../dist/web/vision");
+      mkdirSync(vision, { recursive: true });
+      for (const f of ["vision_wasm_module_internal.js", "vision_wasm_module_internal.wasm"]) copyFileSync(resolve(__dirname, "../node_modules/@mediapipe/tasks-vision/wasm", f), resolve(vision, f));
       for (const f of ["ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"]) {
         if (!existsSync(resolve(from, f))) throw new Error(`missing ${f}: run npm install`);
         copyFileSync(resolve(from, f), resolve(to, f));

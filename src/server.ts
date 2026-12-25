@@ -167,15 +167,33 @@ export function startServer(o: ServerOptions) {
   };
   syncPlatform();
 
+  /** The request target is whatever the client typed. Anything that isn't a plain path is refused, never thrown. */
+  const parseTarget = (req: IncomingMessage): URL | null => {
+    if (!/^\/(?!\/)/.test(req.url ?? "")) return null;
+    try {
+      return new URL(req.url as string, "http://localhost");
+    } catch {
+      return null;
+    }
+  };
+  const decoded = (s: string): string => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return "";
+    }
+  };
+
   const tokenOk = (req: IncomingMessage): boolean => {
     if (!o.token) return true;
     const want = Buffer.from(o.token);
-    const url = new URL(req.url ?? "/", "http://x");
+    const url = parseTarget(req);
+    if (!url) return false;
     const cookie = /(?:^|;\s*)ada_token=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
     for (const got of [bearer, cookie, url.searchParams.get("token")]) {
       if (!got) continue;
-      const g = Buffer.from(decodeURIComponent(got));
+      const g = Buffer.from(decoded(got));
       if (g.length === want.length && timingSafeEqual(g, want)) return true;
     }
     return false;
@@ -755,7 +773,8 @@ export function startServer(o: ServerOptions) {
     res.setHeader("referrer-policy", "no-referrer");
     res.setHeader("permissions-policy", "camera=(self), microphone=(self), geolocation=()");
     res.setHeader("cross-origin-opener-policy", "same-origin");
-    const url = new URL(req.url ?? "/", "http://localhost");
+    const url = parseTarget(req);
+    if (!url) return send(res, 400, { error: "bad request" });
     try {
       if (o.token && url.searchParams.get("token") && tokenOk(req)) {
         res.writeHead(302, {
@@ -784,8 +803,7 @@ export function startServer(o: ServerOptions) {
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   server.on("upgrade", (req, socket, head) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname !== "/ws" || !tokenOk(req) || !originOk(req)) {
+    if (parseTarget(req)?.pathname !== "/ws" || !tokenOk(req) || !originOk(req)) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
       return socket.destroy();
     }
@@ -804,6 +822,8 @@ export function startServer(o: ServerOptions) {
       } catch {
         return;
       }
+      // no field here may be an object: turning a crafted one into text throws, and would end the server
+      if (!m || typeof m !== "object" || (m.who !== undefined && typeof m.who !== "string")) return;
       if (typeof m?.sceneId === "string" && isSlug(m.sceneId)) meta.sceneId = m.sceneId;
       const emit = broadcast(meta.sceneId);
       switch (m?.type) {

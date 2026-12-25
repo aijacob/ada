@@ -777,7 +777,8 @@ app.whenReady().then(async () => {
               const dest = ctx.createMediaStreamDestination();
               const play = () => { if (window.__adaSmokeStop) return; const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
               play();
-              navigator.mediaDevices.getUserMedia = async () => dest.stream;
+              // a fresh copy each time, like a real microphone: stopping one doesn't end the next
+              navigator.mediaDevices.getUserMedia = async () => dest.stream.clone();
               const l = window.ada.listener;
               l.stop();
               l.handsFree = true;

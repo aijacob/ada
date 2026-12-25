@@ -781,6 +781,10 @@ app.whenReady().then(async () => {
               const l = window.ada.listener;
               l.stop();
               l.handsFree = true;
+              // off and on once more, like pressing the microphone button: the earlier session must really end
+              await l.start(false);
+              await new Promise((r) => setTimeout(r, 500));
+              l.stop();
               await l.start(false);
               return true;
             })()`,

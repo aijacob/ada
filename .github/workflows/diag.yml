@@ -1,0 +1,42 @@
+name: Mac voice diagnosis
+on:
+  push:
+    branches: [diag/mac-voice]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/cache@v4
+        with:
+          path: .cache/models
+          key: speech-models-${{ hashFiles('scripts/fetch-models.mjs') }}
+      - run: node scripts/fetch-models.mjs
+      - run: npm ci
+        working-directory: desktop
+      - name: Measure
+        env:
+          ADA_SMOKE: ${{ runner.temp }}/smoke.png
+          ADA_SMOKE_MS: "15000"
+          ADA_SMOKE_AUDIO: ${{ github.workspace }}/test/fixtures/voice-what-time.wav
+          ADA_DIAG: ${{ runner.temp }}/diag.json
+        run: |
+          data="$HOME/Library/Application Support/ADA/data"; mkdir -p "$data" && echo '{"setupDone":true,"brain":{"autoSetup":false}}' > "$data/config.json"
+          mkdir -p "$HOME/Library/Application Support/ada-desktop/data" && cp "$data/config.json" "$HOME/Library/Application Support/ada-desktop/data/"
+          sysctl -n hw.ncpu; cd desktop; npx electron . > "$RUNNER_TEMP/out.txt" 2>&1 & pid=$!
+          for i in $(seq 1 600); do [ -f "$ADA_DIAG" ] && break; kill -0 $pid 2>/dev/null || break; sleep 1; done; sleep 3; kill $pid 2>/dev/null || true
+          tail -60 "$RUNNER_TEMP/out.txt"; ls -l "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag
+          path: |
+            ${{ runner.temp }}/diag.json
+            ${{ runner.temp }}/smoke.png

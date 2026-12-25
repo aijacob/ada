@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf8><script type=module>
 import * as tf from "/node_modules/@huggingface/transformers/dist/transformers.min.js";
 const q = new URLSearchParams(location.search);
-tf.env.backends.onnx.wasm.wasmPaths = "/dist/web/ort/"; tf.env.backends.onnx.wasm.numThreads = Number(q.get("t") || 2); tf.env.allowLocalModels = false;
+tf.env.remoteHost = location.origin + "/.cache/diag/"; tf.env.useBrowserCache = false; tf.env.backends.onnx.wasm.wasmPaths = "/dist/web/ort/"; tf.env.backends.onnx.wasm.numThreads = Number(q.get("t") || 2); tf.env.allowLocalModels = false;
 window.go = async () => {
   const [e, d] = q.get("v").split("+");
   const asr = await tf.pipeline("automatic-speech-recognition", "onnx-community/moonshine-base-ONNX", { device: "wasm", dtype: { encoder_model: e, decoder_model_merged: d || e } });

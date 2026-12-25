@@ -7,6 +7,7 @@ permissions:
 jobs:
   diag:
     runs-on: macos-latest
+    concurrency: { group: diag, cancel-in-progress: true }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +24,7 @@ jobs:
         working-directory: desktop
       - name: Compare models
         run: |
+          bash tools/diag/get.sh | tail -14
           cd desktop && npx electron ../tools/diag/main.cjs > "$RUNNER_TEMP/r.txt" 2>&1 & pid=$!
           for i in $(seq 1 1300); do grep -q ALLDONE "$RUNNER_TEMP/r.txt" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
           kill $pid 2>/dev/null || true; sysctl -n machdep.cpu.brand_string; grep -E 'RESULT|ALLDONE' "$RUNNER_TEMP/r.txt" || cat "$RUNNER_TEMP/r.txt"

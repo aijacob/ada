@@ -41,7 +41,7 @@ import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desk
 import { warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.9.1";
+export const VERSION = "1.9.2";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {

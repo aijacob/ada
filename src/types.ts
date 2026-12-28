@@ -116,6 +116,7 @@ export type CortexEvent =
    * (an exercise, first aid), a breath to follow, a beat to push to. `open` means she is waiting for an answer, so
    * the next words are for her without her name.
    */
+  | { type: "home"; show?: { id: string; name: string }[]; close?: boolean }
   | ({ type: "world" } & import("./world/index.js").WorldView)
   | { type: "care"; characterId: string; open: boolean; safety?: boolean; choices?: { label: string; say: string }[]; card?: { place: string; emergency: string; lines: [string, string][]; directory: string }; beats?: { text: string; wait: number }[]; then?: { text: string; choices?: { label: string; say: string }[] }; breathe?: { name: string; in: number; hold: number; out: number; rest: number; seconds: number }; beat?: number }
   /** "Take meeting notes" / "stop the notes": the window with the microphone does it. */

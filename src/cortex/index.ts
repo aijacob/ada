@@ -90,7 +90,7 @@ const LOCAL_TOOLS = new Set([
   "remember", "recall", "get_time", "get_weather", "handoff", "ada_help",
   // only offered when set up: the knowledge base, skills, the inbox and scheduling
   "search_knowledge", "use_skill", "add_to_inbox", "schedule_task", "set_reminder", "lists", "smart_home",
-  "medicine_info", "world",
+  "medicine_info", "world", "home_cameras",
 ]);
 /** File things ADA does that "undo that" can put back. */
 const FILE_TOOLS = new Set(["create_file", "create_folder", "move_file", "delete_file"]);
@@ -1039,7 +1039,8 @@ export class Cortex {
     if (cfg.discord.on) names.push("my_server", ...(headless ? [] : ["post_to_server"]));
     if (!headless) names.push("watch_page", "undo_last");
     if (cfg.day.timeline.on) names.push("my_day");
-    if (homeReady(cfg.smartHome)) names.push("smart_home");
+    if (homeReady(cfg.smartHome) || p.home.devices.length) names.push("smart_home");
+    if (p.home.camNames.length) names.push("home_cameras");
     if (p.phone.ready) names.push("send_to_phone");
     if (cfg.platform.shell.enabled) names.push("run_command");
     const defs = [...names.map((n) => PLATFORM_TOOLS[n]), ...p.mcp.defs()];
@@ -1141,6 +1142,45 @@ export class Cortex {
 
   /* ---------------- everyday requests ---------------- */
 
+  /** The cameras at home: show, look, watch, and who came by. */
+  private async homeCamera(a: Record<string, any>, emit: Emit): Promise<string> {
+    const home = this.platform!.home;
+    const where = String(a.where ?? "").slice(0, 60);
+    if (a.action === "close") return emit({ type: "home", close: true }), "Okay.";
+    if (a.action === "find") {
+      this.platform!.broadcastAll({ type: "home-find" });
+      const r = await home.find();
+      const found = [r.devices ? `${r.devices} new ${r.devices === 1 ? "thing" : "things"} I can switch` : "", r.cams.length ? `${r.cams.length} ${r.cams.length === 1 ? "camera" : "cameras"}` : "", r.hue.length ? "a Hue bridge" : ""].filter(Boolean);
+      return found.length ? `I found ${found.join(" and ")}.${r.cams.length || r.hue.length ? " Open Settings, Home and phone, to finish: cameras need their password, and a Hue bridge needs its button pressed." : " Try “turn off the lights”."}` : "I looked and found nothing new. Things that only talk to their maker's cloud need Home Assistant.";
+    }
+    const cams = await home.which(where);
+    if (!cams.length) return (await home.cams()).length ? `I don't have a camera called ${where}. I have ${(await home.cams()).map((c) => c.name).join(", ")}.` : "No cameras are connected yet. Add one in Settings › Home & phone, or say “find my cameras”.";
+    switch (a.action) {
+      case "watch":
+      case "unwatch": {
+        for (const c of cams) home.setCam(c.id, { watch: a.action === "unwatch" ? [] : [...new Set([...(c.watch ?? []), ...(a.what ? [String(a.what)] : ["person", "car", "dog", "cat"])])] });
+        const names = cams.map((c) => c.name).join(" and ");
+        return a.action === "unwatch" ? `Okay, I've stopped watching ${names}.` : `I'll tell you when I see ${a.what && a.what !== "person" ? `a ${a.what}` : "someone"} at ${names}. I can tell that somebody is there, not who. It works while ADA's window is running.`;
+      }
+      case "history":
+        return home.history(where, String(a.what ?? ""), Date.now() - (Number(a.hours) || 24) * 3_600_000);
+      case "look": {
+        const c = cams[0];
+        emit({ type: "home", show: [{ id: c.id, name: c.name }] });
+        const what = await home.look(c.id);
+        const at = /^(?:the|my)\b/i.test(c.name) ? c.name : `the ${c.name.toLowerCase()}`;
+        if (!what) return `Here's ${at}. I can't make out what's in it from here, so have a look.`;
+        const n = new Map<string, number>();
+        for (const w of what) n.set(w, (n.get(w) ?? 0) + 1);
+        const said = [...n].map(([k, x]) => (k === "person" ? (x === 1 ? "one person" : `${x} people`) : x === 1 ? `a ${k}` : `${x} ${k === "bus" ? "buses" : `${k}s`}`));
+        return said.length ? `I can see ${said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : said[0]} at ${at}.` : `Nobody at ${at} right now.`;
+      }
+      default:
+        emit({ type: "home", show: cams.slice(0, 9).map((c) => ({ id: c.id, name: c.name })) });
+        return cams.length === 1 ? `${cams[0].name}.` : `Your ${cams.length} cameras.`;
+    }
+  }
+
   /** The headlines last read out, so "tell me more about the second one" knows which. */
   private lastNews: { at: number; items: { title: string; link: string }[] } | null = null;
 
@@ -1213,12 +1253,13 @@ export class Cortex {
   private daily(text: string, cfg: ReturnType<ConfigStore["get"]>, from: "window" | "phone"): Step | null {
     const p = this.platform;
     if (!p) return null;
-    const home = homeReady(cfg.smartHome);
+    const ha = homeReady(cfg.smartHome);
+    const home = ha || p.home.devices.length > 0;
     // the names in the home are read ahead, so the next request can use them
-    if (home) void things(cfg.smartHome).catch(() => {});
+    if (ha) void things(cfg.smartHome).catch(() => {});
     const last = p.audit.list({ limit: 12 }).find((a) => ["tool", "command"].includes(a.kind));
     const freshFile = !!last && FILE_TOOLS.has(last.name) && last.ok && Date.now() - lastUndoable() < 10 * 60_000;
-    const step = dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: home ? knownNames() : [], freshFile, fromPhone: from === "phone", phone: p.phone.ready, discord: cfg.discord.on });
+    const step = dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: [...(ha ? knownNames() : []), ...p.home.names], cams: p.home.camNames, freshFile, fromPhone: from === "phone", phone: p.phone.ready, discord: cfg.discord.on });
     // "tell me more about that" is about the news only just after the news
     if (step?.name === "get_news" && step.args.what === "more" && !(this.lastNews && Date.now() - this.lastNews.at < 10 * 60_000)) return null;
     return step;
@@ -1339,6 +1380,8 @@ export class Cortex {
       }
       case "birthdays":
         return runBirthday(p.birthdays, args);
+      case "home_cameras":
+        return this.homeCamera(args, o.emit);
       case "world": {
         const a = await p.world.ask({ ...args, action: args.action ?? "events" } as WorldAsk);
         if (a.view) o.emit({ type: "world", ...a.view });
@@ -1390,9 +1433,12 @@ export class Cortex {
       case "undo_last":
         return await undoLast();
       case "smart_home": {
-        if (!homeReady(cfg.smartHome)) return "I can't reach your home yet. Connect Home Assistant in Settings › Home & phone.";
         const command = String(args.command ?? "").trim();
         if (!command) return "What should I do at home?";
+        // the things ADA speaks to herself come first; the rest is for Home Assistant
+        const mine = await p.home.switch(command);
+        if (mine) return mine;
+        if (!homeReady(cfg.smartHome)) return p.home.devices.length ? `I don't have anything called that. I have ${p.home.devices.slice(0, 8).map((d) => d.name).join(", ")}.` : "I don't have any devices yet. Say “find my devices”, or open Settings › Home & phone.";
         if (homeRisk(command) && !(await this.requestApproval(o.emit, o.me.id, o.signal, "Your home", `${command.replace(/^\w/, (c) => c.toUpperCase())}\n\nThis opens something or turns protection off.`, undefined, 0, "risky"))) return "You said no, so I left it.";
         return await tellHome(cfg.smartHome, command, cfg.voice.language);
       }

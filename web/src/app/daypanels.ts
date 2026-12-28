@@ -1,3 +1,4 @@
+import { homeSettings } from "../home/settings";
 import { app } from "../main";
 import { api } from "./api";
 import { h, icon, toast } from "./dom";
@@ -306,8 +307,9 @@ export function homePhoneSettings(body: HTMLElement) {
       now,
       h("p", { class: "muted" }, "From the phone she never pays, or deletes for good: that needs you at the computer."),
     ),
+    ...homeSettings((app as any).homeCams),
     sec(
-      "Smart home",
+      "Home Assistant",
       "Connects to Home Assistant on your own network. Then: “turn off the bedroom lights”, “set the living room to 22 degrees”, “is the front door locked?”. Unlocking, opening doors and switching alarms off always asks first.",
       field("Address", text(home.url, (v) => (home.url = v.trim()), { placeholder: "http://homeassistant.local:8123", inputMode: "url" })),
       field("Long-lived access token", h("input", { type: "password", value: home.token, autocomplete: "off", oninput: (e: Event) => (home.token = (e.target as HTMLInputElement).value.trim()) }), "In Home Assistant: your profile, Security, Long-lived access tokens, Create token."),

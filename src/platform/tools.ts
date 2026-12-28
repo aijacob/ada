@@ -91,6 +91,20 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
       required: ["action"],
     },
   },
+  home_cameras: {
+    name: "home_cameras",
+    description: "The user's own cameras at home: show one, look (what is there now: people, cars, animals; never who somebody is), speak up when someone comes (watch), stop that (unwatch), or say who came earlier (history).",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["show", "look", "watch", "unwatch", "history", "close"] },
+        where: { type: "string", description: "the camera, e.g. front door; empty for all" },
+        what: { type: "string", enum: ["person", "car", "dog", "cat", "motorcycle", "bicycle", "truck", "bus", "bird"] },
+        hours: { type: "number", description: "for history" },
+      },
+      required: ["action"],
+    },
+  },
   world: {
     name: "world",
     description: "What is happening on Earth, live from USGS, NOAA, GDACS and NASA, on a globe: earthquakes, tsunami warnings, storms, fires, volcanoes, floods. Also: watch a place and speak up when something happens there, the space station (where it is, when it can be seen), planes overhead, public traffic cameras.",

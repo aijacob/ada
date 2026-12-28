@@ -38,7 +38,7 @@ export async function things(h: HomeSettings, fresh = false): Promise<Thing[]> {
   const key = `${clean(h.url)}|${h.token.slice(-6)}`;
   if (!fresh && cache?.key === key && Date.now() - cache.at < 600_000) return cache.things;
   const list = (await call(h, "states")) as any[];
-  const wanted = /^(light|switch|fan|climate|cover|lock|scene|script|vacuum|media_player|sensor|binary_sensor|humidifier|water_heater|input_boolean|alarm_control_panel|person|weather)\./;
+  const wanted = /^(light|switch|fan|climate|cover|lock|scene|script|vacuum|media_player|sensor|binary_sensor|camera|humidifier|water_heater|input_boolean|alarm_control_panel|person|weather)\./;
   const out = (Array.isArray(list) ? list : []).filter((x) => typeof x?.entity_id === "string" && wanted.test(x.entity_id)).map((x) => ({ id: x.entity_id, name: String(x.attributes?.friendly_name ?? x.entity_id.split(".")[1].replace(/_/g, " ")).slice(0, 80), state: String(x.state ?? "").slice(0, 40), unit: String(x.attributes?.unit_of_measurement ?? "") }));
   cache = { key, at: Date.now(), things: out };
   return out;

@@ -20,6 +20,7 @@ import { Stage } from "./figure/stage";
 import { fuzzyName, learnedNames } from "./app/wakename";
 import { Care } from "./ollie/care";
 import { WorldView } from "./world/view";
+import { HomeCams } from "./home/view";
 import { normLook, type Look } from "./figure/look";
 import { AgentWeb, abilityOf } from "./app/agentweb";
 import { Overview, VoiceLine } from "./app/overview";
@@ -304,6 +305,8 @@ const world = new WorldView({
   accent: () => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#9b5cff",
   say: (t) => sayAsAda(t),
 });
+/** The cameras at home (web/src/home). */
+export const homeCams = new HomeCams();
 /** The companion's side of the window: answers to tap, the numbers, a breath, an exercise (web/src/ollie). */
 const care: Care = new Care({
   speak: (t) => sayAsAda(t),
@@ -314,7 +317,8 @@ const care: Care = new Care({
 });
 (window as any).__adaCare = care;
 const captions = h("div", { class: "captions" }, capYou, capWho, capText, care.row);
-document.body.append(care.stage, world.el);
+document.body.append(care.stage, world.el, homeCams.el);
+(app as any).homeCams = homeCams;
 const cortex = h("div", { class: `cortex ${store.get("cortex", true) ? "" : "hidden"}`, "aria-label": "Cortex activity" });
 cortexBtn.classList.toggle("on", store.get("cortex", true));
 const approvals = h("div", { class: "approvals" });
@@ -855,6 +859,15 @@ app.link.on("care", (e) => {
   wake.lastTalk = Date.now();
 });
 
+app.link.on("home", (e: any) => {
+  closePanel();
+  if (e.close) homeCams.close();
+  else if (e.show) homeCams.show(e.show);
+});
+app.link.on("home-look", (e: any) => void homeCams.look(e.ask, e.cam));
+app.link.on("home-seen", (e: any) => homeCams.seen(e));
+app.link.on("changed", (e: any) => e.what === "home" && void homeCams.refresh());
+app.link.on("link", (e: any) => e.up && void homeCams.refresh());
 app.link.on("world", (e) => {
   closePanel();
   world.handle(e as any);
@@ -1277,6 +1290,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (web.closeCard()) return;
     if (panelOpen()) closePanel();
+    else if (homeCams.open) homeCams.close();
     else if (world.open) world.close();
     else {
       app.speaker.stop();

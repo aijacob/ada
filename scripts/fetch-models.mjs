@@ -81,6 +81,8 @@ const SIGHT = [
   ["gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task", "97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482"],
   ["face_landmarker/face_landmarker/float16/1/face_landmarker.task", "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"],
   ["pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"],
+  // people, cars and animals in the cameras at home
+  ["object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite", "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"],
 ];
 const sum = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 for (const [path, want] of SIGHT) {

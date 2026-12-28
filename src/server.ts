@@ -23,6 +23,8 @@ import { fixFilenames, namesFor, promptFrom } from "./voice/hints.js";
 import { langInfo } from "./voice/i18n.js";
 import { Ears, EARS_LANGS, EARS_SIZE } from "./voice/ears.js";
 import { World } from "./world/index.js";
+import { Home } from "./home/index.js";
+import { set as setDevice } from "./home/devices.js";
 import { cameraPicture } from "./world/cameras.js";
 import { storiesByPlace } from "./world/news.js";
 import { Ducker } from "./hands/duck.js";
@@ -358,9 +360,21 @@ export function startServer(o: ServerOptions) {
       toPhone(title, text);
     },
   });
+  // her own eyes and hands at home: cameras, lights and plugs on this network
+  const home = new Home(o.dataDir, {
+    ha: () => config.get().smartHome,
+    changed: () => broadcastAll({ type: "changed", what: "home" }),
+    ask: (ask, cam) => broadcastAll({ type: "home-look", ask, cam }),
+    tell: (s, text) => {
+      broadcastAll({ type: "notice", characterId: "ada", title: text, text, speak: true });
+      if (s.pic) broadcastAll({ type: "home-seen", id: s.id, cam: s.cam, name: s.name });
+      toPhone(text, "");
+    },
+  });
+  void home.cams().catch(() => {});
   const worldClock = setInterval(() => void world.tick().catch(() => {}), 2 * 60_000);
   worldClock.unref?.();
-  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, broadcastAll: (e) => broadcastAll(e) });
+  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, home, broadcastAll: (e) => broadcastAll(e) });
   // medicine times and the daily "how are you?": looked at once a minute
   let lastMinute = "";
   const careClock = setInterval(() => {
@@ -806,6 +820,72 @@ export function startServer(o: ServerOptions) {
         const w = normDiscord({ words: b }).words;
         return send(res, 200, { hit: badWord(String(b?.text ?? "").slice(0, 2000), w.list, w.common) });
       }
+    }
+
+    if (area === "home" && id !== "check") {
+      const [, , sub, what] = parts;
+      if (method === "GET" && !id) return send(res, 200, await home.view());
+      if (id === "find" && method === "POST") return send(res, 200, await home.find());
+      if (id === "finding" && method === "GET") return send(res, 200, home.finding ?? {});
+      if (id === "hue" && method === "POST") return send(res, 200, { added: await home.addHue(String((await json(req)).at ?? "")) });
+      if (id === "saw" && method === "POST") {
+        const b = await json(req);
+        home.saw(String(b.ask ?? ""), Array.isArray(b.what) ? b.what.map(String).slice(0, 40) : null);
+        return send(res, 200, {});
+      }
+      if (id === "devices") {
+        if (method === "POST" && !sub) home.addWeb(await json(req));
+        else if (method === "PATCH" && sub) home.setDevice(decodeURIComponent(sub), await json(req));
+        else if (method === "DELETE" && sub) home.removeDevice(decodeURIComponent(sub));
+        else if (method === "POST" && sub && what === "set") {
+          const d = home.devices.find((x) => x.id === decodeURIComponent(sub));
+          if (!d) return send(res, 404, { error: "I don't know that one" });
+          const b = await json(req);
+          await setDevice(d, { ...(typeof b.on === "boolean" ? { on: b.on } : { toggle: true }), ...(Number.isFinite(b.level) ? { level: Math.max(0, Math.min(100, Math.round(b.level))) } : {}) });
+          return send(res, 200, {});
+        } else return send(res, 404, { error: "not found" });
+        return send(res, 200, await home.view());
+      }
+      if (id === "seen") {
+        if (method === "DELETE") return home.forgetSightings(), send(res, 200, await home.view());
+        if (method === "GET" && sub) {
+          res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" });
+          return res.end(home.sightingPicture(sub));
+        }
+        if (method === "POST" && sub) {
+          // a watched camera: what the window's detector saw, and the picture
+          const c = await home.cam(sub);
+          if (!c) return send(res, 404, { error: "I don't know that camera" });
+          const s = home.note(c.id, c.name, String(url.searchParams.get("what") ?? "").split(",").slice(0, 12), await readBody(req, 3_000_000), c.watch ?? []);
+          return send(res, 200, { noted: !!s });
+        }
+      }
+      if (id === "cams") {
+        if (method === "POST" && !sub) return await home.addCam(await json(req)), send(res, 200, await home.view());
+        if (method === "PATCH" && sub) return home.setCam(sub, await json(req)), send(res, 200, await home.view());
+        if (method === "DELETE" && sub) return home.removeCam(sub), send(res, 200, await home.view());
+        const c = sub ? await home.cam(sub) : undefined;
+        if (!c) return send(res, 404, { error: "I don't know that camera" });
+        if (method === "GET" && what === "still") {
+          const pic = await home.cameras.still(c);
+          res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+          return res.end(pic);
+        }
+        if (method === "GET" && what === "live") {
+          // pictures one after another; the window shows them as a moving one
+          res.writeHead(200, { "content-type": "multipart/x-mixed-replace; boundary=ada", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+          let full = false;
+          const stop = home.cameras.live(c, (j) => {
+            // a slow window skips pictures rather than falling behind
+            if (full || res.destroyed) return;
+            full = !res.write(Buffer.concat([Buffer.from(`--ada\r\ncontent-type: image/jpeg\r\ncontent-length: ${j.length}\r\n\r\n`), j, Buffer.from("\r\n")]));
+            if (full) res.once("drain", () => (full = false));
+          });
+          res.once("close", stop);
+          return;
+        }
+      }
+      return send(res, 404, { error: "not found" });
     }
 
     if (area === "home" && id === "check" && method === "POST") {
@@ -1510,7 +1590,7 @@ export function startServer(o: ServerOptions) {
     clearInterval(morning);
     clearInterval(careClock);
     clearInterval(worldClock);
-    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal, world]) f.flush();
+    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal, world, home]) f.flush();
     memory.flush();
     usage.log.flush();
     inbox.flush();
@@ -1520,7 +1600,7 @@ export function startServer(o: ServerOptions) {
     mcp.stopAll();
     server.close();
   };
-  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, meetings, shutdown, get url() {
+  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, home, meetings, shutdown, get url() {
     const addr = server.address();
     return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
   } };

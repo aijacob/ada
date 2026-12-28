@@ -9,6 +9,7 @@ import { watchAsk } from "../platform/watch.js";
 import { briefAsk } from "./briefing.js";
 import { healthAsk } from "../ollie/health.js";
 import { worldAsk } from "../world/ask.js";
+import { camAsk } from "../home/index.js";
 
 /**
  * Everyday requests that need no brain: lists, the briefing, the news, your day, page watching, the
@@ -28,6 +29,8 @@ export interface DayContext {
   fromPhone: boolean;
   /** a phone is paired */
   phone: boolean;
+  /** what the cameras at home are called */
+  cams?: string[];
   /** she looks after a Discord server */
   discord: boolean;
 }
@@ -63,6 +66,8 @@ export function dayReflex(text: string, c: DayContext): Step | null {
     if (p) return { name: "post_to_server", args: { channel: p[1] ?? "", text: p[2].charAt(0).toUpperCase() + p[2].slice(1) } };
   }
 
+  const cam = camAsk(text, c.cams ?? []);
+  if (cam) return { name: "home_cameras", args: { ...cam } };
   const news = newsAsk(text);
   if (news) return { name: "get_news", args: { ...news } };
 

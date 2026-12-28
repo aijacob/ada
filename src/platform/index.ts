@@ -1,3 +1,4 @@
+import type { Home } from "../home/index.js";
 import type { World } from "../world/index.js";
 import type { Archive } from "./archive.js";
 import type { AuditLog } from "./audit.js";
@@ -33,6 +34,7 @@ export interface Platform {
   discord: DiscordServer;
   companion: Companion;
   world: World;
+  home: Home;
   /** Send an event to every open window (approvals from background work, notices). */
   broadcastAll: (e: unknown) => void;
 }

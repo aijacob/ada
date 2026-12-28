@@ -604,3 +604,24 @@ body.world-on .overview, body.world-on .web { opacity: 0; pointer-events: none !
   body.world-on .cap-text { font-size: 20px; }
 }
 .world-find { flex: 1 1 170px; max-width: 260px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); color: var(--ink); font-size: 12.5px; }
+
+/* ---------- cameras and things at home (web/src/home) ---------- */
+.homecams { position: fixed; top: 66px; right: 24px; width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 170px); overflow: auto; padding: 12px; border-radius: 16px; background: var(--glass-strong); border: 1px solid var(--line); z-index: 14; }
+.homecams[hidden] { display: none; }
+.homecams.one { width: min(720px, calc(100vw - 32px)); }
+.homecams header { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 8px; }
+.homecams h2 { margin: 0; font-size: 16px; font-weight: 500; }
+.homecams-grid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 10px; }
+.homecam { position: relative; display: block; padding: 0; border: 0; border-radius: 11px; overflow: hidden; background: #05020c; text-align: left; }
+.homecam img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; font-size: 12px; color: var(--ink-3); }
+.homecam span { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; gap: 10px; padding: 16px 10px 7px; background: linear-gradient(to top, rgba(5, 2, 12, 0.85), transparent); font-size: 13px; }
+.homecam b { font-weight: 500; }
+.homecam small { color: var(--ink-2); }
+.home-list { display: grid; gap: 8px; margin: 10px 0; }
+.home-item { padding: 8px 10px; border-radius: 11px; border: 1px solid var(--line); }
+.home-item .grow { flex: 1 1 130px; min-width: 0; }
+.home-item .room { flex: 0 1 96px; min-width: 0; }
+.home-watch { margin-top: 6px; }
+.home-watch .tog { margin: 0; font-size: 13px; }
+.home-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.home-add .b { grid-column: 1 / -1; justify-self: start; }

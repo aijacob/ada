@@ -104,8 +104,8 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * longer words that start with it; `*word*` anywhere; `"exact words"` just so.
  */
 export function badWord(text: string, list: string[], common = false): string | null {
-  // links and custom emoji aren't words
-  const clean = text.replace(/https?:\/\/\S+|<a?:\w+:\d+>|<[@#][!&]?\d+>/g, " ");
+  // links and custom emoji aren't words; characters nobody can see are no disguise
+  const clean = text.replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, "").replace(/https?:\/\/\S+|<a?:\w+:\d+>|<[@#][!&]?\d+>/g, " ");
   // letters spelled out one by one: "f u c k", "f.u.c.k"
   const joined = clean.replace(/(?<![\p{L}\p{N}])(?:[\p{L}\d@$!][\s._*-]+){2,}[\p{L}\d@$!](?![\p{L}\p{N}])/gu, (m) => m.replace(/[\s._*-]+/g, ""));
   const words = ` ${joined.split(/[^\p{L}\p{N}@$!|+'’-]+/u).map((w) => plainWord(w.replace(/^[-'!+|]+|[-'!+|]+$/g, ""))).join(" ")} `;

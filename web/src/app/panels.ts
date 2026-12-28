@@ -43,7 +43,7 @@ export function shell(title: string, tabs: [string, string][], active: string, r
   };
   drawer.replaceChildren(
     h("header", null, h("h2", null, title), h("button", { class: "ib", "aria-label": "Close", onclick: closePanel }, icon("close"))),
-    ...(tabs.length > 1 ? [h("nav", { class: "tabs" }, tabEls)] : []),
+    ...(tabs.length > 1 ? [h("nav", { class: `tabs ${tabs.length > 6 ? "many" : ""}` }, tabEls)] : []),
     body,
   );
   select(active);
@@ -962,6 +962,7 @@ function aboutTab(body: HTMLElement) {
     h("img", { src: "/brand/ada-wordmark-dark.svg", alt: "ADA", style: { height: "36px", marginBottom: "10px" } }),
     h("p", null, "ADA · Adaptive Digital Ally. Open source under the MIT license, by Athul Iyju Jacob at Old Port Solutions."),
     h("p", { class: "muted" }, "Everything (memory, settings, keys) stays on this computer, in ADA's data folder."),
+    h("p", { class: "muted" }, "On this computer: listening by Moonshine and Whisper (MIT), her voice by Kokoro (Apache-2.0), telling voices apart by WeSpeaker ResNet34-LM (CC BY 4.0), sight by MediaPipe (Apache-2.0)."),
     h("p", null, h("a", { href: "https://github.com/aijacob/ada", target: "_blank", rel: "noopener", style: { color: "var(--accent)" } }, "github.com/aijacob/ada")),
   );
 }

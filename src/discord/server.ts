@@ -697,7 +697,7 @@ export class DiscordServer {
     const g = this.guild;
     if (!g) return null;
     const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-    const want = plain(name);
+    const want = plain(name.replace(/^\s*(?:the|my|our)\s+/i, "").replace(/\s+channel\s*$/i, ""));
     const text = [...g.channels.values()].filter((c) => c.type === 0 || c.type === 5);
     if (!want) return text.find((c) => c.id === g.system) ?? null;
     return text.find((c) => c.id === name || plain(c.name) === want) ?? text.find((c) => plain(c.name).includes(want)) ?? null;

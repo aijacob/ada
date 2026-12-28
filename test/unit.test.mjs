@@ -243,7 +243,7 @@ test("settings from an older ADA stop asking before opening apps, once", () => {
   assert.equal(c.hands.ask.act, false);
   assert.equal(c.hands.ask.readMail, true, "other choices are kept");
   assert.deepEqual(c.platform.permissions, { send_email: "ask", open_url: "deny" }, "only the open questions go; a deny stays");
-  assert.equal(JSON.parse(readFileSync(file, "utf8")).migrated, 2, "saved, so it runs once");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).migrated, 3, "saved, so it runs once");
   // turned back on afterwards: it stays on
   const s = new ConfigStore(dir);
   s.update({ hands: { ask: { open: true } } });

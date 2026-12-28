@@ -58,7 +58,7 @@ import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desk
 import { frontApp, idleSeconds, warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.9.2";
+export const VERSION = "1.10.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -401,10 +401,11 @@ export function startServer(o: ServerOptions) {
     for (const [ws, meta] of sockets) if (meta.sceneId === sceneId && ws.readyState === 1) ws.send(msg);
   };
 
-  const broadcastAll = (e: unknown) => {
+  // (a declaration, so the parts that start up above can already use it)
+  function broadcastAll(e: unknown) {
     const msg = JSON.stringify(e);
     for (const ws of sockets.keys()) if (ws.readyState === 1) ws.send(msg);
-  };
+  }
   // open windows hear about new token usage (at most twice a second)
   let usageTimer: NodeJS.Timeout | null = null;
   usage.log.onChange(() => {
@@ -762,7 +763,7 @@ export function startServer(o: ServerOptions) {
       if (method === "POST" && id && parts[2] === "end") {
         const brain = cortex.brain();
         await brain.preflight().catch(() => {});
-        const ask = async (system: string, user: string, maxTokens: number) => (brain.offline ? "" : await brain.complete([{ role: "system", content: system }, { role: "user", content: user }], { maxTokens, temperature: 0.2 }));
+        const ask = async (system: string, user: string, maxTokens: number) => (brain.offline ? "" : await brain.complete([{ role: "system", content: system }, { role: "user", content: `From the meeting:\n\n<context>\n${user}\n</context>` }], { maxTokens, temperature: 0.2 }));
         const m = await meetings.end(id, ask);
         if (!m) return send(res, 200, { meeting: null });
         audit.record({ kind: "tool", actor: "user", name: "meeting notes", args: { title: m.title }, result: m.file, ok: true });

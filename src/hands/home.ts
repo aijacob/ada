@@ -73,10 +73,10 @@ const DEVICE = /\b(lights?|lamps?|bulbs?|chandelier|fans?|a\.?c\.?|air ?con(?:di
 /** A request for the home ("dim the bedroom lights to 30%"), or null. `names`: things with their own names. */
 export function homeAsk(text: string, names: string[] = []): { command: string } | null {
   const t = text.trim().replace(/^(?:(?:hey |ok |okay )?(?:ada|aida)[,\s]+)?(?:please |can you |could you |would you )*/i, "").replace(/[.!?]+$/, "").replace(/\s+/g, " ");
-  if (t.length > 160 || /\b(computer|pc|laptop|screen|camera|microphone|mode|numbers|wi-?fi|bluetooth|volume|music|song)\b/i.test(t)) return null;
+  if (t.length > 160 || /\b(computer|pc|laptop|screen|camera|microphone|mode|numbers|wi-?fi|bluetooth|volume|music|song|app|file|folder|website|document)\b/i.test(t)) return null;
   const low = t.toLowerCase();
   const about = DEVICE.test(t) || names.some((n) => n.length > 2 && low.includes(n));
   if (!about) return null;
-  if (/^(?:turn|switch|put) (?:on|off)\b|^(?:turn|switch|put) .{2,80} (?:on|off)$|^(?:dim|brighten|lock|unlock|activate|run|start|stop|dock)\b|^(?:open|close|raise|lower|shut) (?:the |my |all )|^(?:set|make|change|turn) .{2,80} (?:to|up|down|warmer|cooler|brighter|darker|red|green|blue|white|purple|orange|yellow|pink)\b|^(?:is|are) (?:the |my |any )|^(?:what(?:'s| is)|how (?:warm|hot|cold)) .{2,80}|^lights? (?:on|off)$/i.test(t)) return { command: t };
+  if (/^(?:turn|switch|put) (?:on|off)\b|^(?:turn|switch|put) .{2,80} (?:on|off)$|^(?:dim|brighten|lock|unlock|activate|run|start|stop|dock)\b|^(?:open|close|raise|lower|shut) (?:the |my |all )|^(?:set|make|change|turn) .{2,80} (?:to|up|down|warmer|cooler|brighter|darker|red|green|blue|white|purple|orange|yellow|pink)\b|^(?:is|are) (?:the |my |any )|^(?:what(?:'s| is) (?:the|my|our)|how (?:warm|hot|cold) is) .{2,80}|^lights? (?:on|off)$/i.test(t)) return { command: t };
   return null;
 }

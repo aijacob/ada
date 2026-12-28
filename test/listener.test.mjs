@@ -150,3 +150,64 @@ test("push to talk: each press sends only what was said during it", async () => 
   assert.deepEqual(sent.map((p) => p.length), [4 * 4096, 4 * 4096, 4 * 4096]);
   assert.ok(sent.every((p) => holes(p) === 0));
 });
+
+test("with your voice taught, someone else's words go nowhere, except “stop”", async () => {
+  const { l, heard } = listener();
+  const others = [];
+  l.ev.onOther = (t) => others.push(t);
+  let who = [1, 0, 0];
+  l.voiceOf = async () => who;
+  l.me = { v: [1, 0, 0], how: "normal" };
+  await l.start(true);
+  speak();
+  await settle();
+  assert.deepEqual(heard, ["Ada, what time is it?"], "you");
+  who = [0, 1, 0];
+  speak();
+  await settle();
+  assert.equal(heard.length, 1);
+  assert.deepEqual(others, ["Ada, what time is it?"], "the TV");
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ text: "Stop!" }) });
+  speak();
+  await settle();
+  assert.equal(heard.at(-1), "Stop!");
+  globalThis.fetch = real;
+  l.voiceOf = async () => {
+    throw new Error("no model");
+  };
+  speak();
+  await settle();
+  assert.equal(heard.length, 3, "a check that can't be done never leaves her deaf");
+  l.stop();
+});
+
+test("a meeting is cut into stretches of speech, each with its time", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "ada-segments-")), "segments.cjs");
+  require("esbuild").buildSync({ entryPoints: [join(root, "web/src/app/segments.ts")], bundle: true, format: "cjs", platform: "node", outfile: file, logLevel: "error" });
+  const { Segments } = require(file);
+  const got = [];
+  const s = new Segments((pcm, at) => got.push({ at, seconds: pcm.length / 16000 }));
+  const block = (level, n) => {
+    for (let i = 0; i < n; i++) s.push(new Float32Array(4096).fill(level));
+  };
+  const sec = (x) => Math.round(x / 0.256);
+  block(0.001, sec(2));
+  block(0.1, sec(2));
+  block(0.001, sec(2));
+  s.skip(16000 * 10); // ADA speaks for ten seconds
+  block(0.1, sec(1));
+  s.end();
+  assert.equal(got.length, 2);
+  assert.ok(Math.abs(got[0].at - 1500) < 400, String(got[0].at));
+  assert.ok(got[1].at > 15_000 && got[1].at < 17_000, String(got[1].at));
+  got.length = 0;
+  block(0.1, sec(60));
+  s.end();
+  assert.ok(got.length >= 4 && got.every((g) => g.seconds <= 14.6), "someone who never pauses is still written down");
+  got.length = 0;
+  block(0.001, sec(3));
+  block(0.1, 1);
+  block(0.001, sec(3));
+  assert.equal(got.length, 0, "a click isn't speech");
+});

@@ -24,8 +24,8 @@ const key = (s: string) => s.toLowerCase().replace(/^(?:(?:hey |ok |okay )?(?:ad
 export function routineLike(text: string): boolean {
   const k = key(text);
   if (!k || k.split(" ").length > 9) return false;
-  if (weatherAsk(k) || newsAsk(k) || briefAsk(k)) return true;
-  const l = listAsk(k);
+  if (weatherAsk(text) || newsAsk(text) || briefAsk(text)) return true;
+  const l = listAsk(text);
   if (l) return l.action === "show";
   return /^(?:what(?:s| is) on my calendar|whats my (?:day|schedule|agenda)|do i have any meetings|check my (?:e ?mail|inbox)|any (?:new |unread )?e ?mails?)(?: today| tomorrow)?$/.test(k) || /^(?:open|launch|start) [\p{L}\p{N} ]{2,30}$/u.test(k);
 }

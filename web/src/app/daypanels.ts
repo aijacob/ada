@@ -12,6 +12,15 @@ const long = (ms: number) => {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 };
 const small = (label: string, onclick: () => unknown, cls = "") => h("button", { class: `b small ${cls}`, type: "button", onclick }, label);
+/** For what can't be brought back: the first press asks, the second one does it. */
+const sure = (label: string, ask: string, f: () => unknown) => {
+  const b = small(label, () => {
+    if (b.textContent === ask) return void f();
+    b.textContent = ask;
+    setTimeout(() => (b.textContent = label), 5000);
+  }, "danger");
+  return b;
+};
 /** Run it, and say plainly when it didn't work. */
 const attempt = async (f: () => Promise<unknown>) => {
   try {
@@ -46,7 +55,7 @@ async function todayTab(body: HTMLElement) {
   );
   void api
     .get("brief")
-    .then((r) => brief.replaceChildren(...String(r.text).split("\n\n").map((p: string) => h("p", null, p))))
+    .then((r) => brief.replaceChildren(h("p", null, String(r.text).split("\n\n")[0])))
     .catch(() => brief.replaceChildren(h("p", { class: "muted" }, "The briefing couldn't be put together just now.")));
 
   const people = h("div", { class: "feed" });
@@ -83,7 +92,7 @@ async function todayTab(body: HTMLElement) {
         t.days.length ? select(now, [...t.days].reverse().map((d: string) => [d, day(new Date(`${d}T12:00:00`).getTime())] as [string, string]), (v) => void show(v)) : null,
         t.on ? small(t.paused ? `Paused until ${time(t.paused)}: go on` : "Pause for an hour", async () => (await api.post("timeline/pause", { minutes: t.paused ? 0 : 60 }), show(which))) : small("Turn it on", async () => (await saveConfig({ day: { ...app.config.day, timeline: { ...app.config.day.timeline, on: true } } }, "Your day timeline is on."), show(which)), "primary"),
         small("Forget the last hour", async () => (await api.post("timeline/forget", { from: Date.now() - 3_600_000 }), toast("Forgotten."), show(which))),
-        small("Forget everything", async () => (await api.post("timeline/forget", { from: 0 }), toast("All of it is gone."), show()), "danger"),
+        sure("Forget everything", "Really all of it?", async () => (await api.post("timeline/forget", { from: 0 }), toast("All of it is gone."), show())),
       ),
       top.length
         ? h("div", { class: "bars" }, ...top.map(([name, ms]) => h("div", { class: "barline" }, h("span", { title: name }, name), h("i", null, h("b", { style: `width:${Math.max(2, (ms / most) * 100)}%` })), h("small", null, long(ms)))))

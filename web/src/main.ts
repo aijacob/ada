@@ -15,6 +15,7 @@ import { runSetup, setupNeeded } from "./app/setup";
 import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { normWords, tidySpeech } from "../../src/voice/words";
+import { alike } from "../../src/voice/whose";
 import { Stage } from "./figure/stage";
 import { fuzzyName, learnedNames } from "./app/wakename";
 import { normLook, type Look } from "./figure/look";
@@ -1300,7 +1301,17 @@ async function boot() {
   const want = words(sentence);
   const got = new Set(words(heard));
   const score = want.filter((w) => got.has(w)).length / want.length;
-  return { ok: score >= 0.6, local, heard, score, voiceMs: Math.round(t1 - t0), listenMs: Math.round(performance.now() - t1), isolated: (globalThis as any).crossOriginIsolated === true };
+  const listenMs = Math.round(performance.now() - t1);
+  // and telling voices apart: her own twice, then someone else's
+  const clip = async (text: string, voice: string) => {
+    const x = await kokoro.speak(text, voice, 1);
+    return x ? app.listener.voiceOf(resample(x.pcm, x.rate, 16000)) : [];
+  };
+  const voices = await (async () => {
+    const [me, again, other] = [await app.listener.voiceOf(resample(out.pcm, out.rate, 16000)), await clip("Remind me to call the office before lunch.", "af_heart"), await clip("Remind me to call the office before lunch.", "am_michael")];
+    return { same: Number(alike(me, again).toFixed(2)), other: Number(alike(me, other).toFixed(2)) };
+  })().catch((e: Error) => ({ same: 0, other: 0, error: e.message }));
+  return { ok: score >= 0.6 && voices.same > voices.other + 0.2, voices, local, heard, score, voiceMs: Math.round(t1 - t0), listenMs, isolated: (globalThis as any).crossOriginIsolated === true };
 };
 
 void boot();

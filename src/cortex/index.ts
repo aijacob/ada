@@ -416,7 +416,7 @@ export class Cortex {
           await this.runCommand(turnId, me, cmd.command, cmd.slots, s, emit, ctrl.signal);
           s.active = me.id;
           this.save(sceneId);
-          this.noticeHabit(routing.text, me.id, emit, { name: cmd.command.steps[0].action, args: cmd.command.steps[0].args }, cmd.command.steps.length === 1);
+          if (from === "window") this.noticeHabit(routing.text, me.id, emit, { name: cmd.command.steps[0].action, args: cmd.command.steps[0].args }, cmd.command.steps.length === 1);
           return;
         }
       }
@@ -438,7 +438,7 @@ export class Cortex {
           s.active = id;
           desk.orb(ok ? "done" : "error");
           this.save(sceneId);
-          if (ok) this.noticeHabit(routing.text, id, emit, day);
+          if (ok && from === "window") this.noticeHabit(routing.text, id, emit, day);
           return;
         }
       }
@@ -535,7 +535,7 @@ export class Cortex {
           s.turns.push({ id: turnId, speaker: id, text: say, ts: Date.now() });
           s.active = id;
           this.save(sceneId);
-          if (quick.length === 1) this.noticeHabit(routing.text, id, emit, quick[0]);
+          if (quick.length === 1 && from === "window") this.noticeHabit(routing.text, id, emit, quick[0]);
           return;
         }
       }

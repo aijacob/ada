@@ -19,7 +19,7 @@ mkdirSync(out, { recursive: true });
 for (const d of ["dist", "characters", "scenes", "skills"]) cpSync(join(root, d), join(out, d), { recursive: true });
 // the speech models ship inside the app, so listening and the natural voice work offline at once
 const models = join(root, ".cache", "models");
-if (!existsSync(join(models, "manifest.json")) || !existsSync(join(models, "vision", "gesture_recognizer.task"))) {
+if (!existsSync(join(models, "manifest.json")) || !existsSync(join(models, "vision", "gesture_recognizer.task")) || !existsSync(join(models, "onnx-community", "wespeaker-voxceleb-resnet34-LM", "onnx", "model_quantized.onnx"))) {
   console.log("Fetching the speech and vision models…");
   execSync(`node "${join(root, "scripts", "fetch-models.mjs")}"`, { cwd: root, stdio: "inherit" });
 }

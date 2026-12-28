@@ -165,6 +165,7 @@ export class Timeline {
 
   forget(from = 0, to = Date.now()) {
     let n = 0;
+    this.flush(); // what's only in memory counts too
     for (const key of this.files()) {
       const start = new Date(`${key}T00:00:00`).getTime();
       if (start + DAY <= from || start >= to) continue;
@@ -175,9 +176,12 @@ export class Timeline {
         continue;
       }
       const file = this.today?.key === key ? this.today.file : new JsonFile<Span[]>(join(this.dir, `${key}.json`), []);
-      const before = file.value.length;
-      file.value = file.value.filter((x) => x.e <= from || x.s >= to);
-      n += before - file.value.length;
+      // a stretch that reaches into the time to forget is cut there, not lost altogether
+      file.value = file.value.flatMap((x) => {
+        if (x.e <= from || x.s >= to) return [x];
+        n++;
+        return [...(x.s < from ? [{ ...x, e: from }] : []), ...(x.e > to ? [{ ...x, s: to }] : [])];
+      });
       file.flush();
     }
     return n;

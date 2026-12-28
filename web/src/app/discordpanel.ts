@@ -80,7 +80,7 @@ export async function discordSettings(body: HTMLElement) {
         toggle("Everyday swear words", d.words.common, (v) => (d.words.common = v)),
         words,
         h("p", { class: "muted" }, "One a line. A word also finds its plural and disguises like “w0rd” and “w o r d”. Word* finds longer words that start with it, *word* finds it anywhere, and \"in quotes\" only exactly that."),
-        h("div", { class: "rowx" }, tryIt, h("button", { class: "b small", type: "button", onclick: async () => { const r = await api.post("discord/words", { ...d.words, text: tryIt.value }); tried.textContent = r.hit ? `Would be taken down (${r.hit}).` : "Would stay."; } }, "Try it")),
+        h("div", { class: "rowx add-item" }, tryIt, h("button", { class: "b small", type: "button", onclick: async () => { const r = await api.post("discord/words", { ...d.words, text: tryIt.value }); tried.textContent = r.hit ? `Would be taken down (${r.hit}).` : "Would stay."; } }, "Try it")),
         tried,
         h("div", { class: "two" }, field("Strikes before a timeout", number(d.words.strikes, 1, 20, (v) => (d.words.strikes = v))), field("Timeout, in minutes", number(d.words.timeoutMinutes, 1, 40000, (v) => (d.words.timeoutMinutes = v)))),
         field("Strikes are forgotten after (days, 0 is never)", number(d.words.expireDays, 0, 365, (v) => (d.words.expireDays = v))),

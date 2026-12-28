@@ -36,8 +36,7 @@
       "startup.cjs",
       "prefs.cjs",
       "buddy-preload.cjs",
-      "buddy.html",
-      "pets/**"
+      "buddy.html"
     ],
     "extraResources": [
       {

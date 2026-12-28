@@ -28,6 +28,13 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   edition: () => ipcRenderer.invoke("edition"),
   privacy: (kind) => ipcRenderer.invoke("privacy", String(kind)),
   isTrusted: () => ipcRenderer.invoke("is-trusted"),
+  // the ADA on the desktop says and does what the one in the window does
+  mouth: (track) => ipcRenderer.send("buddy-tell", "talk", track),
+  buddy: (what, v) => ipcRenderer.send("buddy-tell", String(what), v),
+  onPanel: (fn) => {
+    ipcRenderer.removeAllListeners("panel");
+    ipcRenderer.on("panel", (_e, name) => fn(String(name)));
+  },
   onTalk: (fn) => {
     ipcRenderer.removeAllListeners("talk");
     ipcRenderer.on("talk", () => fn());

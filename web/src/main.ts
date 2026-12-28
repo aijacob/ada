@@ -1,4 +1,5 @@
 import "./styles.css";
+import { HomeDuo } from "./ada/home";
 import { api, Link } from "./app/api";
 import { $, h, icon, store, toast } from "./app/dom";
 import { openPanel, refreshPanel, closePanel, panelOpen } from "./app/panels";
@@ -78,6 +79,7 @@ export const app = {
     this.config = s.config;
     this.platform = s.platform;
     if (this.listener) applyVoice();
+    if (this.stage) showDuo();
     setBrain(s.brain, !/offline/i.test(s.brain));
     setInboxCount(s.unread ?? 0);
     renderScenes();
@@ -98,6 +100,7 @@ export const app = {
     if (this.entered || instant) this.stage.summonAll(instant);
     if (list[0]) setAccent(list[0]);
     web?.render();
+    showDuo();
   },
   serverStt(): boolean {
     const b = this.config?.brains ?? [];
@@ -108,7 +111,7 @@ export const app = {
 /** The voice settings from ADA's config (language, short replies, cues...). */
 function voiceCfg(): { language: Lang; short: boolean; cues: boolean; duck: { enabled: boolean }; range: "near" | "room"; loudness: number; keepAwake: boolean } {
   const v = app.config?.voice ?? {};
-  return { language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false }, range: v.range === "room" ? "room" : "near", loudness: Number(v.loudness) || 100, keepAwake: v.keepAwake !== false };
+  return { ...v, language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false }, range: v.range === "room" ? "room" : "near", loudness: Number(v.loudness) || 100, keepAwake: v.keepAwake !== false };
 }
 
 /** Keep the computer awake while ADA is listening hands-free (and the screen on when you talk from across the room). */
@@ -285,12 +288,29 @@ const top = h(
     iconBtn("studio", "Studio: characters and scenes", () => openPanel("studio")),
     iconBtn("memory", "Memory", () => openPanel("memory")),
     iconBtn("commands", "Commands", () => openPanel("commands")),
-    iconBtn("look", "Look: the mountains, the ring, figure or orb", () => openPanel("look")),
+    iconBtn("look", "Look: ADA and her cat, the mountains, the ring", () => openPanel("look")),
     iconBtn("settings", "Settings", () => openPanel("settings")),
     iconBtn("expand", "Full screen (F11)", () => toggleFullscreen()),
   ),
 );
 
+/** The painted ADA and her cat (web/src/ada). */
+const duo = new HomeDuo({
+  inset: () => app.stage?.inset ?? 0,
+  settings: () => openPanel("look"),
+  desktop: (window as any).adaDesktop ? () => void api.put("config", { voice: { ...voiceCfg(), buddy: { ...(voiceCfg() as any).buddy, enabled: true } } }).then((r: any) => ((app.config = r.config), toast("I'm on your desktop now, just above the taskbar.")), (e: Error) => toast(e.message)) : undefined,
+  ready: () => showDuo(),
+});
+/** She stands in for the figure of light when ADA is alone on stage; the others keep their light. */
+export function showDuo() {
+  const cast = app.stage ? app.cast() : [];
+  // one ADA at a time: while she walks on the desktop (in front of every window), she isn't in this one too
+  const out = !!(window as any).adaDesktop && !!(voiceCfg() as any).buddy?.enabled;
+  const want = app.look.body === "ada" && cast.length === 1 && cast[0].id === "ada" && !document.body.classList.contains("compact");
+  void duo.show(want && !out && app.entered);
+  app.stage?.setStoodIn(want && !duo.failed);
+}
+(window as any).__duo = duo;
 const capYou = h("div", { class: "cap-you" });
 const capWho = h("div", { class: "cap-who" });
 const capText = h("div", { class: "cap-text", "aria-live": "polite" });
@@ -461,6 +481,7 @@ function cameraByVoice(s: string): boolean {
 export function setLook(l: Look) {
   app.look = l;
   app.stage?.setLook(l);
+  showDuo();
   clearTimeout(lookTimer);
   lookTimer = window.setTimeout(() => store.set("look", app.look), 250);
 }
@@ -946,6 +967,12 @@ app.speaker.onStart = (id) => {
   app.listener?.setPaused(true);
 };
 app.speaker.onLevel = (id, level) => app.stage.get(id)?.setTalk(level);
+app.speaker.wantMouth = () => duo.showing || !!(window as any).adaDesktop?.mouth;
+app.speaker.onMouth = (id, track, text, clock) => {
+  if (id === app.cast()[0]?.id) duo.speak(track, text, clock);
+  // the one on the desktop says it too
+  (window as any).adaDesktop?.mouth?.({ at: track.at, v: track.v, word: track.word, dur: track.dur, from: clock(), text: text.slice(0, 300) });
+};
 app.speaker.onEnd = (id) => app.stage.get(id)?.setState("idle");
 app.speaker.onIdle = () => {
   app.link.send({ type: "duck", who: "speak", on: false });
@@ -1320,6 +1347,8 @@ function enter() {
   // start loading the natural voice now; the browser voice covers the first lines if it isn't ready yet
   if (app.characters.some((c) => c.voice.engine === "kokoro")) kokoro.load();
   app.stage.summonAll(false);
+  showDuo();
+  setTimeout(() => duo.duo?.do("wave"), 2600);
   // greet once the figures have finished weaving
   setTimeout(greetAll, 3600);
   // the desktop app listens all the time and answers to her name ("Ada, open Chrome")
@@ -1344,6 +1373,15 @@ async function boot() {
   // light by default: the figure draws gently and the rest of the computer stays quick
   app.stage.setPerformance(store.get("perf", "light"));
   app.stage.setLook(app.look);
+  app.stage.onTell = (id, what, value) => {
+    if (id !== "ada") return;
+    duo.tell(what, value);
+    // and the one on the desktop
+    const d = (window as any).adaDesktop;
+    if (what === "state") d?.buddy?.("ada", value === "talking" ? "speaking" : value);
+    else if (what === "gesture") d?.buddy?.("do", { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" }[String(value)] ?? value);
+    else if (what === "mood") d?.buddy?.("mood", value);
+  };
   app.stage.mic = () => app.listener?.level ?? 0;
   overview.show(store.get("overview", true));
   voiceLine.start();
@@ -1386,6 +1424,7 @@ async function boot() {
     if (dictation.on) dictation.hear("stop dictation");
     else dictation.start("start dictation");
   });
+  (window as any).adaDesktop?.onPanel?.((name: string) => openPanel(name as any));
   // headset buttons and media keys, passed on by the desktop app
   (window as any).adaDesktop?.onRemote?.((action: string) => remoteAction(action));
   // hidden or minimised: the camera goes off until the window is back
@@ -1395,6 +1434,7 @@ async function boot() {
   (window as any).adaDesktop?.onCompact?.((on: boolean) => {
     document.body.classList.toggle("compact", on);
     app.stage.setCompact(on);
+    showDuo();
     app.stage.resize();
   });
   // clicking the small corner ADA brings her back full size

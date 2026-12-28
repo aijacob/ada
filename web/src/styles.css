@@ -625,3 +625,22 @@ body.world-on .overview, body.world-on .web { opacity: 0; pointer-events: none !
 .home-watch .tog { margin: 0; font-size: 13px; }
 .home-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
 .home-add .b { grid-column: 1 / -1; justify-self: start; }
+
+/* ---------------- ADA herself, and her cat ---------------- */
+.duo { position: fixed; inset: 0; z-index: 7; pointer-events: none; overflow: hidden; }
+.duo.over { z-index: 11; }
+.duo-canvas { position: absolute; left: 0; top: 0; will-change: transform; }
+.duo-say { position: absolute; left: 0; top: 0; padding: 7px 13px; border-radius: 16px; background: #fff; color: #241638; font-size: 14px; font-weight: 500; white-space: nowrap; opacity: 0; transition: opacity 0.18s; box-shadow: 0 8px 26px rgba(5, 0, 20, 0.35); }
+.duo-say::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 11px; height: 11px; background: inherit; transform: translateX(-50%) rotate(45deg); border-radius: 0 0 3px 0; }
+.duo-say.on { opacity: 1; }
+.duo-puff { position: absolute; font-style: normal; font-weight: 700; color: #fff; text-shadow: 0 1px 6px rgba(20, 5, 50, 0.7); animation: duo-puff 1.7s ease-out forwards; }
+.duo-puff svg { display: block; filter: drop-shadow(0 2px 5px rgba(20, 5, 50, 0.4)); }
+@keyframes duo-puff { 0% { opacity: 0; transform: translate(-50%, 0) scale(0.4); } 18% { opacity: 1; transform: translate(calc(-50% + var(--dx) * 0.2), calc(var(--dy) * 0.25)) scale(1.08); } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), var(--dy)) rotate(var(--turn)) scale(0.95); } }
+body.duo-over { cursor: pointer; }
+.duo-menu { position: fixed; z-index: 50; min-width: 210px; padding: 6px; border-radius: 14px; background: var(--glass-strong); border: 1px solid var(--line); backdrop-filter: blur(18px); box-shadow: 0 18px 50px rgba(5, 0, 20, 0.5); display: flex; flex-direction: column; }
+.duo-menu button { all: unset; box-sizing: border-box; padding: 7px 11px; border-radius: 9px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.duo-menu button:hover, .duo-menu button:focus-visible { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.duo-menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
+.duo-grid { display: grid; grid-template-columns: 1fr 1fr; }
+body.zen .duo-say { display: none; }
+body.compact .duo { display: none; }

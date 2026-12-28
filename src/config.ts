@@ -71,7 +71,8 @@ export interface VoiceSettings {
   /** Start the conversation fresh after this many hours of silence (0 = never). */
   freshAfterHours: number;
   /** The small walking ADA on the desktop. */
-  buddy: { enabled: boolean; pack: string; pet: "cat" | "fox" | "frog" | "slime" | "none" };
+  /** ADA on the desktop: on, her size (0.6 to 1.8), how much she walks (0 to 2), her cat, or your own sprite pack */
+  buddy: { enabled: boolean; pack: string; pet: "cat" | "none"; size: number; roam: number; met: boolean };
   /** How far away ADA listens for you: "near" (at the desk) or "room" (from across the room, quieter speech counts). */
   range: "near" | "room";
   /** How loud ADA speaks, 50 to 200 (percent). */
@@ -94,7 +95,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
   filenameHints: true,
   remote: JSON.parse(JSON.stringify(DEFAULT_REMOTE)),
   freshAfterHours: 12,
-  buddy: { enabled: false, pack: "", pet: "cat" },
+  buddy: { enabled: false, pack: "", pet: "cat", size: 1, roam: 2, met: false },
   range: "near",
   loudness: 100,
   keepAwake: true,
@@ -119,7 +120,7 @@ export function normVoice(x: any): VoiceSettings {
     words: normWords(x?.words),
     tidy: x?.tidy !== false,
     ears: x?.ears !== false,
-    buddy: { pet: ["cat", "fox", "frog", "slime", "none"].includes(x?.buddy?.pet) ? x.buddy.pet : "cat", enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
+    buddy: { pet: x?.buddy?.pet === "none" ? "none" : "cat", size: Math.max(0.6, Math.min(1.8, Number(x?.buddy?.size) || 1)), roam: [0, 1, 2].includes(x?.buddy?.roam) ? x.buddy.roam : 2, met: x?.buddy?.met === true, enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }
 

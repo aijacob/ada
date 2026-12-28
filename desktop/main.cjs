@@ -158,6 +158,13 @@ async function setCompact(on) {
 /** Before ADA clicks or types in another app: shrink to the corner and hand focus back to that app. */
 async function stepAside() {
   if (!win) return;
+  // she is already out on the desktop: no need for a second, smaller one in the corner
+  if (buddy.isOn() && !compact) {
+    if (win.isVisible()) win.hide();
+    if (process.platform === "darwin") app.hide();
+    syncBuddy();
+    return wait(250);
+  }
   const wasFront = win.isVisible() && win.isFocused();
   if (!compact) await setCompact(true);
   if (wasFront || win.isFocused()) {
@@ -274,6 +281,8 @@ function caption(text, seconds) {
   if (!c.captions || !text) return;
   const away = !win || !win.isVisible() || compact || !win.isFocused();
   if (!away) return;
+  // she is right there on the desktop: she says it herself, in a bubble
+  if (buddy.isOut() && String(text).length <= 170) return buddy.tell("say", String(text));
   overlayRun(`window.showCaption && window.showCaption(${JSON.stringify({ text: String(text).slice(0, 400), seconds: seconds || 8, colours: c })})`);
 }
 
@@ -418,6 +427,7 @@ async function startAda() {
     ada.server.once("listening", () => (clearTimeout(t), ok()));
     ada.server.once("error", (e) => (clearTimeout(t), fail(e)));
   });
+  buddyToken = token;
   const port = ada.server.address().port;
   origin = `http://127.0.0.1:${port}`;
   windowPrefs().set("desktop.port", String(port));
@@ -477,6 +487,7 @@ function createWindow(url) {
   for (const ev of ["focus", "blur", "show", "hide", "minimize", "restore", "enter-full-screen", "leave-full-screen"]) {
     win.on(ev, () => {
       syncOverlay();
+      setTimeout(syncBuddy, ev === "blur" ? 250 : 30);
       // nobody can see the window: the page switches its camera off until it's back
       if (["show", "hide", "minimize", "restore"].includes(ev)) win?.webContents.send("visible", ev === "show" || ev === "restore");
       if (Date.now() - since > 10_000) (since = Date.now()), (changes = 0);
@@ -572,9 +583,25 @@ function onGesture(key, gesture) {
       .finally(() => setTimeout(() => remoteOn && registerMediaKeys(), 400));
     return;
   }
-  if (action === "talk" && win && !win.isVisible()) void setCompact(true).then(() => win.showInactive());
+  if (action === "talk" && win && !win.isVisible() && !buddy.isOn()) void setCompact(true).then(() => win.showInactive());
   win?.webContents.send("remote", action);
 }
+/**
+ * She walks on the desktop, not in front of her own window: while ADA's full window is the one you're
+ * looking at, she steps out of sight, and she's back the moment you turn to something else.
+ */
+function syncBuddy() {
+  if (!buddy.isOn()) return;
+  let front = !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !compact;
+  if (front && !win.isFocused()) {
+    // busy on another screen while ADA fills this one: her window is still in view
+    const here = screen.getDisplayMatching(win.getBounds()).id;
+    front = win.isFullScreen() && screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id !== here && buddy.display() === here;
+  }
+  buddy.show(!front);
+}
+let buddyWas = "";
+let buddyToken = "";
 function syncVoice() {
   const v = voice();
   if (!v) return;
@@ -587,8 +614,18 @@ function syncVoice() {
   remoteOn = wantRemote && !!serverMod;
   // the desktop buddy
   try {
-    if (v.buddy?.enabled && !buddy.isOn()) buddy.create({ pack: () => voice()?.buddy?.pack || "", pet: () => voice()?.buddy?.pet || "cat", setPet: (p) => (setVoice({ buddy: { ...(voice()?.buddy ?? {}), pet: p } }), buddy.reloadPack()), open: summon, settings: summon, setPack: (n) => (setVoice({ buddy: { ...(voice()?.buddy ?? {}), pack: n } }), buddy.reloadPack()), hide: () => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: false } }) });
-    else if (!v.buddy?.enabled && buddy.isOn()) buddy.destroy();
+    // she is new: the first time after this update she steps out onto the desktop by herself, once
+    if (!v.buddy?.met) return setVoice({ buddy: { ...(v.buddy ?? {}), enabled: true, met: true } });
+    const b = () => voice()?.buddy ?? {};
+    const set = (p) => (setVoice({ buddy: { ...b(), ...p } }), buddy.reloadPack());
+    if (v.buddy?.enabled && !buddy.isOn() && origin) buddy.create({ url: () => `${origin}/buddy.html?token=${ada.token ?? buddyToken}`, pack: () => b().pack || "", pet: () => b().pet || "cat", size: () => b().size || 1, roam: () => b().roam ?? 2, setPet: (p) => set({ pet: p }), setPack: (n) => set({ pack: n }), setSize: (n) => set({ size: n }), setRoam: (n) => set({ roam: n }), open: summon, settings: () => (summon(), win?.webContents.send("panel", "look")), hide: () => set({ enabled: false }) });
+    else if (v.buddy?.enabled) {
+      const now = JSON.stringify(b());
+      if (now !== buddyWas) buddy.reloadPack();
+    }
+    else if (buddy.isOn()) buddy.destroy();
+    buddyWas = JSON.stringify(b());
+    syncBuddy();
   } catch (e) {
     log("desktop buddy failed:", e);
   }
@@ -604,7 +641,7 @@ function buildTray() {
       { label: "Small, in the corner", type: "checkbox", checked: compact, click: (i) => (i.checked ? (win.isVisible() || win.showInactive(), setCompact(true)) : summon()) },
       { label: "Full screen", type: "checkbox", checked: !!win?.isFullScreen(), click: () => win?.setFullScreen(!win.isFullScreen()) },
       { label: "Start with my computer", type: "checkbox", checked: startup.isOn(), click: (i) => void setStartAtLogin(i.checked) },
-      { label: "Desktop buddy", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
+      { label: "ADA on the desktop", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
       { label: "Headset buttons", type: "checkbox", checked: !!voice()?.remote?.enabled, click: (i) => setVoice({ remote: { ...(voice()?.remote ?? {}), enabled: i.checked } }) },
       { type: "separator" },
       { label: `Show ADA: ${SHORTCUT.replace("CommandOrControl", mac ? "Cmd" : "Ctrl")}`, enabled: false },
@@ -776,12 +813,15 @@ app.whenReady().then(async () => {
   }
   // headset buttons and the desktop buddy follow Settings (checked every few seconds)
   buddy.wire();
+  // what the ADA in the window says and does, the one on the desktop does too
+  ipcMain.on("buddy-tell", (e, what, v) => win && e.sender === win.webContents && ["ada", "talk", "do", "mood", "say"].includes(what) && buddy.tell(what, v));
   syncVoice();
   setInterval(syncVoice, 3000).unref?.();
 
   // Push to talk: ADA listens for one request without coming to the front
   const talkOk = globalShortcut.register(TALK, () => {
-    if (win && !win.isVisible()) void setCompact(true).then(() => win.showInactive());
+    // the one on the desktop shows she is listening; without her, the small window in the corner does
+    if (win && !win.isVisible() && !buddy.isOn()) void setCompact(true).then(() => win.showInactive());
     win?.webContents.send("talk");
   });
   if (!talkOk) log(`shortcut ${TALK} is taken by another app`);

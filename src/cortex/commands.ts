@@ -26,6 +26,21 @@ const GESTURE: [RegExp, string, string][] = [
   [/^(?:please )?shake your head\b/, "shake", "Like this."],
   [/^(?:please )?(?:take a )?bow\b/, "bow", "Thank you."],
   [/^(?:please )?(?:glow|shine|light up)\b/, "glow", "There."],
+  [/^(?:please |can you )?(?:do a (?:little )?)?dance(?: for me| with me)?\b/, "dance", "Watch this."],
+  [/^(?:please )?wave(?: (?:at|to) (?:me|them|everyone))?\b|^say hi with your hand\b/, "wave", "Hi there!"],
+  [/^(?:please )?(?:jump|hop)(?: up)?(?: for me)?$/, "hop", "Whee."],
+  [/^(?:please )?(?:cheer|celebrate)(?: for me| with me)?\b/, "cheer", "Woohoo!"],
+  [/^(?:please )?(?:have a |do a )?stretch\b/, "stretch", "Ahh, that's better."],
+  [/^(?:please )?(?:sit(?: down)?|take a seat|have a (?:seat|rest)|rest a (?:bit|while))$/, "sit", "Gladly."],
+  [/^(?:please )?(?:stand(?: up)?|get up)$/, "stand", "I'm up."],
+  [/^(?:please )?(?:go to sleep|take a nap|have a nap|sleep now)$/, "nap", "Just resting my eyes."],
+  [/^(?:please )?(?:come (?:here|closer|over here)|walk (?:over )?here)$/, "come", "Coming."],
+  [/^(?:please )?(?:walk around|go for a (?:walk|stroll)|take a walk)$/, "stroll", "Off I go."],
+  [/^(?:please )?(?:blow (?:me )?a kiss)\b/, "kiss", "Mwah."],
+  [/^(?:please )?(?:give me a hug|hug me)\b/, "hug", "Come here."],
+  [/^(?:please )?(?:pet|stroke|play with) (?:the |your )?cat\b/, "cat", "Come here, you."],
+  [/^(?:please )?shrug\b/, "shrug", "Like this."],
+  [/^(?:please )?(?:salute)\b/, "salute", "Yes, chief."],
 ];
 
 export function parseBodyCommand(text: string): BodyCommand | null {

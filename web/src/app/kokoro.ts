@@ -1,3 +1,4 @@
+import type { Track } from "../ada/speech";
 /** The natural in-window voice: talks to the Kokoro worker. */
 
 export const KOKORO_VOICES: [string, string][] = [
@@ -30,7 +31,7 @@ export const KOKORO_VOICES: [string, string][] = [
   ["bm_fable", "Fable (UK)"],
 ];
 
-type Pending = { ok: (v: { pcm: Float32Array; rate: number } | null) => void };
+type Pending = { ok: (v: { pcm: Float32Array; rate: number; track?: Track | null } | null) => void };
 
 class Kokoro {
   private worker: Worker | null = null;
@@ -55,7 +56,7 @@ class Kokoro {
       else if (m.type === "audio") {
         const p = this.pending.get(m.id);
         this.pending.delete(m.id);
-        p?.ok(m.error ? null : { pcm: m.pcm, rate: m.rate });
+        p?.ok(m.error ? null : { pcm: m.pcm, rate: m.rate, track: m.track });
       }
     };
     this.worker.onerror = () => this.set("failed", "the voice worker stopped");
@@ -87,7 +88,7 @@ class Kokoro {
   }
 
   /** Synthesize one sentence; null if the voice isn't ready (the caller falls back). */
-  speak(text: string, voice: string, speed: number): Promise<{ pcm: Float32Array; rate: number } | null> {
+  speak(text: string, voice: string, speed: number): Promise<{ pcm: Float32Array; rate: number; track?: Track | null } | null> {
     if (this.state !== "ready" || !this.worker) {
       this.load();
       return Promise.resolve(null);

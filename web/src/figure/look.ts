@@ -5,7 +5,8 @@
  */
 export interface Look {
   scenery: "himalaya" | "nebula";
-  body: "figure" | "orb";
+  /** the painted ADA with her cat, the figure of light, or an orb */
+  body: "ada" | "figure" | "orb";
   ring: boolean;
   // the ring
   ringSize: number;
@@ -103,7 +104,7 @@ export function normLook(x: unknown): Look {
   const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
   const out: Look = { ...LOOK };
   if (o.scenery === "nebula" || o.scenery === "himalaya") out.scenery = o.scenery;
-  if (o.body === "orb" || o.body === "figure") out.body = o.body;
+  if (o.body === "orb" || o.body === "figure" || o.body === "ada") out.body = o.body;
   if (typeof o.ring === "boolean") out.ring = o.ring;
   for (const g of DIALS)
     for (const d of g.dials) {

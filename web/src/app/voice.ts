@@ -1,4 +1,5 @@
 import { localModels, preferLocalModels, setupRuntime } from "./localmodels";
+import { byClock, byEar, sounds, type Track } from "../ada/speech";
 import { store } from "./dom";
 import { kokoro } from "./kokoro";
 import { alike, anyonesWord, needed, type Strictness } from "../../../src/voice/whose";
@@ -30,6 +31,8 @@ interface Item {
   text: string;
   spec: VoiceSpec;
   audio?: Promise<AudioBuffer | null>;
+  /** the mouth shapes for it, once worked out */
+  mouth?: Promise<Track | null>;
 }
 
 export class Speaker {
@@ -48,6 +51,12 @@ export class Speaker {
   onLevel: Level = () => {};
   onStart: (id: string) => void = () => {};
   onEnd: (id: string) => void = () => {};
+  /** The mouth shapes of what she is saying now, and the voice's own clock (seconds since it began). */
+  onMouth: (id: string, track: Track, text: string, clock: () => number) => void = () => {};
+  /** the natural voice says exactly when each sound falls */
+  private exact = new WeakMap<AudioBuffer, Track>();
+  /** anyone watching her lips? otherwise nothing is worked out */
+  wantMouth: () => boolean = () => false;
   onIdle: () => void = () => {};
 
   unlock() {
@@ -76,6 +85,11 @@ export class Speaker {
     if (spec.engine === "kokoro" && this.lang !== "en") item.spec = { ...spec, engine: "browser" };
     if (item.spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(clean, spec);
     else if (item.spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
+    // every sound of the sentence is found in the audio while the one before it is still playing
+    if (this.wantMouth()) {
+      const words = sounds(clean, this.lang);
+      item.mouth = item.audio ? item.audio.then(async (b) => this.exact.get(b!) ?? (b ? byEar(await words, b.getChannelData(0), b.sampleRate) : byClock(await words))).catch(() => null) : words.then((s) => byClock(s)).catch(() => null);
+    }
     this.q.push(item);
     if (!this.playing) void this.next();
   }
@@ -98,6 +112,7 @@ export class Speaker {
     this.ctx ??= new AudioContext();
     const buf = this.ctx.createBuffer(1, out.pcm.length, out.rate);
     buf.copyToChannel(out.pcm as Float32Array<ArrayBuffer>, 0);
+    if (out.track) this.exact.set(buf, out.track);
     return buf;
   }
 
@@ -166,6 +181,8 @@ export class Speaker {
     tick();
     src.onended = () => this.finish(item);
     src.start();
+    const t0 = ctx.currentTime, late = Math.min(0.25, (ctx as any).outputLatency || ctx.baseLatency || 0);
+    this.mouthFor(item, () => ctx.currentTime - t0 - late);
   }
 
   private pickVoice(spec: VoiceSpec): SpeechSynthesisVoice | undefined {
@@ -192,7 +209,17 @@ export class Speaker {
     u.rate = item.spec.rate;
     u.pitch = item.spec.pitch;
     u.volume = Math.min(1, this.loudness);
-    u.onboundary = () => (this.boundaryAt = performance.now());
+    // a system voice can't be listened to, but it says when each word begins: the mouth keeps step with that
+    let began = performance.now(), ahead = 0, track: Track | null = null;
+    const clock = () => (performance.now() - began) / 1000 + ahead;
+    this.mouthFor(item, clock, (t) => (track = t));
+    u.onstart = () => (began = performance.now());
+    u.onboundary = (e) => {
+      this.boundaryAt = performance.now();
+      if (!track || (e.name && e.name !== "word")) return;
+      const word = (item.text.slice(0, e.charIndex).match(/\S+/g) ?? []).length, i = track.word.findIndex((w) => w >= word);
+      if (i >= 0) ahead += track.at[i] - clock();
+    };
     u.onend = () => this.finish(item);
     u.onerror = () => this.finish(item);
     const start = performance.now();
@@ -209,8 +236,17 @@ export class Speaker {
     setTimeout(() => this.finish(item), Math.max(4000, (item.text.length * 90) / item.spec.rate));
   }
 
+  private mouthFor(item: Item, clock: () => number, got?: (t: Track) => void) {
+    void item.mouth?.then((t) => {
+      if (!t || this.playing !== item) return;
+      got?.(t);
+      this.onMouth(item.characterId, t, item.text, clock);
+    });
+  }
+
   private simulate(item: Item, ms: number) {
     const start = performance.now();
+    this.mouthFor(item, () => (performance.now() - start) / 1000);
     const tick = () => {
       const t = (performance.now() - start) / 1000;
       this.onLevel(item.characterId, 0.3 + 0.5 * Math.abs(Math.sin(t * 15)));

@@ -1,37 +1,54 @@
-// The desktop buddy: a small ADA who lives in the bottom-right corner of the screen, just above
-// the taskbar. She strolls a little way along it, sits, naps when nothing is happening, and stops
-// to listen when you talk to her. Drag her to another screen and she settles in that one's corner.
+// ADA on the desktop: the painted ADA and her cat walk along the top of the taskbar, sit, nap and play.
+// They live in a see-through window along the bottom of the screen that lets every click through,
+// except on the two of them. Pick her up and the window grows, so she can be carried anywhere;
+// let go over another screen and she lives there from then on.
 const { BrowserWindow, screen, ipcMain, Menu, dialog, app } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const W = 196;
-const H = 160;
-const SPEED = 40; // px per second walking
-// how far from the right edge she strolls
-const RANGE = 420;
-const MARGIN = 24;
-
+const TALL = 250;
 let win = null;
 let timer = null;
-let s = null;
 let hooks = {};
 let adaState = "idle";
-let lastActivity = Date.now();
-let dragging = null;
-
-// the screen she is on: chosen once (the main screen), and again only when she's dragged to another.
-// (Following the mouse pointer put her at another screen's floor height, in the middle of this one.)
+let ready = false;
+let big = false;
+let last = { x: -1, y: -1 };
 let displayId = null;
+let packed = false;
+
+// the screen she is on: chosen once (the main screen), and again only when she's carried to another
 function area() {
   const all = screen.getAllDisplays();
   const d = all.find((x) => x.id === displayId) ?? screen.getPrimaryDisplay();
   displayId = d.id;
   return d.workArea;
 }
-const home = (wa) => ({ left: Math.max(wa.x + MARGIN, wa.x + wa.width - W - RANGE), right: wa.x + wa.width - W - MARGIN });
-const floorY = (wa) => wa.y + wa.height - H;
-const rand = (a, b) => a + Math.random() * (b - a);
+const size = () => Math.max(0.6, Math.min(1.8, Number(hooks.size?.()) || 1));
+/** the strip along the taskbar, or the whole screen while she is being carried */
+function bounds() {
+  const wa = area();
+  const h = big ? wa.height : Math.min(wa.height, Math.round(TALL * size() * 1.62) + 70);
+  return { x: wa.x, y: wa.y + wa.height - h, width: wa.width, height: h };
+}
+function fit() {
+  if (!win || win.isDestroyed() || packed) return;
+  const b = bounds(), now = win.getBounds();
+  if (b.x !== now.x || b.y !== now.y || b.width !== now.width || b.height !== now.height) win.setBounds(b);
+}
+/** Out on the desktop, or out of sight while ADA's own window is in front. */
+let out = true;
+function show(on) {
+  if (on === out) return;
+  out = on;
+  if (!win || win.isDestroyed() || (!ready && !packed)) return;
+  tell("seen", on);
+  if (on) win.showInactive();
+  else win.hide();
+}
+const tell = (what, v) => win && !win.isDestroyed() && ready && win.webContents.send("buddy", what, v);
+
+/* ---------------- sprite packs: your own drawings instead of hers ---------------- */
 
 function packsDir() {
   return path.join(app.getPath("userData"), "buddy");
@@ -48,16 +65,8 @@ function packFrames(name) {
   const seq = (names) => names.map(has).filter(Boolean).map(url);
   const shime = (ns) => seq(ns.map((n) => `shime${n}.png`));
   if (has("shime1.png")) {
-    return {
-      facesLeft: true,
-      stand: shime([1]),
-      walk: shime([1, 2, 1, 3]),
-      sit: shime([11]).length ? shime([11]) : shime([1]),
-      climb: shime([12, 13, 14, 13]).length ? shime([12, 13, 14, 13]) : shime([1]),
-      sleep: shime([21]).length ? shime([21]) : shime([11, 1]).slice(0, 1),
-      fall: shime([4]).length ? shime([4]) : shime([1]),
-      drag: shime([5, 6, 7, 8]).length ? shime([5, 6, 7, 8]) : shime([1]),
-    };
+    const one = shime([1]), or = (x) => (x.length ? x : one);
+    return { facesLeft: true, stand: one, walk: shime([1, 2, 1, 3]), sit: or(shime([11])), sleep: or(shime([21])), drag: or(shime([5, 6, 7, 8])) };
   }
   const named = (base) => {
     const one = has(`${base}.png`);
@@ -67,116 +76,98 @@ function packFrames(name) {
   const stand = named("stand");
   if (!stand.length) return null;
   const or = (x) => (x.length ? x : stand);
-  return { facesLeft: false, stand, walk: or(named("walk")), sit: or(named("sit")), climb: or(named("climb")), sleep: or(named("sleep")), fall: or(named("fall")), drag: or(named("drag")) };
+  return { facesLeft: false, stand, walk: or(named("walk")), sit: or(named("sit")), sleep: or(named("sleep")), drag: or(named("drag")) };
 }
 
-function send() {
-  if (!win || win.isDestroyed()) return;
-  win.webContents.send("buddy", { mode: s.mode, dir: s.dir, ada: adaState, t: Date.now() });
-}
+/* ---------------- the window ---------------- */
 
-function decide(wa) {
-  const idleFor = Date.now() - lastActivity;
-  if (idleFor > 120000 && s.mode !== "sleep" && s.y >= floorY(wa) - 1) return set("sleep", 600000);
-  const r = Math.random();
-  if (r < 0.45) set("walk", rand(3000, 9000), Math.random() < 0.5 ? -1 : 1);
-  else if (r < 0.7) set("stand", rand(2000, 5000));
-  else set("sit", rand(5000, 15000));
-}
-
-function set(mode, ms, dir) {
-  s.mode = mode;
-  s.until = Date.now() + ms;
-  if (dir) s.dir = dir;
-  send();
-}
-
-function tick() {
-  if (!win || win.isDestroyed() || dragging) return;
-  const wa = area();
-  const dt = 1 / 20;
-  const fy = floorY(wa);
-  // listening or speaking: she stops and looks up
-  if (adaState === "listening" || adaState === "speaking" || adaState === "thinking") {
-    lastActivity = Date.now();
-    if (s.mode === "walk" || s.mode === "sleep" || s.mode === "sit") set("stand", 4000);
+function open() {
+  const frames = packFrames(hooks.pack?.());
+  packed = !!frames;
+  ready = false;
+  big = false;
+  const b = packed ? { ...bounds(), width: 200, height: 170 } : bounds();
+  if (packed) {
+    const wa = area();
+    b.x = wa.x + wa.width - 240;
+    b.y = wa.y + wa.height - 170;
   }
-  if (s.mode === "fall") {
-    s.vy = (s.vy || 0) + 900 * dt;
-    s.y += s.vy * dt;
-    if (s.y >= fy) (s.y = fy), (s.vy = 0), set("stand", 1500);
-  } else if (s.mode === "walk") {
-    s.x += s.dir * SPEED * dt;
+  win = new BrowserWindow({
+    ...b,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    focusable: false,
+    hasShadow: false,
+    show: false,
+    // a see-through window along the taskbar must never be snapped or counted as full screen
+    fullscreenable: false,
+    enableLargerThanScreen: false,
+    webPreferences: { preload: path.join(__dirname, "buddy-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
+  });
+  win.setAlwaysOnTop(true, "floating");
+  win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: false, skipTransformProcessType: true });
+  if (packed) {
+    win.loadFile(path.join(__dirname, "buddy.html"));
+    win.webContents.once("did-finish-load", () => ((ready = true), win.webContents.send("buddy", "pack", frames), out && win.showInactive()));
+  } else {
+    win.setIgnoreMouseEvents(true);
+    win.loadURL(hooks.url());
+    win.webContents.on("did-fail-load", () => setTimeout(() => win && !win.isDestroyed() && win.loadURL(hooks.url()), 3000));
   }
-  // stay in her corner of the screen, on the taskbar's edge
-  const { left, right } = home(wa);
-  if (s.x < left || s.x > right) {
-    s.x = Math.max(left, Math.min(right, s.x));
-    if (s.mode === "walk") s.dir = -s.dir;
-  }
-  if (s.mode !== "fall") s.y = fy;
-  if (Date.now() > s.until) {
-    if (s.mode === "sleep" && adaState === "idle") return set("sleep", 600000);
-    decide(wa);
-  }
-  const x = Math.round(s.x);
-  const y = Math.round(s.y);
-  const b = win.getBounds();
-  // setBounds, not setPosition: on scaled Windows screens moving a window can also creep its size
-  if (b.x !== x || b.y !== y || b.width !== W || b.height !== H) win.setBounds({ x, y, width: W, height: H });
+  win.once("closed", () => (win = null));
+  clearInterval(timer);
+  // where the mouse is, so she can look at it; and whether the screen changed under her
+  let n = 0;
+  timer = setInterval(() => {
+    if (!win || win.isDestroyed()) return;
+    if (++n % 40 === 0 && !big) fit();
+    if (packed || !ready) return;
+    const p = screen.getCursorScreenPoint();
+    if (p.x === last.x && p.y === last.y) return;
+    last = p;
+    const w = win.getBounds();
+    tell("mouse", { x: p.x - w.x, y: p.y - w.y });
+  }, 45);
 }
 
 function create(o) {
   hooks = o;
   if (win && !win.isDestroyed()) return;
   displayId = null;
-  const wa = area();
-  s = { x: home(wa).right, y: floorY(wa), mode: "stand", dir: -1, until: Date.now() + 3000 };
-  win = new BrowserWindow({
-    width: W,
-    height: H,
-    x: Math.round(s.x),
-    y: Math.round(s.y),
-    frame: false,
-    transparent: true,
-    resizable: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    focusable: false,
-    hasShadow: false,
-    show: false,
-    webPreferences: { preload: path.join(__dirname, "buddy-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
-  });
-  win.setAlwaysOnTop(true, "floating");
-  win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
-  win.loadFile(path.join(__dirname, "buddy.html"));
-  win.once("ready-to-show", () => {
-    win.showInactive();
-    win.webContents.send("buddy-pack", packFrames(o.pack()));
-    win.webContents.send("buddy-pet", o.pet?.() ?? "cat");
-    send();
-  });
-  timer = setInterval(tick, 1000 / 20);
+  open();
 }
 
 function destroy() {
   clearInterval(timer);
   timer = null;
+  ready = false;
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
 }
 
 function setAda(state) {
-  adaState = state === "listening" || state === "thinking" || state === "working" ? (state === "working" ? "thinking" : state) : state === "speaking" ? "speaking" : "idle";
-  if (adaState !== "idle") lastActivity = Date.now();
-  if (win && s) send();
+  const s = state === "working" ? "thinking" : ["listening", "thinking", "speaking"].includes(state) ? state : "idle";
+  if (s === adaState) return;
+  adaState = s;
+  tell("ada", s);
 }
 
+const conf = () => ({ size: size(), roam: hooks.roam?.() ?? 2, pet: hooks.pet?.() ?? "cat", tall: TALL });
+/** Her settings changed: a new size or no cat straight away, a sprite pack with a fresh window. */
 function reloadPack() {
-  if (win && !win.isDestroyed()) {
-    win.webContents.send("buddy-pack", packFrames(hooks.pack?.()));
-    win.webContents.send("buddy-pet", hooks.pet?.() ?? "cat");
+  if (!win || win.isDestroyed()) return;
+  if (!!packFrames(hooks.pack?.()) !== packed || packed) {
+    destroy();
+    return open();
   }
+  tell("conf", conf());
+  fit();
 }
 
 async function importPack(parent) {
@@ -199,43 +190,72 @@ async function importPack(parent) {
   return name;
 }
 
+const ACTS = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["hop", "Jump"], ["kiss", "Blow a kiss"], ["hairflip", "Flip her hair"], ["laugh", "Laugh"], ["stretch", "Stretch"], ["hug", "Hug"], ["salute", "Salute"], ["bow", "Bow"]];
+
 function wire() {
-  ipcMain.on("buddy-drag", (_e, phase) => {
-    if (!win || win.isDestroyed()) return;
-    if (phase === "start") {
-      const p = screen.getCursorScreenPoint();
-      dragging = { dx: p.x - s.x, dy: p.y - s.y, t: setInterval(() => {
-        const q = screen.getCursorScreenPoint();
-        s.x = q.x - dragging.dx;
-        s.y = q.y - dragging.dy;
-        win.setPosition(Math.round(s.x), Math.round(s.y));
-      }, 16) };
-      s.mode = "drag";
-      send();
-    } else if (dragging) {
-      clearInterval(dragging.t);
-      dragging = null;
-      // dropped on another screen: she lives in that one's corner now
-      displayId = screen.getDisplayMatching(win.getBounds()).id;
-      lastActivity = Date.now();
-      set("fall", 3000);
-    }
+  const mine = (e) => win && !win.isDestroyed() && e.sender === win.webContents;
+  ipcMain.on("buddy-ready", (e) => {
+    if (!mine(e)) return;
+    ready = true;
+    tell("conf", conf());
+    tell("ada", adaState);
+    tell("seen", out);
+    if (out) win.showInactive();
+    setTimeout(() => tell("do", "wave"), 900);
   });
-  ipcMain.on("buddy-open", () => hooks.open?.());
-  ipcMain.on("buddy-menu", () => {
+  // over one of them the mouse is hers; everywhere else it goes to whatever is behind
+  ipcMain.on("buddy-solid", (e, on) => mine(e) && !packed && win.setIgnoreMouseEvents(!on));
+  ipcMain.on("buddy-room", (e, on) => {
+    if (!mine(e) || packed) return;
+    if (!on) {
+      // let go over another screen: that one is home now
+      const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      if (big && d.id !== displayId) displayId = d.id;
+    }
+    big = !!on;
+    fit();
+  });
+  // a sprite pack moves with its window
+  let carry = null;
+  ipcMain.on("buddy-drag", (e, phase) => {
+    if (!mine(e)) return;
+    clearInterval(carry);
+    if (phase !== "start") return;
+    const p = screen.getCursorScreenPoint(), b = win.getBounds();
+    carry = setInterval(() => {
+      if (!win || win.isDestroyed()) return clearInterval(carry);
+      const q = screen.getCursorScreenPoint();
+      win.setPosition(b.x + q.x - p.x, b.y + q.y - p.y);
+    }, 16);
+  });
+  ipcMain.on("buddy-open", (e) => mine(e) && hooks.open?.());
+  ipcMain.on("buddy-menu", (e) => {
+    if (!mine(e)) return;
+    const s = size(), roam = hooks.roam?.() ?? 2;
     Menu.buildFromTemplate([
       { label: "Open ADA", click: () => hooks.open?.() },
-      { label: "Settings…", click: () => hooks.settings?.() },
-      { label: "Import a sprite pack…", click: async () => { const n = await importPack(); if (n) hooks.setPack?.(n); } },
-      { label: "Use the built-in figure", click: () => hooks.setPack?.("") },
-      {
-        label: "Pet",
-        submenu: [["cat", "Cat"], ["fox", "Fox"], ["frog", "Frog"], ["slime", "Slime"], ["none", "No pet"]].map(([id, label]) => ({ label, type: "radio", checked: (hooks.pet?.() ?? "cat") === id, click: () => hooks.setPet?.(id) })),
-      },
+      ...(packed
+        ? []
+        : [
+            { label: "Do something", submenu: ACTS.map(([id, label]) => ({ label, click: () => tell("do", id) })) },
+            { label: "Sit down", click: () => tell("do", "sit") },
+            { label: "Take a nap", click: () => tell("do", "nap") },
+            { label: "Play with the cat", enabled: hooks.pet?.() !== "none", click: () => tell("do", "cat") },
+            { type: "separator" },
+            { label: "Size", submenu: [[0.7, "Small"], [1, "Medium"], [1.35, "Large"], [1.7, "Extra large"]].map(([v, label]) => ({ label, type: "radio", checked: Math.abs(s - v) < 0.1, click: () => hooks.setSize?.(v) })) },
+            { label: "Walking about", submenu: [[0, "Stays put"], [1, "Now and then"], [2, "Often"]].map(([v, label]) => ({ label, type: "radio", checked: roam === v, click: () => hooks.setRoam?.(v) })) },
+            { label: "Cat", type: "checkbox", checked: hooks.pet?.() !== "none", click: (i) => hooks.setPet?.(i.checked ? "cat" : "none") },
+          ]),
       { type: "separator" },
-      { label: "Hide the buddy", click: () => hooks.hide?.() },
+      { label: "Use my own sprite pack…", click: async () => { const n = await importPack(); if (n) hooks.setPack?.(n); } },
+      ...(packed ? [{ label: "Bring ADA back", click: () => hooks.setPack?.("") }] : []),
+      { label: "Settings…", click: () => hooks.settings?.() },
+      { type: "separator" },
+      { label: "Hide from the desktop", click: () => hooks.hide?.() },
     ]).popup({ window: win });
   });
+  screen.on("display-metrics-changed", () => fit());
+  screen.on("display-removed", () => fit());
 }
 
-module.exports = { create, destroy, setAda, reloadPack, importPack, wire, isOn: () => !!(win && !win.isDestroyed()) };
+module.exports = { show, display: () => displayId, isOut: () => !!(win && !win.isDestroyed()) && ready && out && !packed, create, destroy, setAda, reloadPack, importPack, wire, tell, isOn: () => !!(win && !win.isDestroyed()), window: () => win };

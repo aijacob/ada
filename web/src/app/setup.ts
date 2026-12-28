@@ -371,7 +371,7 @@ export async function runSetup(ctx: Ctx): Promise<void> {
         tog("Only answer when you say my name (“Ada, …”)", wakeWord, (v) => (wakeWord = v)),
         teachNameControl(app.listener),
         tog("Headset buttons (Play/Pause talks to me, Next allows, Previous denies)", remote, (v) => (remote = v)),
-        tog("Desktop buddy (a small me walking along the bottom of the screen)", buddy, (v) => (buddy = v)),
+        tog("Let me live on your desktop, with my cat, while this window is away", buddy, (v) => (buddy = v)),
         login === null ? null : tog("Start with my computer", login, (v) => (login = v)),
       ),
     leave: async () => {

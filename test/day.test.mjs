@@ -57,7 +57,7 @@ test("news: RSS and Atom, tidy titles, one story once", async () => {
   assert.equal(parseFeed(`<rss><channel><item><title>x</title><link>javascript:alert(1)</link></item></channel></rss>`)[0].link, "");
   assert.match(sayNews(items), /^The headlines: Newer: port opens\. Rain & wind on Friday\.\n\n- /);
   assert.match(sayNews([], { failed: 2 }), /couldn't reach/);
-  assert.deepEqual(newsAsk("any news about Dubai?"), { topic: "dubai" });
+  assert.deepEqual(newsAsk("any news about Dubai?"), { country: "dubai" });
   assert.deepEqual(newsAsk("what's the news today"), {});
   assert.equal(newsAsk("write a news article about dogs"), null);
   const r = await headlines(["http://127.0.0.1:1/none"], {});

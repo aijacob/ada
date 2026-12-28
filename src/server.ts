@@ -197,7 +197,9 @@ export function startServer(o: ServerOptions) {
   });
   /** Can the better recogniser take this language, and is it wanted? */
   const earsWanted = () => config.get().voice.ears && EARS_LANGS.has(config.get().voice.language) && !process.env.ADA_SMOKE;
+  let closing = false;
   const startEars = (download: boolean) => {
+    if (closing) return;
     if (earsWanted()) void ears.start(download).catch((e) => log.warn("ears:", (e as Error).message));
     else if (ears.status.state !== "off") ears.stop();
   };
@@ -234,6 +236,7 @@ export function startServer(o: ServerOptions) {
   let mindReady = false;
   const mindBySelf = () => !!o.desktop && !process.env.ADA_SMOKE && (process.env.ADA_STORE !== "1" || config.get().setupDone);
   const syncMind = (get = false) => {
+    if (closing) return;
     if (config.get().mind.on && !process.env.ADA_SMOKE) void mind.start(get || mindBySelf()).catch((e) => log.warn("mind:", (e as Error).message));
     else if (mind.status.state !== "off") (mind.stop(), (mindReady = false), cortex.refresh());
   };
@@ -1724,6 +1727,7 @@ export function startServer(o: ServerOptions) {
   });
 
   const shutdown = () => {
+    closing = true;
     ears.stop();
     clearInterval(mindClock);
     mind.flush();

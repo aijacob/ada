@@ -1,3 +1,4 @@
+import { PLATFORM_TOOLS } from "../dist/server/platform/tools.js";
 // The weather, the live map's groups, and the window settings the desktop app keeps. No network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -56,6 +57,7 @@ test("every ability on the live map is real, and every tool is on it once", () =
   // these pass the talk between characters: they light the characters themselves
   const missing = Object.keys(TOOL_DEFS).filter((t) => !listed.includes(t) && !["handoff", "consult", "get_time"].includes(t));
   assert.deepEqual(missing, []);
+  assert.deepEqual(Object.keys(PLATFORM_TOOLS).filter((t) => !listed.includes(t)), []);
 });
 
 test("the window's settings outlive a restart", async () => {

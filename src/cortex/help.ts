@@ -19,7 +19,7 @@ export const HELP: HelpTopic[] = [
     id: "start",
     title: "What ADA can do",
     keys: ["what can you do", "help", "features", "abilities", "commands", "capabilities", "start", "getting started"],
-    say: "I can talk with you, remember what matters, open and find files, browse, read your calendar and email, send messages when you say so, and use the mouse and keyboard on your screen. Ask how any of that works.",
+    say: "I can talk with you, remember what matters, open and find files, browse, read your calendar and email, send messages when you say so, control this computer by voice, look after your home, follow the news, and put a team on bigger jobs. Ask how any of that works.",
     body: `Talk to ADA with Ctrl+Shift+Space (summon) or Ctrl+Alt+Space (push to talk, stays out of the way).
 She can: find, open, read and create files; open apps and websites; search the web; read your calendar and email; draft and send email and WhatsApp messages (always asking first); look at your screen and click, type and scroll for you; schedule reminders and background jobs; hand coding jobs to Claude Code, Codex or Gemini CLI; and remember things across days.
 Say "what did I miss" after a break, "repeat that" to hear the last reply again, and "help with <topic>" for any of the pages here.`,
@@ -142,6 +142,86 @@ Nothing on this computer is opened to the internet; ADA asks Telegram for messag
 Unlocking, opening doors and gates, and switching an alarm off always ask first.`,
   },
   {
+    id: "you",
+    title: "Someone to talk to",
+    keys: ["talk to", "companion", "vent", "open up", "sad", "lonely", "stressed", "anxious", "mood", "journal", "breathing", "calm", "therapy", "advice", "honest"],
+    say: "Just talk to me. I listen first, I say it when I think you're wrong, and I can take you through breathing, a thought that won't let go, or a bad night. I'm not a therapist or a doctor, and I say so when you need one.",
+    body: `Say it however it comes: "work was awful", "I had a row with my sister", "I just need to vent", "tell me honestly, is this a bad idea?". She listens, asks one thing at a time, and disagrees when she has a reason to, with the reason.
+Things she can do with you: slow breathing, grounding, sorting a worry, looking at a thought from outside, a plan for a hard conversation, a bad night, a mood log, a journal, and the questionnaires doctors use for low mood (PHQ-9) and anxiety (GAD-7). Those are screening tools, not a diagnosis.
+Also lighter things: stories, riddles, trivia, hangman, would you rather.
+She is a program, not a therapist or a doctor. When something sounds dangerous she stops everything else and gives you the emergency number and a crisis line for your country, and stays with you.
+You (the heart in the top bar): mood, journal, health and how she is with you. All of it stays in a file on this computer, and what you say in a hard moment is never used to learn from.`,
+  },
+  {
+    id: "health",
+    title: "Medicines and health questions",
+    keys: ["medicine", "tablet", "dose", "side effects", "symptoms", "doctor", "health", "first aid", "appointment"],
+    say: "Ask what a medicine is for, what a condition means, or for first aid. I read you the official label or a plain-language medical page, and I never work out a dose for you.",
+    body: `"What is metformin for?", "side effects of amoxicillin", "can I take ibuprofen with paracetamol?" read the official US label (openFDA). "What does high cholesterol mean?" reads MedlinePlus. "How do I treat a burn?" gives first aid steps that work with no internet.
+Add your medicines under You, Health, for reminders; tell her "I took my tablets" and she keeps track. "Make a page for my doctor" puts together what you've logged and what to ask.
+She doesn't diagnose and doesn't work out doses: that is for your label, a pharmacist or your doctor. Warning signs (chest pain, trouble breathing, a stroke, a bad reaction) go straight to the emergency number.`,
+  },
+  {
+    id: "world",
+    title: "The world: news, events, planes, public cameras",
+    keys: ["world", "globe", "earthquake", "storm", "volcano", "wildfire", "flood", "space station", "planes", "traffic camera", "public camera", "world news", "headlines"],
+    say: "Ask what's happening in the world, whether there was an earthquake, where the space station is, what's flying over you, or for a camera in a city. Say show me the globe to see it all.",
+    body: `News: "what's happening in the world?", "any news on the election?", "tell me more about the second one". Headlines come from many publishers at once, and she says which.
+Events: "any earthquakes today?", "is there a storm near Manila?", "which volcanoes are erupting?", "did you feel that?". They come from USGS, NOAA, GDACS and NASA, with the time they were measured.
+"Show me the globe" puts it all on a globe you can turn. "Where is the space station?", "when can I see it?", "what's flying over me?", "show me a camera in Tokyo", "next camera".
+"Watch over Kochi for floods" and she tells you if something happens there. "Which places are you watching?", "stop watching Kochi".
+In an emergency, follow your local authorities; these feeds can be late or miss things.`,
+  },
+  {
+    id: "homecams",
+    title: "Cameras and devices at home",
+    keys: ["cctv", "camera at home", "door camera", "front door", "garden camera", "doorbell", "security camera", "hue", "shelly", "tasmota", "wled", "smart plug", "driveway"],
+    say: "Connect your cameras and lights in Settings, Home and phone. Then ask who's at the door, show me the garden, or did anyone come by. I can tell that somebody is there, never who it is.",
+    body: `Settings › Home & phone › Cameras: ADA looks for cameras on your own network (ONVIF), or paste a camera's RTSP or snapshot address. The name and password you type stay on this computer and are never shown again.
+"Show me the garden", "who's at the front door?", "is there a car in the driveway?", "did anybody come by while I was out?", "tell me if someone comes to the gate". Pictures are looked at on this computer; she can tell people, cars and animals, never who somebody is.
+Lights and plugs: Philips Hue, Shelly, Tasmota and WLED are found and spoken to directly, with no cloud: "desk lamp blue", "fan on for ten minutes", "good night". Everything else works through Home Assistant (see Smart home).
+Tell people in your home, and visitors where the law asks for it, that there are cameras.`,
+  },
+  {
+    id: "mind",
+    title: "Her mind: what she learns and remembers",
+    keys: ["mind", "learn", "learning", "neural", "network", "train", "training", "import chats", "chatgpt export", "old chats", "whatsapp export", "remember everything", "earlier chats"],
+    say: "I keep everything we say, find it again by what it means, and learn from it while you're away. Drop your chats from ChatGPT, Claude, WhatsApp and others under Mind and I'll know those too.",
+    body: `Mind › Learning (the small network in the top bar).
+She remembers: every conversation with her, and every chat you bring in. "What did I say about the boiler?", "find the chat where we talked about the houseboat", "search my WhatsApp chats for the address". She finds things by meaning, so you don't need the exact words.
+Bring in chats: ask each app for your data (Settings, Export data in ChatGPT and Claude; Google Takeout for Gemini; Export chat in WhatsApp; Telegram Desktop; Discord's data request) and drop the file in. It is read on this computer and sent nowhere. She can also watch a folder, or read the coding agents' own records.
+She learns: a network of 1.5 million numbers, hers alone, studies what you ask for and what you liked, when the computer is idle. A new version is kept only if it does better on things it was never shown. It guesses which ability you mean and which memories matter; the brain still writes the answers.
+The thumbs under an answer teach her too. "Save as a training file" gives you your conversations in the form other tools use to teach a model. Forget one source or everything there, any time.
+Moments that were hard for you are never learned from.`,
+  },
+  {
+    id: "skills",
+    title: "Skill library",
+    keys: ["skill", "skills", "library", "playbook", "make a skill", "teach you"],
+    say: "I have a library of tested ways to do things, like planning a trip, a hard message or a weekly review, and I pick the right one myself. Say make a skill out of this and I'll add one of yours.",
+    body: `Mind › Skills. A skill is how to do one kind of thing well, written in plain words. More than fifty come with ADA; she picks one by herself, or ask for it: "use the packing list skill".
+Your own: "make a skill out of what we just did", or write one under Mind › Skills. Change a copy of any of hers.
+From elsewhere: paste a GitHub link to a folder of skills in the common SKILL.md form. You see each one first, with a warning if it tries to give orders. Skills are words, not programs, and can't do more than you allow her.`,
+  },
+  {
+    id: "team",
+    title: "The team of specialists",
+    keys: ["team", "specialist", "specialists", "agents", "researcher", "helpers", "sub-agent", "experts"],
+    say: "For bigger jobs I have a team: researcher, analyst, planner, critic and more. Say put the team on finding us a flat, or ask the researcher what heat pumps cost.",
+    body: `Mind › Team. "Put the team on planning my mother's visit": ADA splits the job between a few specialists, lets them work side by side, has the result questioned, and comes back with one answer. "Ask the researcher what heat pumps cost" goes to one of them.
+Twenty-seven come with her. Add more from an open collection of thousands of roles on Hugging Face (public domain), from a GitHub link, or write your own. Those you bring in can look things up and nothing else: they can't touch your computer, files or messages.
+A team needs a brain connected and uses it more than a normal question does.`,
+  },
+  {
+    id: "quality",
+    title: "How well she does",
+    keys: ["quality", "score", "checks", "mistakes", "practice", "traces", "which brain is best", "slow answers"],
+    say: "I look over my own answers: did I really do what I said, are the numbers from what I read, was I quick. See it under Mind, Quality, and let a brain practise there to see how good it is.",
+    body: `Mind › Quality. Every answer gets a score on this computer: did she do what she claimed, do the numbers come from what she read, did she admit it when something failed, how long until the first word. A mistake that keeps coming back becomes a reminder to herself, which is dropped again if it doesn't help.
+Pages, mails and files that try to give her orders are caught before a brain reads them, and she tells you.
+Practice: eighteen made-up people talk to a brain you choose, and you see what it gets right. Nothing is really opened or sent.`,
+  },
+  {
     id: "undo",
     title: "Undo",
     keys: ["undo", "put it back", "take that back", "restore", "wrong file"],
@@ -207,11 +287,15 @@ Every job asks first. It runs in the background with that agent's own permission
   },
   {
     id: "buddy",
-    title: "Desktop buddy",
-    keys: ["buddy", "figure", "walk", "desktop figure", "mascot", "sprite", "shimeji", "pet"],
-    say: "Turn on the desktop buddy from the tray menu. A small ADA walks along the bottom of your screen, climbs the edges, sits and naps, and lights up when I listen or speak.",
-    body: `Tray menu › Desktop buddy. Drag her anywhere; double-click opens ADA; right-click for Settings, Hide, or Import a sprite pack.
-Sprite packs: a folder of PNG frames. Shimeji-style packs (shime1.png … shime46.png) work as they are, or name frames stand, walk1, walk2, sit, climb1, climb2, sleep.`,
+    title: "ADA on your desktop",
+    keys: ["buddy", "desktop figure", "character", "walk", "mascot", "sprite", "shimeji", "pet", "the cat", "your cat", "on my desktop"],
+    say: "I live just above your taskbar with my cat. We walk about, sit, nap and play while you work, and I step aside while my full window is open. Drag me anywhere, double-click me to open my window, or right-click me for more.",
+    body: `When ADA's full window isn't in front, she and her cat live along the bottom of the screen. Clicks go through everywhere except on the two of them.
+Point at her and she looks at you; click her, or pick her up and put her down anywhere, also on another screen. Stroke the cat. Move the mouse quickly along the floor and the cat hunts it. Double-click ADA to open her window.
+Say "wave", "dance", "twirl", "jump", "sit down", "take a nap", "come here", "go for a walk", "play with your cat", "blow me a kiss", "cheer me up".
+When she talks, her mouth makes the sounds she is saying: her own voice tells her exactly when each one comes.
+Right-click for her size, how much she walks, the cat, and Hide. The tray menu has "ADA on the desktop" to bring her back.
+Your own drawings: right-click, "Use my own sprite pack", and choose a folder of PNG frames. Shimeji-style packs (shime1.png and on) work as they are, or name the frames stand, walk1, walk2, sit, sleep, drag.`,
   },
   {
     id: "short",
@@ -267,7 +351,7 @@ If the computer feels slow: Settings › About › Performance › Light (the de
   {
     id: "faraway",
     title: "Using the computer from across the room",
-    keys: ["across the room", "far away", "from the couch", "from bed", "without touching", "hands off", "numbers", "show numbers", "click number", "voice control", "control my laptop", "shortcuts", "chain", "several steps", "louder"],
+    keys: ["my computer", "my pc", "my laptop", "across the room", "far away", "from the couch", "from bed", "without touching", "hands off", "numbers", "show numbers", "click number", "voice control", "control my laptop", "shortcuts", "chain", "several steps", "louder"],
     say: "Say show numbers and every button gets a number, then say click seven. Shortcuts work by name: new tab, go back, undo, select all, scroll down. Join steps with then: open chrome, then new tab, then type weather and press enter. Say I'm across the room and I'll listen harder and speak up. Say stop any time.",
     body: `Numbers: "show numbers" puts a yellow number on every button, link and box on the screen. Then "click 7", "double click 12" or "right click 3". "Hide numbers" clears them. If ADA can't find something by its name ("click Downloads"), she reads the screen to find the words.
 Shortcuts by name: new tab, close tab, next tab, previous tab, reopen tab, new window, select all, copy, paste, cut, undo, redo, bold, italic, underline, save, find on page, refresh, go back, go forward, zoom in, zoom out, full screen, switch windows, minimise, maximise, close window, show desktop, page up, page down, go to the top, go to the bottom, scroll up, scroll down (a little, a lot).
@@ -280,7 +364,7 @@ From across the room: say "Ada, I'm across the room" (or Settings › Voice › 
     title: "Reminders and timers",
     keys: ["remind", "reminder", "reminders", "timer", "timers", "alarm", "later"],
     say: "Say remind me to call mum in ten minutes, remind me at five pm to stretch, or set a timer for ten minutes. I say it out loud when it's time and keep it in the inbox.",
-    body: `"Remind me to call mum in 10 minutes", "remind me at 5 pm to stretch", "remind me to send the invoice tomorrow at 9:30" and "set a timer for 10 minutes" are set straight away, with any brain, and never ask first. When it's time, ADA says it out loud and puts it in the inbox (Console › Automations lists them). For something that repeats ("every weekday at 9"), ask the same way: that becomes a routine, which asks first.`,
+    body: `"Remind me to call mum in 10 minutes", "remind me at 5 pm to stretch", "remind me to send the invoice tomorrow at 9:30" and "set a timer for 10 minutes" are set straight away, with any brain, and never ask first. When it's time, ADA says it out loud and puts it in the inbox (Console › Automations lists them). A timer rings first. "Wake me at half past six" sets an alarm that keeps ringing until you say "stop" or "snooze". For something that repeats ("every weekday at 9"), ask the same way: that becomes a routine, which asks first.`,
   },
   {
     id: "browse",

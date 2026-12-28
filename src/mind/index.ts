@@ -115,8 +115,10 @@ export class Mind {
   /* ---------------- waking up ---------------- */
 
   /** @param download get the language model (35 MB) if it isn't here */
+  private wanted = false;
   async start(download: boolean) {
     if (!this.on) return this.stop();
+    this.wanted = true;
     if (this.child || this.status.state === "getting") return;
     if (!this.runtime) return this.set("failed", "the part that runs her language model is missing from this build");
     if (!this.installed) {
@@ -127,7 +129,7 @@ export class Mind {
         return this.set("failed", `Her language model didn't arrive: ${(e as Error).message}`);
       }
     }
-    if (this.on) this.spawn();
+    if (this.on && this.wanted) this.spawn();
   }
   private async get() {
     let had = 0;
@@ -188,11 +190,12 @@ export class Mind {
       this.asks.clear();
       if (!this.on || this.status.state === "off") return;
       if (++this.crashes > 3) return this.set("failed", err.split("\n").find((l) => /Error/.test(l)) ?? "it stopped more than once");
-      setTimeout(() => this.on && !this.child && this.spawn(), 2000 * this.crashes).unref?.();
+      setTimeout(() => this.on && this.wanted && !this.child && this.spawn(), 2000 * this.crashes).unref?.();
     });
     child.send({ do: "open", model: this.modelDir, runtime: this.runtime, threads: 1 });
   }
   stop() {
+    this.wanted = false;
     this.set("off", "");
     const c = this.child;
     this.child = null;

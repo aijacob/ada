@@ -152,9 +152,9 @@ export class Cortex {
     this.chains.clear();
     const c = this.config.get();
     const emb = c.memory.embedder === "local" ? undefined : embeddingProvider(c.brains, c.brain.embeddingBrain, c.brain.embeddingModel);
-    // her own language model, when it is awake; else words alone, or the provider asked for
+    // her own language model when it is awake (it runs on this computer too); else words alone, or the provider asked for
     const mind = this.platform?.mind;
-    this.memory.setEmbedder(c.memory.embedder === "provider" && emb ? emb : mind?.ready && c.memory.embedder !== "local" ? mind.embedder : c.memory.embedder === "local" ? undefined : emb);
+    this.memory.setEmbedder(c.memory.embedder === "provider" && emb ? emb : mind?.ready ? mind.embedder : emb);
     void this.memory.reindex().catch((e) => log.warn("reindex failed", e.message));
   }
 
@@ -511,7 +511,7 @@ export class Cortex {
       // Everyday requests: lists, the briefing, the news, your day, the home, undo, and the computer itself. No model needed.
       const known = cfg.hands.contacts.flatMap((p) => [p.name, ...p.aliases]);
       const day = pass || pick ? null : this.daily(routing.text, cfg, from) ?? this.everyday(saying(routing.text, { apps: cfg.hands.apps, contacts: known }), cfg);
-      if (day && this.permission(day.name, day.args, cfg) !== "deny") {
+      quick: if (day && this.permission(day.name, day.args, cfg) !== "deny") {
         const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
         const me = id ? castMap.get(id) : undefined;
         if (id && me) {
@@ -519,6 +519,8 @@ export class Cortex {
           emit({ type: "speaking", turnId, characterId: id });
           const may = this.permission(day.name, day.args, cfg) === "allow" || (await this.requestApproval(emit, id, ctrl.signal, PLATFORM_TOOLS[day.name]?.name.replace(/_/g, " ") ?? day.name, routing.text));
           const { result, ok } = may ? await this.quickly(day, { me, emit, signal: ctrl.signal, turnId, sceneId, session: s, cast }, cfg) : { result: "Okay, I left it.", ok: false };
+          // the quick way didn't get there, and a brain that can look might: on it goes
+          if (!ok && may && day.name === "describe_screen" && !this.brain(me).offline) break quick;
           const say = stripExpressions(speakResult(day.name, result));
           emit({ type: "token", turnId, characterId: id, text: say });
           emit({ type: "reply", turnId, characterId: id, text: say });
@@ -1127,7 +1129,7 @@ export class Cortex {
     let now = "";
     let out = "";
     if (cfg.platform.knowledgeContext && p.knowledge.count && utterance.trim().length > 6) {
-      const hits = await p.knowledge.search(utterance, 3, 0.15).catch(() => []);
+      const hits = await p.knowledge.search(utterance, 3, p.mind.ready ? 0.16 : 0.12).catch(() => []);
       if (hits.length) {
         trace(`${hits.length} passages · top: ${hits[0].title}`);
         now = `From the user's knowledge base (use if relevant, and cite the source as [Title]):\n${hits.map((h) => `[${h.title}] ${truncate(h.text, 700)}`).join("\n---\n")}`;

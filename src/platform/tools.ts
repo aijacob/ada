@@ -76,6 +76,21 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
       required: ["action"],
     },
   },
+  medicine_info: {
+    name: "medicine_info",
+    description: "The official label of a medicine: what it is for, who should check with a doctor first, what not to mix it with. Shown with its source. Never work out a dose for anyone.",
+    parameters: { type: "object", properties: { name: { type: "string", description: "The medicine, brand or generic." } }, required: ["name"] },
+  },
+  health_info: {
+    name: "health_info",
+    description: "A plain-language page about a condition, symptom or test from MedlinePlus (US National Library of Medicine), with its link.",
+    parameters: { type: "object", properties: { topic: { type: "string" } }, required: ["topic"] },
+  },
+  doctor_page: {
+    name: "doctor_page",
+    description: "One page for the user to take to a doctor's appointment, from their own health log, medicines and moods, saved as a Word document.",
+    parameters: { type: "object", properties: { reason: { type: "string", description: "What the appointment is about, in the user's words." } } },
+  },
   tell_joke: {
     name: "tell_joke",
     description: "A joke, or a line of motivation.",

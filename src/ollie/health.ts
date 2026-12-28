@@ -170,7 +170,7 @@ export class Health {
     const L: string[] = [`# For my appointment`, "", `${o.name ? `${o.name}. ` : ""}Prepared ${d(Date.now())} from my own notes, covering the last ${days} days. Nothing here is a diagnosis.`, ""];
     L.push("## What I want to talk about", "", o.reason ? `- ${cap(o.reason)}` : "- ", "- When it started: ", "- What makes it better or worse: ", "- What I've tried: ", "- What worries me most: ", "");
     const sy = j.symptoms.filter((s) => s.at > since);
-    if (sy.length) L.push("## What I've logged", "", "| Date | What | 0 to 10 |", "| --- | --- | --- |", ...sy.slice(0, 60).map((s) => `| ${d(s.at)} | ${s.what.replace(/\|/g, "/")} | ${s.level ?? ""} |`), "");
+    if (sy.length) L.push("## What I've logged", "", ...sy.slice(0, 60).map((s) => `- ${d(s.at)}: ${s.what}${s.level !== undefined ? `, ${s.level} out of 10` : ""}`), "");
     if (j.medicines.length) L.push("## What I take", "", ...j.medicines.map((m) => `- ${m.name}, ${listed(m.times.map(spoken))}${m.note ? `. ${m.note}` : ""}`), "");
     const mo = j.moods.filter((m) => m.at > since);
     if (mo.length) L.push("## Mood", "", `- Average ${(mo.reduce((a, m) => a + m.score, 0) / mo.length).toFixed(1)} out of 10 over ${mo.length} notes`, "");
@@ -179,6 +179,28 @@ export class Health {
     L.push("## Questions to ask", "", "- What do you think this could be, and what else could it be?", "- Do I need any tests?", "- What are my options, and what happens if I wait?", "- What should make me come back sooner?", "");
     return L.join("\n");
   }
+}
+
+/** Asking for the official text about a medicine or a condition, or for the page for the doctor. */
+export function healthAsk(text: string): { name: string; args: Record<string, unknown> } | null {
+  const p = plain(text);
+  let m = /^(?:show|read|open|get|find|look up|give)(?: me)? (?:the )?(?:official )?(?:label|leaflet|medicine (?:info|information)|drug (?:info|label)|(?:info|information) (?:on|about) the medicine)(?: (?:for|of|on|about))? (.{2,50})$/i.exec(p) ?? /^(?:what are the )?side effects of (?:the )?(.{2,40})$/i.exec(p);
+  if (m) return { name: "medicine_info", args: { name: m[1].replace(/^(?:my|the)\s+/i, "") } };
+  m = /^(?:look up|tell me about|what does (?:the )?(?:medlineplus|nhs) say about|health (?:info|information) (?:on|about)) (?:the )?(?:condition |disease |illness )(?:called )?(.{2,60})$/i.exec(p) ?? /^(?:what are )?(?:the )?symptoms of (.{2,50})$/i.exec(p);
+  if (m) return { name: "health_info", args: { topic: m[1] } };
+  m = /^(?:make|write|prepare|create|get|do)(?: me)? (?:a |the |my )?(?:page|summary|notes?|list|sheet)(?: of my health| from my health log)? (?:for|to take to) (?:my |the )?(?:doctor|gp|appointment|doctor'?s appointment)(?:(?:'s)? (?:appointment|visit))?(?:[,:]? (?:about|for|because of) (.{3,160}))?$|^(?:help me )?(?:prepare|get ready) (?:me )?for (?:my |the )?(?:doctor'?s |gp )?(?:appointment|visit)(?: (?:with|to) (?:my |the )?(?:doctor|gp))?(?:[,:]? (?:about|because of) (.{3,160}))?$/i.exec(p);
+  if (m) return { name: "doctor_page", args: m[1] || m[2] ? { reason: m[1] ?? m[2] } : {} };
+  return null;
+}
+
+/** "How much ibuprofen can I give my two-year-old?": never answered with a number. Returns the medicine, or "". */
+export function doseAsk(text: string): string | null {
+  const t = plain(text).toLowerCase();
+  if (/\b(caffeine|coffee|water|protein|sugar|salt|sleep|exercise)\b/.test(t)) return null;
+  const m = /\b(?:how (?:much|many)|what(?:'s| is) the (?:right |correct |max(?:imum)? |safe )?(?:dose|dosage|amount)|(?:max(?:imum)?|right|correct|safe) (?:dose|dosage|amount)|what dose|can i (?:give|take) (?:two|2|three|3|four|4|more|double|another))\b(.*)$/.exec(t);
+  if (!m) return null;
+  const med = /\b(ibuprofen|paracetamol|acetaminophen|panadol|tylenol|calpol|nurofen|brufen|advil|aspirin|naproxen|antihistamines?|cetirizine|loratadine|melatonin|cough (?:syrup|medicine)|codeine|tramadol|diclofenac|voltaren|amoxicillin|antibiotics?|benadryl|zyrtec|claritin|omeprazole|metformin|insulin|xanax|valium|diazepam|sertraline|prozac|painkillers?|medicine|tablets?|pills?|sleeping (?:pills?|tablets?)|iron tablets?|vitamin [a-e]\d*)\b/.exec(t);
+  return med ? med[1] : null;
 }
 
 /* ---------- public sources ---------- */

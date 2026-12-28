@@ -7,6 +7,7 @@ import { doneAsk, listAsk, type Lists } from "../platform/lists.js";
 import { dayAsk } from "../platform/timeline.js";
 import { watchAsk } from "../platform/watch.js";
 import { briefAsk } from "./briefing.js";
+import { healthAsk } from "../ollie/health.js";
 
 /**
  * Everyday requests that need no brain: lists, the briefing, the news, your day, page watching, the
@@ -49,6 +50,8 @@ export function dayReflex(text: string, c: DayContext): Step | null {
 
   const b = birthdayAsk(text);
   if (b) return { name: "birthdays", args: { ...b } };
+  const health = healthAsk(text);
+  if (health) return health;
   const cheer = cheerAsk(text);
   if (cheer) return { name: "tell_joke", args: { kind: cheer === "joke" ? "joke" : "motivation" } };
 

@@ -1,5 +1,6 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
 import type { CharacterStore } from "../characters.js";
 import type { ConfigStore } from "../config.js";
 import { DESKTOP_TOOLS, GUIDE_BLOCKED, runHand, type HandContext } from "../hands/index.js";
@@ -47,14 +48,14 @@ import { runBirthday } from "../platform/birthdays.js";
 import { dayReflex, type Step } from "./day.js";
 import { routineLike } from "./habits.js";
 import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
-import { statSync } from "node:fs";
 import { AgentRunner, detectAgents, gist, pickAgent, resolveProject } from "../hands/agents.js";
 import { describeSchedule, type Schedule, type WorkflowStep } from "../platform/automation.js";
 import { runShell, screenCommand } from "../platform/screen.js";
 import type { Permission } from "../config.js";
 import type { ToolDef } from "../providers/types.js";
-import { existsSync } from "node:fs";
+import { docx } from "../hands/docx.js";
+import { healthTopic, labelText, medicineLabel } from "../ollie/health.js";
+import type { Say } from "../ollie/types.js";
 
 export type Emit = (e: CortexEvent) => void;
 
@@ -71,6 +72,8 @@ const scopeOf = (id: string) => `character:${id}`;
 const MAX_TOOL_ROUNDS = 5;
 const MAX_HANDOFFS = 2;
 const APPROVAL_TIMEOUT = 90_000;
+/** The end of a sentence in a stream, with the space after it. */
+const SENTENCE = /[.!?…]+["'”’)\]]*\s+|\n+/;
 /** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
 const QUICK_REFLEXES = new Set(["set_reminder", "get_weather", "wait", "show_numbers", "hide_numbers", "click_number", "scroll", "open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
 /** The tools a model on this computer gets: everyday PC work, kept short so it stays quick. */
@@ -81,6 +84,7 @@ const LOCAL_TOOLS = new Set([
   "remember", "recall", "get_time", "get_weather", "handoff", "ada_help",
   // only offered when set up: the knowledge base, skills, the inbox and scheduling
   "search_knowledge", "use_skill", "add_to_inbox", "schedule_task", "set_reminder", "lists", "smart_home",
+  "medicine_info",
 ]);
 /** File things ADA does that "undo that" can put back. */
 const FILE_TOOLS = new Set(["create_file", "create_folder", "move_file", "delete_file"]);
@@ -342,6 +346,18 @@ export class Cortex {
         return void this.sayLine(emit, speaker, answer === "no" ? o.no() : await Promise.resolve(o.yes()).catch((e: Error) => `That didn't work: ${e.message}.`));
       }
     }
+    // Safety and first aid come before everything else, and no brain is asked: see src/ollie/safety.ts
+    const care = this.platform?.companion;
+    const urgent = care?.guard(text);
+    if (urgent) {
+      this.interrupt(sceneId);
+      const s0 = this.session(sceneId);
+      const id = s0.active && scene.characters.includes(s0.active) ? s0.active : scene.characters[0];
+      const turnId = newId("t_");
+      emit({ type: "route", turnId, speakers: [id], reason: "looking after you" });
+      this.careSays(sceneId, id, turnId, urgent, emit, from, text);
+      return emit({ type: "done", turnId });
+    }
     const sp = this.session(sceneId);
     const voiceCfg = this.config.get().voice;
     const who = () => sp.active ?? scene.characters[0];
@@ -400,7 +416,8 @@ export class Cortex {
     const castMap = new Map(cast.map((c) => [c.id, c]));
     const cfg = this.config.get();
 
-    s.turns.push({ id: turnId, speaker: "user", text, ts: Date.now() });
+    const earlier = s.turns.filter((t) => t.speaker === "user").slice(-10).map((t) => t.text);
+    s.turns.push({ id: turnId, speaker: "user", text, ts: Date.now(), ...(care?.sensitive(text) ? { hush: true } : {}) });
     this.save(sceneId);
 
     try {
@@ -421,8 +438,22 @@ export class Cortex {
         }
       }
 
+      // The companion: whatever is in progress (a check-in, an exercise, a talk), then clear requests for one.
+      // `pass` hands the talking to the brain, with what to do.
+      let pass = "";
+      const first = routing.speakers[0] ?? s.active ?? cast[0]?.id;
+      if (care && first) {
+        const c = care.ask(routing.text, !this.brain(castMap.get(first)).offline);
+        if (c?.pass) pass = c.pass;
+        else if (c) {
+          emit({ type: "route", turnId, speakers: [first], reason: "companion" });
+          this.careSays(sceneId, first, turnId, c, emit, from);
+          return;
+        }
+      }
+
       // Everyday requests: lists, the briefing, the news, your day, the home, undo. No model needed.
-      const day = this.daily(routing.text, cfg, from);
+      const day = pass ? null : this.daily(routing.text, cfg, from);
       if (day && this.permission(day.name, day.args, cfg) !== "deny") {
         const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
         const me = id ? castMap.get(id) : undefined;
@@ -444,7 +475,7 @@ export class Cortex {
       }
 
       // Body commands are handled instantly, no model needed.
-      const body = parseBodyCommand(routing.text);
+      const body = pass ? null : parseBodyCommand(routing.text);
       if (body) {
         const who = (routing.speakers.length ? routing.speakers : [s.active ?? cast[0]?.id]).filter(Boolean) as string[];
         emit({ type: "route", turnId, speakers: who, reason: "body command" });
@@ -461,7 +492,7 @@ export class Cortex {
       }
 
       // Spoken mode switches: guide, dry run, live, drive, background.
-      const toggle = cfg.hands.enabled ? pilotToggle(routing.text) : null;
+      const toggle = cfg.hands.enabled && !pass ? pilotToggle(routing.text) : null;
       if (toggle) {
         const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
         if (id) {
@@ -477,7 +508,7 @@ export class Cortex {
       }
 
       // Instant commands ("next tab", "scroll down", "undo"): straight to the keyboard, no model.
-      const instant = cfg.hands.enabled ? instantCommand(routing.text) : null;
+      const instant = cfg.hands.enabled && !pass ? instantCommand(routing.text) : null;
       if (instant && this.permission(instant.tool, instant.args, cfg) !== "deny") {
         const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
         if (id) {
@@ -502,7 +533,7 @@ export class Cortex {
       // Clear PC requests ("open chrome", "take a screenshot", "next song") act straight away,
       // whatever brain is answering: no waiting on a model, and they work with no model at all.
       // anything that would send, pay or delete goes the long way, through its approval
-      const found = cfg.hands.enabled ? reflexes(routing.text, cfg.hands.apps) : [];
+      const found = cfg.hands.enabled && !pass ? reflexes(routing.text, cfg.hands.apps) : [];
       const fine = (r: { name: string; args: Record<string, unknown> }) => QUICK_REFLEXES.has(r.name) && this.permission(r.name, r.args, cfg) === "allow" && !riskOf(r.name, r.args as Record<string, any>);
       // several steps said together run only if every one of them can run straight away
       const chained = found.length > 1 && found.every((r) => r.chain);
@@ -540,6 +571,18 @@ export class Cortex {
         }
       }
 
+      // no brain at all: she listens herself
+      if (care && first && !pass && !found.length) {
+        const chain = this.brain(castMap.get(first));
+        await chain.preflight();
+        const heard = chain.offline ? care.listen(routing.text, earlier) : null;
+        if (heard) {
+          emit({ type: "route", turnId, speakers: [first], reason: "listening" });
+          this.careSays(sceneId, first, turnId, heard, emit, from);
+          return;
+        }
+      }
+
       emit({ type: "route", turnId, speakers: routing.speakers, reason: routing.reason });
       const queue = [...routing.speakers];
       const spoken = new Set<string>();
@@ -557,6 +600,7 @@ export class Cortex {
           sceneId,
           turnId,
           utterance: routing.text,
+          care: { earlier, pass },
           session: s,
           me,
           cast,
@@ -592,6 +636,44 @@ export class Cortex {
       desk.orb(desk.isStopped() ? "paused" : ctrl.signal.aborted ? "idle" : "done");
       emit({ type: "done", turnId });
     }
+  }
+
+  /** Something the companion says herself, in full, with what comes with it (choices, numbers, an exercise). */
+  private careSays(sceneId: string, id: string, turnId: string, c: Say & { beat?: number }, emit: Emit, from: "window" | "phone", said?: string) {
+    const s = this.session(sceneId);
+    const care = this.platform!.companion;
+    const hush = c.safety || care.safety.active ? { hush: true } : {};
+    if (said !== undefined) s.turns.push({ id: turnId, speaker: "user", text: said, ts: Date.now(), ...hush });
+    emit({ type: "speaking", turnId, characterId: id, full: true, pace: care.pace });
+    if (c.mood) emit({ type: "expression", turnId, characterId: id, kind: "mood", value: c.mood });
+    // on the phone there is nothing to tap and nobody to keep time, so it all goes in the message
+    const text = from === "phone" ? [c.text, ...(c.beats ?? []).map((b) => b.text), c.breathe ? `In for ${c.breathe.in}${c.breathe.hold ? `, hold for ${c.breathe.hold}` : ""}, out for ${c.breathe.out}${c.breathe.rest ? `, wait for ${c.breathe.rest}` : ""}. Six times, slowly.` : "", c.then?.text ?? ""].filter(Boolean).join("\n\n") : c.text;
+    emit({ type: "token", turnId, characterId: id, text });
+    emit({ type: "reply", turnId, characterId: id, text });
+    if (from === "window") this.careExtras(id, c, emit);
+    s.turns.push({ id: turnId, speaker: id, text, ts: Date.now(), ...hush });
+    s.active = id;
+    this.save(sceneId);
+    desk.orb("done");
+  }
+  private careExtras(id: string, c: Say & { beat?: number }, emit: Emit) {
+    const care = this.platform!.companion;
+    emit({
+      type: "care",
+      characterId: id,
+      open: care.open,
+      ...(c.safety ? { safety: true } : {}),
+      ...(c.choices ? { choices: c.choices } : {}),
+      ...(c.card ? { card: care.help.card() } : {}),
+      ...(c.beats ? { beats: c.beats } : {}),
+      ...(c.then ? { then: { text: c.then.text, choices: c.then.choices } } : {}),
+      ...(c.breathe ? { breathe: c.breathe } : {}),
+      ...(c.beat ? { beat: c.beat } : {}),
+    });
+  }
+  /** "Stop", or the window says an exercise was closed. */
+  careStop() {
+    this.platform?.companion.quiet();
   }
 
   /**
@@ -664,6 +746,8 @@ export class Cortex {
     headless?: string;
     turnId: string;
     utterance: string;
+    /** what they said before, and an instruction from the companion for this reply */
+    care?: { earlier: string[]; pass: string };
     session: Session;
     me: Character;
     cast: Character[];
@@ -680,7 +764,7 @@ export class Cortex {
     const scopes = this.scopesFor(me);
     const castMap = new Map(cast.map((c) => [c.id, c]));
 
-    emit({ type: "speaking", turnId, characterId: me.id });
+    const care = a.care && !a.headless ? this.platform?.companion : undefined;
     const t0 = Date.now();
     // what's on the screen and the computer's knowledge are read while memory is searched, not after
     const pcEarly = this.platformContext(a.utterance, cfg, !!a.headless, (detail) => emit({ type: "trace", turnId, characterId: me.id, stage: "knowledge", detail }));
@@ -744,6 +828,12 @@ export class Cortex {
     // the system prompt stays the same from turn to turn (a local model then reuses its work on
     // it); what changes each turn rides along with the newest message instead
     let system = systemPrompt({ me, others, memories: [], summary: "", turns: s.turns, now: new Date(), handoffFrom: a.handoffFrom });
+    // how she is with people, and what this message needs: see src/ollie
+    const small = !!nextBrain && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(nextBrain.baseUrl) && smallModel(nextBrain.model);
+    const plan = care ? care.plan(a.utterance, a.care!.earlier, { small }) : [];
+    if (care) system += `\n\n${care.system(small)}`;
+    emit({ type: "speaking", turnId, characterId: me.id, ...(care?.reader.plan?.personal ? { full: true, pace: care.pace } : {}) });
+    if (care?.reader.plan?.personal) emit({ type: "expression", turnId, characterId: me.id, kind: "mood", value: (care.reader.mood.current?.valence ?? 0) < 0 ? "concerned" : "calm" });
     const pc = await pcEarly;
     system += pc.fixed;
     const extra: string[] = [];
@@ -764,6 +854,9 @@ export class Cortex {
     if (a.headless) system += `\n\nYou are working in the background (${a.headless}); the user is not watching. Use tools as needed, then reply in plain prose for their inbox: what you did and what you found. No expression tags.`;
     if (reflexResults.length)
       extra.push(`You already did this for the user's latest message. Tell them the result naturally and briefly (summarise lists, don't read paths aloud unless asked):\n${reflexResults.map((r) => `[${r.name}] ${truncate(r.result, 2500)}`).join("\n")}`);
+    // last, so it is the freshest thing the brain has read
+    if (a.care?.pass) extra.push(a.care.pass);
+    else extra.push(...plan);
     const messages: ChatMessage[] = withContext([{ role: "system", content: system }, ...transcript(s.turns.slice(-cfg.memory.workingTurns), me, castMap)], turnContext({ memories, summary: s.summary, now: new Date(), extra }));
     const hint: OfflineHint = {
       name: me.name,
@@ -779,13 +872,23 @@ export class Cortex {
     let spoken = "";
     let announced = "";
     for (let round = 0; round < MAX_TOOL_ROUNDS && !signal.aborted; round++) {
-      const parser = new ExpressionParser(
-        (t) => {
-          spoken += t;
-          emit({ type: "token", turnId, characterId: me.id, text: t });
-        },
-        (kind, value) => emit({ type: "expression", turnId, characterId: me.id, kind, value }),
-      );
+      const out = (t: string) => {
+        spoken += t;
+        emit({ type: "token", turnId, characterId: me.id, text: t });
+      };
+      // about how they feel, or their health: each sentence is checked before it is said
+      let held = "";
+      const checked = (t: string) => {
+        held += t;
+        for (let m = SENTENCE.exec(held); m; m = SENTENCE.exec(held)) {
+          const one = held.slice(0, m.index + m[0].length);
+          held = held.slice(one.length);
+          const ok = care!.sentence(one);
+          if (ok) out(ok);
+        }
+      };
+      const check = !!care?.checking;
+      const parser = new ExpressionParser(check ? checked : out, (kind, value) => emit({ type: "expression", turnId, characterId: me.id, kind, value }));
       const res = await chain.stream(
         messages,
         {
@@ -803,6 +906,7 @@ export class Cortex {
         (d) => parser.push(d),
       );
       parser.end();
+      if (held.trim() && care!.sentence(held)) out(held);
       if (!res.toolCalls.length) break;
       if (spoken && !/\s$/.test(spoken)) {
         spoken += " ";
@@ -820,9 +924,23 @@ export class Cortex {
       }
     }
 
+    if (care && !signal.aborted) {
+      // the brain said nothing usable to someone who opened up: she answers herself
+      if (!stripExpressions(spoken).trim() && !a.care!.pass) {
+        const own = care.listen(a.utterance, a.care!.earlier);
+        if (own) (spoken = own.text), emit({ type: "token", turnId, characterId: me.id, text: own.text });
+      }
+      const add = a.care!.pass ? "" : care.closing(stripExpressions(spoken));
+      if (add) {
+        const t = `${spoken && !/\s$/.test(spoken) ? " " : ""}${add}`;
+        spoken += t;
+        emit({ type: "token", turnId, characterId: me.id, text: t });
+      }
+    }
     const final = stripExpressions(spoken).trim() || "…";
     emit({ type: "reply", turnId, characterId: me.id, text: final });
-    s.turns.push({ id: turnId, speaker: me.id, text: final, ts: Date.now() });
+    s.turns.push({ id: turnId, speaker: me.id, text: final, ts: Date.now(), ...(care?.safety.active ? { hush: true } : {}) });
+    if (care && !signal.aborted && (care.open || care.reader.plan?.personal)) this.careExtras(me.id, { text: "" }, emit);
   }
 
   /** Run a custom command's steps in order, then speak. */
@@ -885,7 +1003,7 @@ export class Cortex {
     if (p.skills().length) names.push("use_skill");
     if (!headless) names.push("delegate", "start_loop");
     if (!headless && p.automation) names.push("set_reminder", "schedule_task");
-    names.push("lists", "get_news", "briefing", "birthdays");
+    names.push("lists", "get_news", "briefing", "birthdays", "medicine_info", "health_info", "doctor_page");
     if (cfg.discord.on) names.push("my_server", ...(headless ? [] : ["post_to_server"]));
     if (!headless) names.push("watch_page", "undo_last");
     if (cfg.day.timeline.on) names.push("my_day");
@@ -1068,7 +1186,8 @@ export class Cortex {
       inbox: p?.inbox.unread() ?? 0,
       news: news?.items.map((n) => n.title.replace(/\s+[-|]\s+[^-|]{2,40}$/, "")),
     };
-    return composeBrief(parts);
+    const ask = p?.companion.followUp();
+    return `${composeBrief(parts)}${ask ? ` ${ask}` : ""}`;
   }
 
   private async dispatch(
@@ -1109,6 +1228,30 @@ export class Cortex {
       }
       case "birthdays":
         return runBirthday(p.birthdays, args);
+      case "medicine_info": {
+        const asked = String(args.name ?? "").trim();
+        if (!asked) return "Which medicine?";
+        const f = await medicineLabel(asked).catch(() => undefined);
+        if (f === undefined) return "Couldn't do that: I can't reach the label library just now. Your own packet or a pharmacist has the same information.";
+        return f ? labelText(f, asked, p.companion.help) : `I can't find a label for ${truncate(asked, 40)}. The library is American, so it may go by another name there. A pharmacist can tell you.`;
+      }
+      case "health_info": {
+        const topic = String(args.topic ?? "").trim();
+        if (!topic) return "What about?";
+        const f = await healthTopic(topic).catch(() => undefined);
+        if (f === undefined) return "Couldn't do that: I can't reach MedlinePlus just now.";
+        return f ? `${f.title}: ${truncate(f.summary.split("\n")[0], 320)}\n\n${f.summary}\n\nSource: MedlinePlus.gov, ${f.url}. General information, not advice about you.` : `MedlinePlus has no page called ${truncate(topic, 40)}.`;
+      }
+      case "doctor_page": {
+        const dir = join(homedir(), "Documents", "ADA Health");
+        mkdirSync(dir, { recursive: true });
+        const day = new Date();
+        const base = join(dir, `For my appointment ${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`);
+        let file = `${base}.docx`;
+        for (let i = 2; existsSync(file); i++) file = `${base} (${i}).docx`;
+        writeFileSync(file, docx(p.companion.health.doctorPage({ reason: args.reason ? String(args.reason) : undefined }), ""), { mode: 0o600, flag: "wx" });
+        return `I've put it on one page, with what you've logged and the questions worth asking. Read it through and fill in the gaps before you go.\n\nSaved: ${file}`;
+      }
       case "tell_joke": {
         if (args.kind === "motivation") return lift();
         const j = joke();
@@ -1393,6 +1536,8 @@ export class Cortex {
     const live = !brain.offline;
 
     const exchange = s.turns.filter((t) => t.id === turnId);
+    // a hard moment is never turned into a memory
+    if (exchange.some((t) => t.hush)) return;
     const firstSpeaker = castMap.get(exchange.find((t) => t.speaker !== "user")?.speaker ?? "");
     if (live && exchange.length >= 2 && firstSpeaker?.memory.enabled) {
       const scope = firstSpeaker.memory.shareWithScene ? SHARED : scopeOf(firstSpeaker.id);
@@ -1408,7 +1553,7 @@ export class Cortex {
 
     const budget = cfg.memory.workingTurns;
     if (s.turns.length > budget * 1.5) {
-      const old = s.turns.slice(0, s.turns.length - budget);
+      const old = s.turns.slice(0, s.turns.length - budget).filter((t) => !t.hush);
       s.summary = live
         ? (await summarize(brain, undefined, s.summary, old, names).catch(() => "")) || naiveSummary(s.summary, old, names)
         : naiveSummary(s.summary, old, names);
@@ -1438,7 +1583,7 @@ export class Cortex {
 }
 
 /** Everyday tools whose details are shown on the screen in full. */
-const DETAIL = new Set(["lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"]);
+const DETAIL = new Set(["medicine_info", "health_info", "doctor_page", "lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"]);
 
 const pickMem = (m: MemoryItem) => ({ id: m.id, text: m.text, kind: m.kind, scope: m.scope, importance: m.importance });
 

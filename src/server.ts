@@ -31,6 +31,8 @@ import { AuditLog } from "./platform/audit.js";
 import { Automation, describeSchedule } from "./platform/automation.js";
 import { Inbox } from "./platform/inbox.js";
 import { Birthdays } from "./platform/birthdays.js";
+import { Companion } from "./ollie/index.js";
+import { countryList } from "./ollie/helplines.js";
 import { badWord, daysUntil, normDiscord, parseDate, sayDate } from "./discord/rules.js";
 import { DiscordServer } from "./discord/server.js";
 import { Lists, listName, runList } from "./platform/lists.js";
@@ -284,7 +286,7 @@ export function startServer(o: ServerOptions) {
             jobs.push(out.ask(e.id, e.title, e.detail).catch((err: Error) => void log.warn("phone:", err.message)));
           } else if (e.type === "approval-closed") phoneAsked.delete(e.id);
           else if (e.type === "tool") {
-            if (/\n\n/.test(e.result) && ["lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"].includes(e.name)) detail = e.result.slice(e.result.indexOf("\n\n") + 2);
+            if (/\n\n/.test(e.result) && ["lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server", "medicine_info", "health_info", "doctor_page"].includes(e.name)) detail = e.result.slice(e.result.indexOf("\n\n") + 2);
             for (const url of e.images ?? []) {
               const shot = shotBytes(url.split("/").pop() ?? "");
               if (shot) (sent = true), jobs.push(out.photo(shot.buf).catch((err: Error) => void log.warn("phone:", err.message)));
@@ -303,7 +305,31 @@ export function startServer(o: ServerOptions) {
       if (!sent) await out.text("Done.");
     },
   });
-  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, broadcastAll: (e) => broadcastAll(e) });
+  // someone to open up to: listening, check-ins, first aid, medicines (src/ollie). It all stays in one file here.
+  let named = "";
+  void memory.recall("the user's name is", { scopes: ["shared"], k: 1, minRelevance: 0.35, touch: false }).then(([w]) => (named = w?.text.match(/(?:name is|called) ([A-Z][\w'-]+)/)?.[1] ?? ""), () => {});
+  const companion = new Companion(o.dataDir, {
+    config: () => config.get().care,
+    setConfig: (p) => (config.update({ care: p } as any), broadcastAll({ type: "changed", what: "settings" })),
+    name: () => named,
+    onChange: () => broadcastAll({ type: "changed", what: "care" }),
+  });
+  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, companion, broadcastAll: (e) => broadcastAll(e) });
+  // medicine times and the daily "how are you?": looked at once a minute
+  let lastMinute = "";
+  const careClock = setInterval(() => {
+    const now = new Date();
+    const minute = now.toTimeString().slice(0, 5);
+    if (minute === lastMinute) return;
+    lastMinute = minute;
+    const c = companion.tick(now);
+    if (!c) return;
+    broadcastAll({ type: "notice", characterId: "ada", title: c.text.split(/[.?]/)[0], text: c.text, speak: true });
+    if (c.choices) broadcastAll({ type: "care", characterId: "ada", open: true, choices: c.choices });
+    // no names of medicines on the way to the phone
+    toPhone(/^(It's|Did you take)/.test(c.text) ? "Time for your medicine." : "How are you today?", "");
+  }, 10_000);
+  careClock.unref?.();
 
   // the morning briefing, by herself: once a day, the first time you're there, when it's switched on
   const dayState = new JsonFile<{ briefed: string }>(join(o.dataDir, "day.json"), { briefed: "" });
@@ -685,6 +711,35 @@ export function startServer(o: ServerOptions) {
         return send(res, 200, all());
       }
       if (method === "DELETE" && id) return birthdays.remove(id) ? send(res, 200, all()) : send(res, 404, { error: "not found" });
+    }
+
+    if (area === "care") {
+      const all = () => ({ ...companion.view(), countries: countryList() });
+      if (method === "GET") return send(res, 200, all());
+      if (method === "POST" && id === "medicines") {
+        const b = await json(req);
+        const name = String(b?.name ?? "").trim();
+        const times = (Array.isArray(b?.times) ? b.times : []).map(String).filter((t: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 8);
+        if (!name || !times.length) return send(res, 400, { error: name ? "add at least one time, like 09:00" : "what is it called?" });
+        companion.health.addMedicine(name, times, b?.note ? String(b.note).slice(0, 120) : undefined);
+        return send(res, 200, all());
+      }
+      if (method === "DELETE" && id === "medicines" && parts[2]) {
+        companion.journal.all.medicines = companion.journal.all.medicines.filter((m) => m.id !== parts[2]);
+        companion.journal.save();
+        return send(res, 200, all());
+      }
+      if (method === "POST" && id === "note") {
+        const b = await json(req);
+        const text = String(b?.text ?? "").trim();
+        if (!text) return send(res, 400, { error: "nothing to keep" });
+        companion.journal.note(String(b?.title ?? "Journal"), text);
+        return send(res, 200, all());
+      }
+      if (method === "POST" && id === "unlearn") return companion.reader.unlearn(), send(res, 200, all());
+      if (method === "DELETE" && id === "all") return companion.journal.clear(true), companion.reset(), send(res, 200, all());
+      if (method === "DELETE" && ["moods", "notes", "checks", "sessions", "threads", "symptoms"].includes(id ?? "") && /^\d+$/.test(parts[2] ?? "")) return companion.journal.remove(id as "moods", Number(parts[2])), send(res, 200, all());
+      return send(res, 404, { error: "not found" });
     }
 
     if (area === "discord") {
@@ -1207,6 +1262,9 @@ export function startServer(o: ServerOptions) {
         case "interrupt":
           cortex.interrupt(meta.sceneId);
           break;
+        case "care-stop":
+          cortex.careStop();
+          break;
         case "stop-all":
           cortex.stopAll("Stopped.");
           break;
@@ -1347,7 +1405,8 @@ export function startServer(o: ServerOptions) {
     timeline.stop();
     watcher.stop();
     clearInterval(morning);
-    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState]) f.flush();
+    clearInterval(careClock);
+    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal]) f.flush();
     memory.flush();
     usage.log.flush();
     inbox.flush();
@@ -1357,7 +1416,7 @@ export function startServer(o: ServerOptions) {
     mcp.stopAll();
     server.close();
   };
-  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, meetings, shutdown, get url() {
+  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, companion, meetings, shutdown, get url() {
     const addr = server.address();
     return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
   } };

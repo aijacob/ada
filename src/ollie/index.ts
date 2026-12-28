@@ -16,7 +16,7 @@ import { Exercises, follow } from "./exercises.js";
 import { aboutHealth, emergency, everyday } from "./firstaid.js";
 import * as guard from "./guard.js";
 import { DEEPER, guide, healthRules, noteLines } from "./guide.js";
-import { clock, Health } from "./health.js";
+import { clock, doseAsk, Health } from "./health.js";
 import { Helplines } from "./helplines.js";
 import { Journal } from "./journal.js";
 import { pickNotes } from "./library.js";
@@ -95,6 +95,18 @@ export class Companion {
     return this.checks.active || this.exercises.active || this.talk.active || this.play.active;
   }
 
+  /** She is waiting for an answer, or in the middle of something personal: the next words are for her, without her name. */
+  get open(): boolean {
+    return this.busy || this.safety.active || (this.cfg.on && !!this.reader.plan?.personal && Date.now() - this.reader.plan.at < 5 * 60_000) || Date.now() - this.heard < 5 * 60_000;
+  }
+  /** Read a message once, however many speakers answer it. */
+  private read(text: string, earlier: string[]) {
+    const p = this.reader.plan;
+    if (p && this.reader.said === text && Date.now() - p.at < 60_000) return p;
+    this.reader.said = text;
+    return this.reader.think(text, earlier);
+  }
+
   /** 1. Safety and first aid. Runs before commands, before everything, whether the companion is switched on or not. */
   guard(text: string): Say | null {
     const s = this.safety.reply(text, this.heavy);
@@ -132,6 +144,12 @@ export class Companion {
     }
     const c = this.checks.handle(text);
     if (c) return c;
+    const med = doseAsk(text);
+    if (med) {
+      const child = /\b(baby|babies|toddler|child|kid|son|daughter|(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven)[- ](year|month)s?[- ]old|newborn|infant)\b/i.test(text);
+      const known = !/^(medicine|tablets?|pills?|painkillers?|antibiotics?|sleeping|cough)/.test(med);
+      return say(`I don't give amounts, because a wrong one can really hurt. ${child ? "For a child it goes by weight and by the exact product, so use the dosing chart on that packet, or ask a pharmacist with the weight and the bottle in your hand; it takes them a minute." : "It's printed on your packet or on the prescription, and a pharmacist can check it against anything else you take."} If too much has already been taken, call ${this.help.ambulance} or your poisons line now, without waiting for symptoms.${known ? " I can show you the official label, if that helps." : ""}`, known ? [["Show the label", `show me the label for ${med}`]] : [], { mood: "calm" });
+    }
     if (TalkSession.asked(p)) return this.talk.start();
     return this.exercises.start(text) ?? this.shelf(p, t) ?? this.health.ask(text) ?? this.play.start(text) ?? this.about(t);
   }
@@ -221,8 +239,7 @@ export class Companion {
     this.asking = text;
     this.cutDoses = 0;
     if (!this.cfg.on) return this.safety.active ? [this.safety.brief()] : [];
-    this.reader.said = text;
-    const p = this.reader.think(text, earlier);
+    const p = this.read(text, earlier);
     const lines: string[] = [];
     if (this.safety.active) lines.push(this.safety.brief());
     if (aboutHealth(text)) lines.push(healthRules(this.help));
@@ -274,8 +291,7 @@ export class Companion {
   listen(text: string, earlier: string[] = []): Say | null {
     if (!this.cfg.on) return null;
     this.asking = text;
-    this.reader.said = text;
-    const p = this.reader.think(text, earlier);
+    const p = this.read(text, earlier);
     if (p.moral) return say(conscience.reply(p.moral), [], { mood: p.moral.kind === "good" ? "joy" : "concerned" });
     if (p.personal && !this.sensitive(text)) this.notice(text);
     const t = plain(text).toLowerCase();

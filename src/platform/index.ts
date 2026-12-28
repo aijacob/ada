@@ -7,6 +7,7 @@ import type { McpHub } from "./mcp.js";
 import type { Skill } from "./skills.js";
 import type { Habits } from "../cortex/habits.js";
 import type { DiscordServer } from "../discord/server.js";
+import type { Companion } from "../ollie/index.js";
 import type { Birthdays } from "./birthdays.js";
 import type { Lists } from "./lists.js";
 import type { Phone } from "./phone.js";
@@ -29,6 +30,7 @@ export interface Platform {
   habits: Habits;
   birthdays: Birthdays;
   discord: DiscordServer;
+  companion: Companion;
   /** Send an event to every open window (approvals from background work, notices). */
   broadcastAll: (e: unknown) => void;
 }

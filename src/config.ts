@@ -14,6 +14,8 @@ import { DEFAULT_PHONE, type PhoneSettings } from "./platform/phone.js";
 import { DEFAULT_TIMELINE, type TimelineSettings } from "./platform/timeline.js";
 import { normWords, type Word } from "./voice/words.js";
 import { DEFAULT_DISCORD, normDiscord, type DiscordSettings } from "./discord/rules.js";
+import { CARE_DEFAULTS, type CareConfig } from "./ollie/index.js";
+import { COUNTRIES } from "./ollie/helplines.js";
 
 /** The everyday things: the briefing, the news, the day timeline, noticing habits. */
 export interface DaySettings {
@@ -38,6 +40,11 @@ function normDay(x: any): DaySettings {
     timeline: { on: t.on === true, days: Math.max(1, Math.min(90, Math.round(Number(t.days)) || DEFAULT_TIMELINE.days)), hide: Array.isArray(t.hide) ? t.hide.filter((h: unknown) => typeof h === "string" && h.trim()).map((h: string) => h.trim().slice(0, 60)).slice(0, 60) : [] },
     habits: x?.habits !== false,
   };
+}
+function normCare(x: any): CareConfig {
+  const time = typeof x?.checkIn?.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(x.checkIn.time) ? x.checkIn.time : CARE_DEFAULTS.checkIn.time;
+  const country = typeof x?.country === "string" ? x.country.trim().toUpperCase() : "";
+  return { on: x?.on !== false, country: COUNTRIES[country] ? country : "", young: x?.young === true, followUps: x?.followUps !== false, checkIn: { on: x?.checkIn?.on === true, time } };
 }
 function normPhone(x: any): PhoneSettings {
   const token = typeof x?.token === "string" ? x.token.trim().slice(0, 120) : "";
@@ -217,6 +224,8 @@ export interface AdaConfig {
   smartHome: HomeSettings;
   /** Looking after your own Discord server. */
   discord: DiscordSettings;
+  /** the companion: listening, check-ins, first aid (src/ollie) */
+  care: CareConfig;
   /** Card numbers, one-time codes, passwords and keys are kept from online brains. */
   hideSecrets: boolean;
   /** The first-run setup has been finished (or skipped). */
@@ -332,6 +341,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
   phone: { ...DEFAULT_PHONE },
   smartHome: { url: "", token: "" },
   discord: DEFAULT_DISCORD,
+  care: CARE_DEFAULTS,
   hideSecrets: true,
   setupDone: false,
   migrated: SETTINGS_VERSION,
@@ -584,6 +594,7 @@ export class ConfigStore {
     c.phone = normPhone(raw?.phone);
     c.smartHome = normHome(raw?.smartHome);
     c.discord = normDiscord(raw?.discord);
+    c.care = normCare(raw?.care);
     c.hideSecrets = raw?.hideSecrets !== false;
     c.home = { city: typeof raw?.home?.city === "string" ? raw.home.city.trim().slice(0, 80) : "" };
     c.commands = (Array.isArray(raw?.commands) ? raw.commands : DEFAULT_CONFIG.commands).map(normCommand).filter((x: UserCommand | null): x is UserCommand => !!x).slice(0, 200);
@@ -651,7 +662,7 @@ export class ConfigStore {
       return out;
     };
     const merged = keepSecrets(patch, this.stored);
-    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, day: { ...this.stored.day, ...(merged.day ?? {}), timeline: { ...this.stored.day.timeline, ...(merged.day?.timeline ?? {}) } }, phone: { ...this.stored.phone, ...(merged.phone ?? {}) }, smartHome: { ...this.stored.smartHome, ...(merged.smartHome ?? {}) }, discord: { ...this.stored.discord, ...(merged.discord ?? {}) }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
+    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, day: { ...this.stored.day, ...(merged.day ?? {}), timeline: { ...this.stored.day.timeline, ...(merged.day?.timeline ?? {}) } }, phone: { ...this.stored.phone, ...(merged.phone ?? {}) }, smartHome: { ...this.stored.smartHome, ...(merged.smartHome ?? {}) }, discord: { ...this.stored.discord, ...(merged.discord ?? {}) }, care: { ...this.stored.care, ...(merged.care ?? {}), checkIn: { ...this.stored.care.checkIn, ...(merged.care?.checkIn ?? {}) } }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
     writeJsonAtomic(this.path, this.stored);
   }
 }

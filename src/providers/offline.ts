@@ -1,3 +1,4 @@
+import { sayFound } from "../agents/ask.js";
 import type { ChatMessage, GenOptions, GenResult, Provider, ToolCall } from "./types.js";
 
 /**
@@ -27,6 +28,10 @@ export function speakResult(name: string, result: string): string {
   if (/^Couldn't do that|^No .* connected|isn't in your allowed|switched off|doesn't look like/.test(result)) return `[[mood:concerned]] ${result.replace(/^Couldn't do that: /, "I couldn't do that: ")}`;
   const items = bullets(result);
   switch (name) {
+    case "team":
+      return /^The (?!team)/.test(result) ? `[[gesture:nod]] ${result.replace(/ \(job.*/, "")}. I'll tell you when it's done.` : /^The team/.test(result) ? "[[gesture:nod]] The team's on it. I'll tell you when they're done." : result;
+    case "search_chats":
+      return sayFound(result);
     case "calendar":
       if (/^Nothing/.test(result)) return `[[mood:calm]] ${result.replace("Nothing on the calendar", "Your calendar is clear")}${calErr}`;
       return `[[look:up]] ${result.split("\n")[0].replace(/:$/, "")}. ${items.slice(0, 3).map((i) => i.replace(/^\w{3} \d+ \w{3} /, "")).join(". ")}.${calErr}`;

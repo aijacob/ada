@@ -4,6 +4,7 @@ import { api, Link } from "./app/api";
 import { $, h, icon, store, toast } from "./app/dom";
 import { openPanel, refreshPanel, closePanel, panelOpen } from "./app/panels";
 import { dayChanged } from "./app/daypanels";
+import { mindChanged } from "./app/mindpanel";
 import { MeetingNotes } from "./app/meeting";
 import { Segments } from "./app/segments";
 import { applyMyVoice } from "./app/voiceid";
@@ -284,6 +285,7 @@ const top = h(
     iconBtn("world", "The world now: quakes, storms, the space station", () => (world.open ? world.close() : void world.show())),
     iconBtn("you", "You: talk, mood, journal, health", () => openPanel("care")),
     iconBtn("day", "My day: your briefing, lists, watched pages, meetings", () => openPanel("day")),
+    iconBtn("mind", "Mind: what she learned, skills, the team, how well she does", () => openPanel("mind")),
     iconBtn("console", "Console: sessions, automations, knowledge, activity", () => openPanel("console")),
     iconBtn("studio", "Studio: characters and scenes", () => openPanel("studio")),
     iconBtn("memory", "Memory", () => openPanel("memory")),
@@ -336,7 +338,18 @@ const care: Care = new Care({
   pauseListening: (p) => app.listener?.setPaused(p),
 });
 (window as any).__adaCare = care;
-const captions = h("div", { class: "captions" }, capYou, capWho, capText, care.row);
+/** Was that a good answer? She learns from it (Mind, Learning). */
+const capRate = h("div", { class: "cap-rate", hidden: true });
+function askRate(turnId?: string) {
+  const press = (liked: boolean) => () => {
+    void api.post("checks/react", { turnId, liked }).catch(() => {});
+    capRate.replaceChildren(h("span", null, liked ? "Good to know." : "Noted. Tell me what you wanted instead."));
+    window.setTimeout(() => (capRate.hidden = true), 2600);
+  };
+  capRate.hidden = !turnId;
+  capRate.replaceChildren(h("button", { type: "button", title: "Good answer", "aria-label": "Good answer", onclick: press(true) }, icon("good")), h("button", { type: "button", title: "Not what I wanted", "aria-label": "Not what I wanted", onclick: press(false) }, icon("bad")));
+}
+const captions = h("div", { class: "captions" }, capYou, capWho, capText, capRate, care.row);
 document.body.append(care.stage, world.el, homeCams.el);
 (app as any).homeCams = homeCams;
 const cortex = h("div", { class: `cortex ${store.get("cortex", true) ? "" : "hidden"}`, "aria-label": "Cortex activity" });
@@ -559,10 +572,13 @@ function toggleFullscreen() {
 }
 
 let capTimer = 0;
+/** you asked something, and its answer hasn't come yet */
+let asked = false;
 function caption(who: string, text: string) {
   captions.classList.remove("fade");
   capWho.textContent = who;
   capText.textContent = text;
+  capRate.hidden = true;
   clearTimeout(capTimer);
 }
 function fadeCaptions(after = 4500) {
@@ -575,6 +591,12 @@ function fadeCaptions(after = 4500) {
 
 function say(text: string) {
   if (!app.entered) enter();
+  if (ringCard) {
+    const again = /\b(?:snooze|(?:five|ten|nine|a few|\d+) more minutes|not yet|later)\b/i.test(text);
+    if (again) return snooze();
+    stopRing();
+    if (/^(?:(?:ok(?:ay)?|ada|hey|please|thanks?|thank you|all right|alright|yes|stop|enough|quiet|off|turn (?:it|that|the alarm) off|stop (?:it|that|ringing|the alarm)|i'?m (?:up|awake)|that'?s enough|got it)[\s,.!]*)+$/i.test(text.trim())) return void app.speaker.stop();
+  }
   app.speaker.stop();
   care.clearRow();
   // "stop" in the middle of an exercise puts it down; anything else said over one does too, and is then answered
@@ -582,6 +604,7 @@ function say(text: string) {
     care.stop();
     if (Care.isStop(text)) return;
   }
+  asked = true;
   capYou.textContent = `“${text}”`;
   captions.classList.remove("fade");
   capWho.textContent = "";
@@ -597,7 +620,7 @@ function greetAll() {
   for (const c of app.cast()) app.link.send({ type: "greet", characterId: c.id });
 }
 
-const buffers = new Map<string, { text: string; sentences: SentenceBuffer; gate?: SpeechGate | null }>();
+const buffers = new Map<string, { text: string; sentences: SentenceBuffer; gate?: SpeechGate | null; full?: boolean }>();
 
 app.link.on("route", (e) => {
   trace("route", e.reason);
@@ -617,6 +640,7 @@ app.link.on("speaking", (e) => {
   buffers.set(e.characterId, {
     text: "",
     gate,
+    full: !!e.full,
     sentences: new SentenceBuffer((s) => {
       const say = gate ? gate.push(s) : s.replace(/\[\[[^\]]*\]\]/g, " ");
       if (say && c2) app.speaker.say(c2.id, say, e.pace && e.pace !== 1 ? { ...c2.voice, rate: (c2.voice.rate || 1) * e.pace } : c2.voice);
@@ -641,6 +665,9 @@ app.link.on("reply", (e) => {
     buffers.delete(e.characterId);
   }
   caption(app.char(e.characterId)?.name ?? "", e.text);
+  // a moment about you is not something to mark
+  if (asked && b && !b.full && app.config?.checks?.on !== false) askRate(e.turnId);
+  asked = false;
   // on the screen too, when ADA's window is out of the way
   (window as any).adaDesktop?.caption?.(e.text);
   if (!app.speaker.busy) settle();
@@ -808,10 +835,46 @@ app.link.on("notice", (e) => {
   if (!e.speak || !c || !app.entered || app.meeting.on) return; // (in a meeting the toast is enough)
   caption(c.name, String(e.detail ?? e.text));
   (window as any).adaDesktop?.caption?.(String(e.text));
-  app.speaker.say(c.id, String(e.text).slice(0, 600), c.voice);
+  const tell = () => app.speaker.say(c.id, String(e.text).slice(0, 600), c.voice);
+  if (!e.ring) return void tell();
+  // the bell first, then what it was for; an alarm keeps ringing until you stop it
+  cues.ring(e.ring, () => (e.ring === "timer" ? tell() : stopRing()));
+  if (e.ring === "alarm") {
+    window.setTimeout(tell, 2400);
+    stopRing();
+    ringCard = h(
+      "div",
+      { class: "approval pill", role: "alertdialog", "aria-label": e.title },
+      h("div", { class: "pill-text" }, h("b", null, String(e.title).replace(/^(?:Reminder|Alarm): /, "")), h("span", null, "Say “stop”, or “snooze”")),
+      h("button", { class: "b", type: "button", onclick: () => snooze() }, "Nine more minutes"),
+      h("button", { class: "b primary", type: "button", onclick: () => stopRing() }, "Stop"),
+    );
+    ringLabel = String(e.title).replace(/^(?:Reminder|Alarm): /, "");
+    cues.ring("alarm", stopRing);
+    approvals.append(ringCard);
+  }
+});
+let ringCard: HTMLElement | null = null, ringLabel = "";
+function stopRing() {
+  cues.quiet();
+  ringCard?.remove();
+  ringCard = null;
+}
+function snooze() {
+  stopRing();
+  app.link.send({ type: "say", text: `Wake me in 9 minutes${ringLabel && !/^alarm$/i.test(ringLabel) ? ` for ${ringLabel}` : ""}` });
+}
+app.link.on("mind", (e) => mindChanged("mind", e));
+const teamSeen = new Map<string, string>();
+app.link.on("team", (e: any) => {
+  mindChanged("team", e);
+  // the log gets a line when something is finished, not at every step
+  const now = `${e.job.state}${e.job.parts.filter((p: any) => p.state === "done").length}`;
+  if (teamSeen.get(e.job.id) !== now) teamSeen.set(e.job.id, now), trace("team", `${e.job.goal.slice(0, 60)}: ${e.job.parts.filter((p: any) => p.state === "done").length}/${e.job.parts.length || "?"} ${e.job.state}`, "tool");
 });
 app.link.on("changed", (e) => {
   dayChanged(e.what);
+  mindChanged(e.what, e);
   // paired or unpaired on the phone's side: the settings here follow
   if (e.what === "phone") void app.refresh();
 });

@@ -1136,7 +1136,7 @@ export function startServer(o: ServerOptions) {
       if (method === "DELETE" && id) return send(res, skillLibrary.remove(id) ? 200 : 404, view());
     }
 
-    if (area === "agents") {
+    if (area === "team") {
       const view = () => ({ agents: agents.list.map((a) => ({ ...a, used: agents.used(a.name) })), jobs: cortex.jobs });
       const again = () => mind.ready && void agents.understand((t) => mind.of(t)).catch(() => {});
       if (method === "GET" && !id) return send(res, 200, view());
@@ -1146,7 +1146,7 @@ export function startServer(o: ServerOptions) {
         const q = (url.searchParams.get("q") ?? "").toLowerCase().trim(), hit = q ? roles.list.filter((r) => q.split(/\s+/).every((w) => `${r.title} ${r.body}`.toLowerCase().includes(w))).sort((a, b) => Number(b.title.toLowerCase().includes(q)) - Number(a.title.toLowerCase().includes(q))) : roles.list;
         return send(res, 200, { total: roles.list.length, found: hit.length, offers: hit.slice(0, 60) });
       }
-      if (method === "POST" && id === "team") {
+      if (method === "POST" && id === "job") {
         const goal = String((await json(req)).goal ?? "").trim();
         if (goal.length < 6) return send(res, 400, { error: "Say what the team should do." });
         const scene = characters.scenes[0], cast = (scene?.characters ?? []).map((c) => characters.get(c)).filter((c): c is NonNullable<typeof c> => !!c), me = characters.get("ada") ?? cast[0];
@@ -1187,7 +1187,7 @@ export function startServer(o: ServerOptions) {
       if (method === "POST" && id === "get") return syncMind(true), send(res, 200, mind.overview());
       if (method === "POST" && id === "import") {
         const got = mind.bring(url.searchParams.get("name") ?? "chat.txt", await readBody(req, 1_200_000_000));
-        return send(res, 200, { ...got, ...mind.overview() });
+        return send(res, 200, { ...mind.overview(), got });
       }
       if (method === "POST" && id === "sweep") return send(res, 200, { added: mind.sweep(), ...mind.overview() });
       if (method === "POST" && id === "study") {
@@ -1201,7 +1201,7 @@ export function startServer(o: ServerOptions) {
     }
 
     if (area === "checks") {
-      if (method === "GET" && !id) return send(res, 200, { ...checks.overview(Number(url.searchParams.get("days")) || 7), brains: checks.overview(Number(url.searchParams.get("days")) || 7).brains, usable: config.get().brains.filter((b) => ConfigStore.usable(b) && b.kind !== "offline" && b.kind !== "browser").map((b) => ({ id: b.id, label: `${b.label} · ${b.model}` })) });
+      if (method === "GET" && !id) return send(res, 200, { ...checks.overview(Number(url.searchParams.get("days")) || 7), brains: checks.overview(Number(url.searchParams.get("days")) || 7).brains, usable: [...config.get().brains].sort((a, b) => Number(b.id === cortex.brain().next()?.id) - Number(a.id === cortex.brain().next()?.id)).filter((b) => ConfigStore.usable(b) && b.kind !== "offline" && b.kind !== "browser").map((b) => ({ id: b.id, label: `${b.label} · ${b.model}` })) });
       if (method === "GET" && id === "traces") return send(res, 200, checks.traces({ bad: url.searchParams.get("bad") === "1", limit: 80 }));
       if (method === "PUT") return config.update({ checks: await json(req) } as any), send(res, 200, checks.overview());
       if (method === "POST" && id === "react") {

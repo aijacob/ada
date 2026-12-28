@@ -1,4 +1,5 @@
-import { readPlan, type Job } from "../agents/index.js";
+import { readPlan, type Job, type Part, type Specialist } from "../agents/index.js";
+import { mindAsk } from "../agents/ask.js";
 import { defuse } from "../check/guard.js";
 import type { Watch } from "../check/index.js";
 import type { Mind } from "../mind/index.js";
@@ -1334,7 +1335,7 @@ export class Cortex {
     if (ha) void things(cfg.smartHome).catch(() => {});
     const last = p.audit.list({ limit: 12 }).find((a) => ["tool", "command"].includes(a.kind));
     const freshFile = !!last && FILE_TOOLS.has(last.name) && last.ok && Date.now() - lastUndoable() < 10 * 60_000;
-    const step = dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: [...(ha ? knownNames() : []), ...p.home.names], cams: p.home.camNames, freshFile, fromPhone: from === "phone", phone: p.phone.ready, discord: cfg.discord.on });
+    const step = mindAsk(text, { agents: p.agents, chats: p.mind.library.count > 0, brain: !this.brain().offline }) ?? dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: [...(ha ? knownNames() : []), ...p.home.names], cams: p.home.camNames, freshFile, fromPhone: from === "phone", phone: p.phone.ready, discord: cfg.discord.on });
     // "tell me more about that" is about the news only just after the news
     if (step?.name === "get_news" && step.args.what === "more" && !(this.lastNews && Date.now() - this.lastNews.at < 10 * 60_000)) return null;
     return step;
@@ -1576,9 +1577,11 @@ export class Cortex {
       }
       case "search_chats": {
         const day = (x: unknown) => (/^\d{4}-\d{2}-\d{2}/.test(String(x ?? "")) ? Date.parse(String(x)) : undefined);
-        const f = await p.mind.search(String(args.query ?? ""), 6, { from: args.from ? String(args.from) : undefined, after: day(args.after), before: day(args.before) });
+        const all = await p.mind.search(String(args.query ?? ""), 8, { from: args.from ? String(args.from) : undefined, after: day(args.after), before: day(args.before) });
+        // not the question that was just asked, and nothing far below the best
+        const f = all.filter((x) => !(x.from === "ADA" && Date.now() - x.at < 10 * 60_000) && x.score > all[0].score * 0.72).slice(0, 6);
         if (!f.length) return p.mind.library.count ? "Nothing about that in any chat I have." : "I don't have any earlier chats yet. Bring some in under Mind.";
-        return f.map((x) => `[${x.from} · ${new Date(x.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · ${x.title}]\n${truncate(x.text, 900)}`).join("\n\n");
+        return `Looked for “${String(args.query ?? "").replace(/[“”]/g, "")}”:\n\n` + f.map((x) => `[${x.from} · ${new Date(x.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · ${x.title}]\n${truncate(x.text, 900)}`).join("\n\n");
       }
       case "ask_specialist": {
         const task = String(args.task ?? "").trim().slice(0, 4000);
@@ -1592,7 +1595,8 @@ export class Cortex {
       case "team": {
         const goal = String(args.goal ?? "").trim().slice(0, 4000);
         if (!goal) return "No goal given.";
-        const job = this.startTeam(goal, o);
+        const one = args.who ? p.agents.get(String(args.who)) : undefined, job = this.startTeam(goal, o, one);
+        if (one) return `The ${one.title.toLowerCase()} is on it (job ${job.id}).`;
         return `The team is on it (job ${job.id}). They split the work up, and the answer comes back here and to the inbox. Tell the user that in one sentence.`;
       }
       case "delegate": {
@@ -1773,7 +1777,7 @@ export class Cortex {
   readonly jobs: Job[] = [];
 
   /** Split a goal up, let specialists do the parts, have the result questioned, and report one answer. */
-  startTeam(goal: string, o: { me: Character; emit: Emit; sceneId?: string; session: Session; cast: Character[] }): Job {
+  startTeam(goal: string, o: { me: Character; emit: Emit; sceneId?: string; session: Session; cast: Character[] }, only?: Specialist): Job {
     const p = this.platform!, job: Job = { id: newId("j_"), goal, at: Date.now(), state: "planning", parts: [] };
     this.jobs.unshift(job);
     if (this.jobs.length > 20) this.jobs.pop();
@@ -1782,6 +1786,18 @@ export class Cortex {
       tell();
       const chain = this.brain(o.me), v = p.mind.ready ? await p.mind.of([goal], 2000).then((x) => x[0], () => null) : null, near = p.agents.match(goal, v, 9);
       if (chain.offline) throw new Error("a team needs a brain connected");
+      if (only) {
+        // one specialist, asked by name: their answer as it is
+        const part: Part = { who: only.name, title: only.title, task: goal, state: "working" }, t0 = Date.now();
+        (job.parts = [part]), (job.state = "working");
+        tell();
+        part.result = await this.runHeadless(p.agents.character(only, o.me), goal, `work for ${o.me.name}`);
+        (part.ms = Date.now() - t0), (part.state = part.result ? "done" : "failed");
+        if (!part.result) throw new Error("nothing came back");
+        (job.answer = stripExpressions(part.result)), (job.state = "done");
+        tell();
+        return void this.report(o.sceneId, o.session, o.cast, o.me, o.me, truncate(goal, 70), job.answer, o.emit);
+      }
       const plan = await chain.complete([
         { role: "system", content: `You split a job between specialists. Reply with JSON only: a list of 2 to 4 objects {"who": "<name>", "task": "<everything they need to know, and what to hand back>"}. Tasks are done at the same time, so none may wait for another. Choose from:\n${near.map((a) => `- ${a.name}: ${a.description}`).join("\n")}` },
         { role: "user", content: goal },
@@ -1937,7 +1953,7 @@ export class Cortex {
 }
 
 /** Everyday tools whose details are shown on the screen in full. */
-const DETAIL = new Set(["medicine_info", "health_info", "doctor_page", "lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"]);
+const DETAIL = new Set(["search_chats", "medicine_info", "health_info", "doctor_page", "lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"]);
 
 const pickMem = (m: MemoryItem) => ({ id: m.id, text: m.text, kind: m.kind, scope: m.scope, importance: m.importance });
 

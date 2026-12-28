@@ -257,7 +257,7 @@ export class Mind {
     if (!this.on || !turns.length) return;
     const day = new Date(turns[0].ts).toISOString().slice(0, 10);
     const t = turns.filter((x) => !x.hush && x.text.trim()).map((x): ChatTurn => ({ who: x.speaker === "user" ? "you" : "them", name: x.speaker === "user" ? "You" : names.get(x.speaker) ?? x.speaker, text: x.text, at: x.ts }));
-    if (t.length) this.library.add({ id: `ada:${scene}:${day}`, title: `With ADA, ${day}`, from: "ADA", turns: t });
+    if (t.length) this.library.add({ id: `ada:${scene}:${day}`, title: `With ADA, ${new Date(t.at(-1)!.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`, from: "ADA", turns: t });
     if (this.ready) void this.catchUp();
   }
   /** Chats from a file. Returns what was found. */

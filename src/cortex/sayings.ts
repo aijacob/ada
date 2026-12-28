@@ -309,6 +309,12 @@ export function alarmTime(s: string, now = new Date()): string | null {
 }
 
 function alarms(t: string): Saying | null {
+  // "wake me in 20 minutes", and what the snooze button says
+  const soon = /^(?:wake me(?: up)?|get me up|ring|set an alarm) (?:again )?in (half an hour|(?:\d+|an?) (?:minutes?|mins?|hours?|hrs?))(?: for (.{2,80}))?$/.exec(digits(t));
+  if (soon) {
+    const n = /^half/.test(soon[1]) ? 30 : (Number.parseInt(soon[1]) || 1) * (/h(?:ou)?rs?$/.test(soon[1]) ? 60 : 1);
+    return { name: "set_reminder", args: { text: soon[2] ? soon[2].replace(/^./, (c) => c.toUpperCase()) : "Time to get up", in_minutes: n, alarm: true } };
+  }
   let m = /^(?:set (?:an? |my )?alarm(?: clock)?(?: for| at)?|wake me(?: up)?(?: at)?|alarm (?:for|at)|get me up at) (.{1,40})$/.exec(t);
   if (m) {
     const tomorrow = /\btomorrow\b/.test(m[1]);

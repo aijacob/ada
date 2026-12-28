@@ -78,7 +78,7 @@ export async function practise(brain: string, stream: Stream, o: { system: strin
         }
       } catch (e) {
         if (o.signal.aborted) break;
-        stopped = (e as Error).message.slice(0, 200);
+        stopped = /fetch failed|ECONNREFUSED|ENOTFOUND/.test((e as Error).message) ? "it couldn't be reached" : (e as Error).message.slice(0, 200);
         if (!tries.length) return { brain, at: Date.now(), score: 0, passed: 0, of: scenes.length, first: 0, by: {}, tries, stopped };
         continue;
       }

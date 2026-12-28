@@ -5,6 +5,7 @@ import { IN_WINDOW_MODELS } from "./webllm";
 import { KOKORO_VOICES, kokoro } from "./kokoro";
 import { teachNameControl } from "./wakename";
 import { lookBody } from "./lookpanel";
+import { mindPanel } from "./mindpanel";
 import { cameraBody } from "./camerapanel";
 import { dayPanel, daySettings, follow, homePhoneSettings } from "./daypanels";
 import { voiceIdControl } from "./voiceid";
@@ -60,12 +61,15 @@ export function openPanel(name: string, tab?: string) {
   onClose?.();
   onClose = null;
   current = name;
+  // skills had a tab in the console once
+  if (name === "console" && tab === "skills") return mindPanel("skills");
   if (name === "studio") studio(tab);
   else if (name === "memory") memory();
   else if (name === "commands") commands();
   else if (name === "console") consolePanel(tab);
   else if (name === "day") dayPanel(tab);
   else if (name === "care") carePanel(tab);
+  else if (name === "mind") mindPanel(tab);
   else if (name === "look") drawnPanel("Look", "look", lookBody);
   else if (name === "camera") drawnPanel("Camera", "camera", cameraBody);
   else settings(tab);
@@ -1012,9 +1016,9 @@ const castOptions = (): [string, string][] => app.characters.map((c) => [c.id, c
 function consolePanel(tab = "overview") {
   shell(
     "Console",
-    [["overview", "Overview"], ["usage", "Usage"], ["inbox", "Inbox"], ["automations", "Automations"], ["knowledge", "Knowledge"], ["sessions", "Sessions"], ["activity", "Activity"], ["skills", "Skills"], ["terminal", "Terminal"]],
+    [["overview", "Overview"], ["usage", "Usage"], ["inbox", "Inbox"], ["automations", "Automations"], ["knowledge", "Knowledge"], ["sessions", "Sessions"], ["activity", "Activity"], ["terminal", "Terminal"]],
     tab,
-    (t, body) => ({ overview: overviewTab, usage: usageTab, inbox: inboxTab, automations: automationsTab, knowledge: knowledgeTab, sessions: sessionsTab, activity: activityTab, skills: skillsTab, terminal: terminalTab } as any)[t](body),
+    (t, body) => ({ overview: overviewTab, usage: usageTab, inbox: inboxTab, automations: automationsTab, knowledge: knowledgeTab, sessions: sessionsTab, activity: activityTab, terminal: terminalTab } as any)[t](body),
   );
 }
 
@@ -1345,18 +1349,6 @@ async function activityTab(body: HTMLElement) {
     ),
   );
   await load();
-}
-
-async function skillsTab(body: HTMLElement) {
-  const skills: any[] = await api.get("skills");
-  body.append(
-    sec(
-      "Skills",
-      "Step-by-step instructions a character loads when a task calls for it. Add your own as <data folder>/skills/<name>/SKILL.md with a name and description at the top.",
-      h("button", { class: "b small", onclick: async () => { const r = await api.post("skills/reload", {}); toast(`${r.length} skills loaded`); body.replaceChildren(); void skillsTab(body); } }, "Reload"),
-      h("div", { class: "feed" }, ...skills.map((k) => h("details", { class: "it" }, h("summary", null, h("strong", null, k.name), h("span", { class: "muted" }, ` · ${k.origin} · ${k.description}`)), h("p", null, k.body)))),
-    ),
-  );
 }
 
 function terminalTab(body: HTMLElement) {

@@ -1,0 +1,29 @@
+Copyright (c) 2026 Athul Iyju Jacob. All rights reserved.
+
+This folder (src/ollie) holds the companion that began as Ollie in GAMEHARBOR: the
+reference library, the reading of tone, the conscience, the safety layer, the check-ins,
+the exercises, the talk sessions, the topic paths and the listening layer. It is
+published so that anyone can read how ADA looks after people and can run it inside ADA.
+
+You may:
+- read this code and its text;
+- download, build and run it, unmodified or modified for your own private use, as part of
+  ADA (https://github.com/aijacob/ada).
+
+You may not, without written permission from the copyright holder:
+- copy, publish or distribute this folder, or any part of its code, wording or data,
+  outside ADA;
+- use it, or anything derived from it, in another product or service, free or paid;
+- use its text or data to train or fine-tune a model.
+
+The rest of ADA is under the MIT licence in the LICENSE file at the top of the
+repository. That licence does not cover this folder.
+
+The PHQ-9 and GAD-7 questionnaires were developed by Drs. Robert L. Spitzer, Janet B.W.
+Williams, Kurt Kroenke and colleagues. They are free to use, and no permission is needed
+to reproduce, translate, display or distribute them.
+
+THIS FOLDER IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. It is a companion, not a
+medical device, and not a substitute for a doctor, a therapist or an emergency service.
+
+Permission requests: aijacob@oldport.ae

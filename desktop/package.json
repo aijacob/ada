@@ -94,6 +94,7 @@
       "extendInfo": {
         "NSCameraUsageDescription": "With the camera on, ADA turns to you and understands hand signs. Pictures stay on this Mac and are never saved.",
         "NSMicrophoneUsageDescription": "ADA listens when you talk to her.",
+        "NSAudioCaptureUsageDescription": "When you ask for meeting notes, ADA hears the other people on the call through this Mac's sound. It is turned into words here and never saved as sound.",
         "NSAppleEventsUsageDescription": "ADA uses System Events to click, type and switch apps when you ask her to.",
         "NSScreenCaptureUsageDescription": "ADA looks at your screen when you ask her to help with something on it."
       }

@@ -1,5 +1,5 @@
 // ADA desktop: runs ADA's server inside the app and shows it full screen.
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog, systemPreferences, powerSaveBlocker } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, session, nativeImage, screen, desktopCapturer, dialog, systemPreferences, powerSaveBlocker, powerMonitor } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -20,6 +20,8 @@ const ICON = path.join(__dirname, "build", "icon.png");
 const SHORTCUT = "CommandOrControl+Shift+Space";
 // Push to talk: one request, without bringing ADA to the front.
 const TALK = "Control+Alt+Space";
+// Dictate into the app in front; the same keys finish.
+const DICTATE = "Control+Alt+D";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 // Without a graphics card the 3D view is drawn in software. Newer versions of Electron only do that when asked;
@@ -400,11 +402,11 @@ async function startAda() {
     host: "127.0.0.1",
     // the same address as last time when it's free, so what the window keeps there (a downloaded
     // model, for one) is still there; any other free one if not
-    port: await freePort(Number(prefs().all()["desktop.port"])),
+    port: await freePort(Number(windowPrefs().all()["desktop.port"])),
     dataDir: path.join(app.getPath("userData"), "data"),
     rootDir: ROOT,
     token,
-    desktop: { capture: captureScreen, stepAside, pointer, orb: setOrb, crop, draw },
+    desktop: { capture: captureScreen, stepAside, pointer, orb: setOrb, crop, draw, idle: () => powerMonitor.getSystemIdleTime() },
   });
   // never wait forever: a blocked port or a stuck start shows an error instead of an invisible ADA
   await new Promise((ok, fail) => {
@@ -415,14 +417,14 @@ async function startAda() {
   });
   const port = ada.server.address().port;
   origin = `http://127.0.0.1:${port}`;
-  prefs().set("desktop.port", String(port));
+  windowPrefs().set("desktop.port", String(port));
   app.on("before-quit", () => ada.shutdown());
   return `${origin}/?token=${token}`;
 }
 
 let kept = null;
-/** The window's settings, kept in a file between starts. */
-function prefs() {
+/** The window's settings, kept in a file between starts (not ADA's desktop settings: those are `prefs`). */
+function windowPrefs() {
   return (kept ??= openPrefs(path.join(app.getPath("userData"), "window.json")));
 }
 
@@ -604,6 +606,7 @@ function buildTray() {
       { type: "separator" },
       { label: `Show ADA: ${SHORTCUT.replace("CommandOrControl", mac ? "Cmd" : "Ctrl")}`, enabled: false },
       { label: `Talk: ${TALK.replace("Control", "Ctrl").replace("Alt", mac ? "Option" : "Alt")}`, enabled: false },
+      { label: `Dictate: ${DICTATE.replace("Control", "Ctrl").replace("Alt", mac ? "Option" : "Alt")}`, enabled: false },
       { label: "Stop: press Esc twice while ADA works", enabled: false },
       { label: "Quit ADA", click: () => ((quitting = true), app.quit()) },
     ]);
@@ -623,12 +626,34 @@ app.whenReady().then(async () => {
   // and the camera only once its explanation was shown and it was turned on there
   const cameraAgreed = () => {
     try {
-      return JSON.parse(prefs().all().camera || "{}").agreed === true;
+      return JSON.parse(windowPrefs().all().camera || "{}").agreed === true;
     } catch {
       return false;
     }
   };
+  // Meeting notes: the computer's sound, for the few seconds after ADA's page asked to start them and
+  // never otherwise. A picture of the screen has to come with it; the page drops it at once.
+  let soundUntil = 0;
+  const soundAsked = () => Date.now() < soundUntil;
+  ipcMain.handle("meeting-sound", async (e) => {
+    if (!ours(e.sender.getURL())) return false;
+    // Windows, and macOS 14.2 or later
+    const [major, minor] = process.getSystemVersion().split(".").map(Number);
+    if (process.platform !== "win32" && !(process.platform === "darwin" && (major > 14 || (major === 14 && minor >= 2)))) return false;
+    soundUntil = Date.now() + 15_000;
+    // asked for by voice there is no click for the browser part to go by, so it's started from here
+    return e.sender.executeJavaScript("window.__adaSound?.()", true).then((ok) => ok === true, (err) => (log("meeting notes: no computer sound:", err), false));
+  });
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    const page = request.frame?.url ?? "";
+    if (!ours(page) || !soundAsked()) return callback({});
+    soundUntil = 0;
+    const [first] = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
+    log(`meeting notes: the computer's sound ${first ? "on" : "not available"}`);
+    callback(first ? { video: first, audio: "loopback" } : {});
+  });
   session.defaultSession.setPermissionRequestHandler(async (wc, permission, cb, details) => {
+    if (permission === "display-capture") return cb(ours(wc.getURL()) && soundAsked());
     let ok = ours(wc.getURL()) && ["media", "fullscreen", "clipboard-sanitized-write"].includes(permission);
     if (ok && permission === "media" && details?.mediaTypes?.includes("video")) {
       ok = cameraAgreed();
@@ -651,10 +676,10 @@ app.whenReady().then(async () => {
     if (["idle", "listening", "thinking", "done", "error"].includes(state)) setOrb({ state });
   });
   ipcMain.on("prefs-load", (e) => {
-    e.returnValue = prefs().all();
+    e.returnValue = windowPrefs().all();
   });
-  ipcMain.on("prefs-set", (_e, k, v) => void prefs().set(k, v));
-  app.on("before-quit", () => prefs().flush());
+  ipcMain.on("prefs-set", (_e, k, v) => void windowPrefs().set(k, v));
+  app.on("before-quit", () => windowPrefs().flush());
   ipcMain.handle("stop-all", () => ada?.cortex.stopAll("Stopped."));
   // while ADA listens hands-free the computer stays awake; from across the room the screen stays on too
   let awake = { id: -1, kind: "" };
@@ -749,6 +774,7 @@ app.whenReady().then(async () => {
     win?.webContents.send("talk");
   });
   if (!talkOk) log(`shortcut ${TALK} is taken by another app`);
+  if (!globalShortcut.register(DICTATE, () => win?.webContents.send("dictate"))) log(`shortcut ${DICTATE} is taken by another app`);
 
   // macOS asks once for the microphone; without this the page just gets "not allowed"
   if (process.platform === "darwin" && !process.env.ADA_SMOKE) {

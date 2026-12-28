@@ -44,10 +44,24 @@ export const stamp = (ms: number) => {
   return `${s >= 3600 ? `${Math.floor(s / 3600)}:` : ""}${String(Math.floor((s % 3600) / 60)).padStart(s >= 3600 ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`;
 };
 
+const wordsOf = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+
+/** Without headphones the microphone hears the others too: what they said isn't yours as well. */
+export function withoutEcho(lines: Line[]): Line[] {
+  const them = lines.filter((l) => l.who === "them").map((l) => ({ at: l.at, words: new Set(wordsOf(l.text)) }));
+  return lines.filter((l) => {
+    if (l.who === "them") return true;
+    const w = wordsOf(l.text);
+    if (w.length < 3) return true;
+    const near = them.filter((t) => Math.abs(t.at - l.at) < 15_000);
+    return w.filter((x) => near.some((t) => t.words.has(x))).length / w.length < 0.75;
+  });
+}
+
 /** Neighbouring lines from the same side read as one paragraph. */
 export function paragraphs(lines: Line[]): Line[] {
   const out: Line[] = [];
-  for (const l of [...lines].sort((a, b) => a.at - b.at)) {
+  for (const l of withoutEcho(lines).sort((a, b) => a.at - b.at)) {
     const p = out[out.length - 1];
     if (p && p.who === l.who && l.at - p.at < 60_000 && p.text.length < 700) p.text += ` ${l.text}`;
     else out.push({ ...l });
@@ -205,6 +219,7 @@ export class Meetings {
 
   remove(id: string): boolean {
     if (!this.get(id)) return false;
+    if (this.live?.id === id) this.live = null;
     rmSync(this.path(id), { force: true });
     return true;
   }

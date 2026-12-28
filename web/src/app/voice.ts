@@ -1,6 +1,8 @@
 import { localModels, preferLocalModels, setupRuntime } from "./localmodels";
 import { store } from "./dom";
 import { kokoro } from "./kokoro";
+import { alike, anyonesWord, needed, type Strictness } from "../../../src/voice/whose";
+import { fixWords, type Word } from "../../../src/voice/words";
 
 /**
  * Voice in and out.
@@ -246,6 +248,8 @@ export interface ListenerEvents {
   onSpeechStart: () => void;
   onState: (live: boolean, busy?: boolean) => void;
   onError: (msg: string) => void;
+  /** Someone else spoke while she only answers to you. */
+  onOther?: (text: string) => void;
 }
 
 const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -286,7 +290,13 @@ export class Listener {
   private hearing: Worker | null = null;
   private hearingFailed = false;
   private hearSeq = 0;
-  private hearWaits = new Map<number, { ok: (r: { text: string; model?: string; ms?: number }) => void; no: (e: Error) => void }>();
+  private hearWaits = new Map<number, { ok: (r: { text: string; model?: string; ms?: number; voice?: number[] }) => void; no: (e: Error) => void }>();
+  /** your voice (see voiceid.ts): with it set, hands-free listening answers to you and nobody else */
+  me: { v: number[]; how: Strictness } | null = null;
+  /** how like yours the last voice was, and what it needed to be */
+  lastVoice: { score: number; need: number } | null = null;
+  /** names and words to put right in what was heard */
+  words: Word[] = [];
   /** how the last request was heard: which model, and how long it took */
   lastHear: { model: string; ms: number; seconds: number } | null = null;
 
@@ -487,7 +497,14 @@ export class Listener {
     (globalThis as any).__adaLastClip = pcm;
     this.ev.onState(this.live, true);
     try {
-      const text = this.captureEngine === "local" ? await this.transcribeLocal(pcm) : await this.transcribeServer(pcm);
+      const whose = handsFree && this.me ? this.isMe(pcm, voiced) : Promise.resolve(true);
+      const text = fixWords(this.captureEngine === "local" ? await this.transcribeLocal(pcm) : await this.transcribeServer(pcm), this.words);
+      // someone else, or the TV: not for them to give orders (anyone may say "stop")
+      if (text && !(await whose) && !anyonesWord(text)) {
+        this.ev.onInterim("");
+        this.ev.onOther?.(text);
+        return;
+      }
       // the recogniser sometimes invents things from noise: "[music]", or one word over and over
       if (text && !/^\[.*\]$|^\(.*\)$/.test(text) && !/\b((?:[\p{L}']+[\s,]+){0,2}[\p{L}']+)\b(?:[\s,.!?-]+\1\b){3,}/iu.test(text)) this.ev.onFinal(text);
       else this.ev.onInterim("");
@@ -503,6 +520,35 @@ export class Listener {
     const j = await res.json();
     if (!res.ok) throw new Error(j.error || "transcription failed");
     return j.text;
+  }
+
+  /** Is this you speaking? Yes when that can't be told: a broken check must not leave her deaf. */
+  private async isMe(pcm: Float32Array, seconds: number): Promise<boolean> {
+    const me = this.me;
+    if (!me) return true;
+    try {
+      const score = alike(await this.voiceOf(pcm), me.v);
+      const need = needed(seconds, me.how);
+      this.lastVoice = { score, need };
+      return score >= need;
+    } catch {
+      this.lastVoice = null;
+      return true;
+    }
+  }
+
+  /** The numbers that describe who is speaking in a clip. They never leave this window. */
+  async voiceOf(pcm: Float32Array): Promise<number[]> {
+    const w = this.hearingWorker();
+    if (!w) throw new Error("voices can't be told apart here");
+    const id = ++this.hearSeq;
+    const r = await new Promise<{ voice?: number[] }>((ok, no) => {
+      this.hearWaits.set(id, { ok, no });
+      const copy = pcm.slice();
+      w.postMessage({ type: "voice", id, pcm: copy }, [copy.buffer]);
+    });
+    if (!r.voice?.length) throw new Error("no voice in that");
+    return r.voice;
   }
 
   /** Start loading the recogniser now, so the first request isn't slow. */
@@ -525,7 +571,7 @@ export class Listener {
         this.hearWaits.delete(m.id);
         if (!wait) return;
         if (m.error) wait.no(new Error(m.error));
-        else wait.ok({ text: m.text, model: m.model, ms: m.ms });
+        else wait.ok({ text: m.text, model: m.model, ms: m.ms, voice: m.voice });
       };
       w.onerror = () => {
         // the worker itself broke: hear in the page from now on, and answer whoever was waiting

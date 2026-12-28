@@ -11,7 +11,7 @@ import { matchCommand } from "./cortex/user-commands.js";
 import { getEvents } from "./hands/calendar.js";
 import { installedApps } from "./hands/apps.js";
 import { listMail } from "./hands/mail.js";
-import { launchApp } from "./hands/os.js";
+import { launchApp, openWithSystem } from "./hands/os.js";
 import { MemoryStore } from "./memory/store.js";
 import { BrowserBridge } from "./providers/browser.js";
 import { usage, UsageLog } from "./providers/usage.js";
@@ -30,7 +30,7 @@ import { Archive } from "./platform/archive.js";
 import { AuditLog } from "./platform/audit.js";
 import { Automation, describeSchedule } from "./platform/automation.js";
 import { Inbox } from "./platform/inbox.js";
-import { Lists, runList } from "./platform/lists.js";
+import { Lists, listName, runList } from "./platform/lists.js";
 import { Meetings } from "./platform/meetings.js";
 import { Phone, safeName, type PhoneOut } from "./platform/phone.js";
 import { Timeline } from "./platform/timeline.js";
@@ -583,6 +583,7 @@ export function startServer(o: ServerOptions) {
       if (method === "GET") return send(res, 200, all());
       if (method === "POST" && !id) {
         const b = await json(req);
+        if (b?.action === "clear-done") return lists.clear(listName(b.list), true), send(res, 200, all());
         const said = runList(lists, { action: String(b?.action ?? "add"), list: b?.list, items: b?.items, query: b?.query });
         return send(res, 200, { said, ...all() });
       }
@@ -695,6 +696,12 @@ export function startServer(o: ServerOptions) {
         const n = meetings.add(id, ((await json(req))?.lines as any[]) ?? []);
         return n < 0 ? send(res, 404, { error: "that meeting is over" }) : send(res, 200, { lines: n });
       }
+      if (method === "POST" && id && parts[2] === "open") {
+        const m = meetings.get(id);
+        if (!m?.file || !existsSync(m.file)) return send(res, 404, { error: "the document has been moved or deleted; write it up again to make a new one" });
+        await openWithSystem(m.file);
+        return send(res, 200, { ok: true });
+      }
       if (method === "POST" && id && parts[2] === "end") {
         const brain = cortex.brain();
         await brain.preflight().catch(() => {});
@@ -702,6 +709,13 @@ export function startServer(o: ServerOptions) {
         const m = await meetings.end(id, ask);
         if (!m) return send(res, 200, { meeting: null });
         audit.record({ kind: "tool", actor: "user", name: "meeting notes", args: { title: m.title }, result: m.file, ok: true });
+        const mine = (m.notes?.actions ?? []).filter((a) => /^(?:me|i)$/i.test(a.who));
+        const todo = mine.map((a) => `${a.what}${a.due ? ` (${a.due})` : ""}`);
+        const about = `The notes are ready: ${m.title}. They're in Documents, ADA Meetings.`;
+        const all = (e: unknown) => broadcastAll(e);
+        if (todo.length) cortex.offer(all as any, "ada", `${about} ${todo.length === 1 ? "One follow-up is yours" : `${todo.length} follow-ups are yours`}: shall I put ${todo.length === 1 ? "it" : "them"} on your to-do list?`, () => (lists.add(todo, undefined, "meeting"), "They're on your list."), () => "Okay, they're in the notes.");
+        else broadcastAll({ type: "say", characterId: "ada", text: about });
+        broadcastAll({ type: "changed", what: "meetings" });
         const { lines, ...rest } = m;
         return send(res, 200, { meeting: rest });
       }

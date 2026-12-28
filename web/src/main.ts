@@ -2,6 +2,10 @@ import "./styles.css";
 import { api, Link } from "./app/api";
 import { $, h, icon, store, toast } from "./app/dom";
 import { openPanel, refreshPanel, closePanel, panelOpen } from "./app/panels";
+import { dayChanged } from "./app/daypanels";
+import { MeetingNotes } from "./app/meeting";
+import { Segments } from "./app/segments";
+import { applyMyVoice } from "./app/voiceid";
 import { Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
 import { localModels, resample } from "./app/localmodels";
 import { InWindowModel } from "./app/webllm";
@@ -10,6 +14,7 @@ import { cues } from "./app/cues";
 import { runSetup, setupNeeded } from "./app/setup";
 import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
+import { normWords, tidySpeech } from "../../src/voice/words";
 import { Stage } from "./figure/stage";
 import { fuzzyName, learnedNames } from "./app/wakename";
 import { normLook, type Look } from "./figure/look";
@@ -55,6 +60,10 @@ export const app = {
   overview: null as unknown as Overview,
   /** her sight: off until it's turned on, and everything it sees stays in this window */
   camera: null as unknown as Camera,
+  /** notes of a meeting, taken by the microphone and the computer's sound */
+  meeting: null as unknown as MeetingNotes,
+  openPanel,
+  closePanel,
   entered: false,
   async refresh() {
     const s = await api.get("state");
@@ -172,6 +181,8 @@ function applyVoice() {
   app.speaker.lang = info.id;
   app.speaker.loudness = v.loudness / 100;
   app.listener.range = v.range;
+  app.listener.words = normWords(app.config?.voice?.words);
+  applyMyVoice(app.listener);
   cues.enabled = v.cues;
   keepAwake();
 }
@@ -261,6 +272,7 @@ const top = h(
     cortexBtn,
     muteBtn,
     inboxBtn,
+    iconBtn("day", "My day: your briefing, lists, watched pages, meetings", () => openPanel("day")),
     iconBtn("console", "Console: sessions, automations, knowledge, activity", () => openPanel("console")),
     iconBtn("studio", "Studio: characters and scenes", () => openPanel("studio")),
     iconBtn("memory", "Memory", () => openPanel("memory")),
@@ -731,7 +743,46 @@ app.link.on("notice", (e) => {
   toast(`${e.title}`, "mem");
   trace("automation", `${e.title}: ${String(e.text).split("\n")[0]}`, "tool");
   const c = app.char(e.characterId);
-  if (e.speak && c && app.entered) app.speaker.say(c.id, String(e.text).slice(0, 600), c.voice);
+  if (!e.speak || !c || !app.entered || app.meeting.on) return; // (in a meeting the toast is enough)
+  caption(c.name, String(e.detail ?? e.text));
+  (window as any).adaDesktop?.caption?.(String(e.text));
+  app.speaker.say(c.id, String(e.text).slice(0, 600), c.voice);
+});
+app.link.on("changed", (e) => {
+  dayChanged(e.what);
+  // paired or unpaired on the phone's side: the settings here follow
+  if (e.what === "phone") void app.refresh();
+});
+app.link.on("meeting", (e) => {
+  if (e.action === "start") {
+    if (app.meeting.on) sayAsAda("I'm already taking notes.");
+    else void app.meeting.start();
+  } else if (app.meeting.on) {
+    sayAsAda("I'll write it up.");
+    void app.meeting.stop();
+  } else sayAsAda("I'm not taking notes just now.");
+});
+/** A voice note from the phone, turned into words here. */
+app.link.on("transcribe", (e) => {
+  void (async () => {
+    try {
+      const res = await fetch(`/api/clip/${e.id}`);
+      if (!res.ok) return;
+      const ctx = new OfflineAudioContext(1, 16000, 16000);
+      const a = await ctx.decodeAudioData(await res.arrayBuffer());
+      const mono = a.getChannelData(0);
+      // long notes go in pieces, cut at pauses
+      const parts: Float32Array[] = [];
+      const cut = new Segments((pcm) => parts.push(pcm), { pause: 0.5 });
+      for (let i = 0; i < mono.length; i += 2048) cut.push(mono.slice(i, i + 2048));
+      cut.end();
+      const text: string[] = [];
+      for (const p of parts.length ? parts : [mono]) text.push(await app.listener.transcribePcm(p).catch(() => ""));
+      await api.post(`clip/${e.id}`, { text: text.join(" ").trim() });
+    } catch (err) {
+      await api.post(`clip/${e.id}`, { error: (err as Error).message }).catch(() => {});
+    }
+  })();
 });
 /* the local brain setting itself up: a small card with progress, gone once it's ready */
 const setupCard = h("div", { class: "setup-card", role: "status", "aria-live": "polite" });
@@ -853,11 +904,11 @@ function settle() {
  * The last things the microphone picked up and what came of them, for Settings › Troubleshoot
  * ("What I heard") and the desktop app's voice check.
  */
-const heardLog: { at: number; text: string; sent: string | null; model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }[] = [];
+const heardLog: { at: number; text: string; sent: string | null; other?: boolean; model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }[] = [];
 (window as any).__adaHeard = heardLog;
-function noteHeard(text: string, sent: string | null) {
+function noteHeard(text: string, sent: string | null, other = false) {
   const h = app.listener?.lastHear;
-  heardLog.push({ at: Date.now(), text, sent, model: h?.model, hearMs: h?.ms });
+  heardLog.push({ at: Date.now(), text, sent, other, model: h?.model, hearMs: h?.ms });
   if (heardLog.length > 20) heardLog.shift();
 }
 /** The request being timed: from sending it to her first words and her voice (for Troubleshoot). */
@@ -918,7 +969,40 @@ app.listener = new Listener({
     toast(m);
     trace("voice", m, "err");
   },
+  onOther: (t) => {
+    // someone else, or the TV: noted for "What I heard", and nothing more
+    noteHeard(t, null, true);
+    for (const c of app.cast()) if (app.stage.get(c.id)?.state === "listening" && !app.listener.isLive) app.stage.get(c.id)?.setState("idle");
+    trace("voice", `not your voice: ${t}`);
+  },
 });
+
+/** Meeting notes: while they run, the ordinary listening rests and ADA is reached by her name through the same microphone. */
+app.meeting = new MeetingNotes({
+  transcribe: (pcm) => app.listener.transcribePcm(pcm),
+  busy: () => app.speaker.busy,
+  mine: (t) => {
+    const re = new RegExp(`^\\s*(?:(?:hey|ok|okay|so|um)[,\\s]+)?(?:${wake.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[\\s,.!?:]+(?=\\S)`, "i");
+    const m = re.exec(t);
+    // an approval or an offer is waiting: a plain yes or no is for her too
+    const answer = Date.now() - wake.lastTalk < 9000 && /^(?:yes|no|yeah|nope|yep)\b[\s\S]{0,20}$/i.test(t.trim());
+    if (!m && !answer) return false;
+    const ask = m ? t.slice(m[0].length).trim() : t;
+    noteHeard(t, ask);
+    say(ask);
+    return true;
+  },
+  say: (t) => sayAsAda(t),
+  changed: (on) => {
+    document.body.classList.toggle("in-meeting", on);
+    if (on) {
+      listenAfter = app.listener.isLive && app.listener.handsFree;
+      app.listener.stop();
+    } else if (listenAfter && app.listener.handsFree) void app.listener.start(app.serverStt());
+  },
+});
+let listenAfter = false;
+document.body.append(app.meeting.el);
 
 /** A command that ended mid-thought, kept for a few seconds so the next breath can finish it. */
 const pending = {
@@ -1024,7 +1108,7 @@ const dictation = {
       if (c) app.speaker.say(c.id, "Done.", c.voice);
       return;
     }
-    let out = text
+    let out = (app.config?.voice?.tidy === false ? text : tidySpeech(text))
       .replace(/\s*\bnew paragraph\b[.,]?\s*/gi, "\n\n")
       .replace(/\s*\bnew line\b[.,]?\s*/gi, "\n")
       .replace(/\s*\b(comma)\b/gi, ",")
@@ -1061,6 +1145,8 @@ function remoteAction(action: string) {
 
 function toggleMic() {
   if (!app.entered) enter();
+  // the microphone belongs to the meeting until it's over; "Ada, …" reaches her all the same
+  if (app.meeting.on) return void toast("I'm taking notes. Say “Ada, …” and I'll hear you, or end the meeting first.");
   if (app.listener.isLive) app.listener.stop();
   else void app.listener.start(app.serverStt());
 }
@@ -1074,7 +1160,8 @@ hfBtn.addEventListener("click", (e) => {
   hfBtn.classList.toggle("on", app.listener.handsFree);
   store.set("handsFree", app.listener.handsFree);
   app.listener.stop();
-  if (app.listener.handsFree) void app.listener.start(app.serverStt());
+  if (app.meeting.on) listenAfter = app.listener.handsFree;
+  else if (app.listener.handsFree) void app.listener.start(app.serverStt());
   toast(app.listener.handsFree ? "Hands-free on. Just talk." : "Hands-free off. Tap the mic or press Space.");
 });
 
@@ -1169,6 +1256,13 @@ async function boot() {
     if (!app.listener.isLive) toggleMic();
     (window as any).adaDesktop?.orb?.("listening");
     warmLook();
+  });
+  // Ctrl+Alt+D: dictate into the app in front, and again to finish
+  (window as any).adaDesktop?.onDictate?.(() => {
+    if (!app.entered) enter();
+    if (app.meeting.on) return;
+    if (dictation.on) dictation.hear("stop dictation");
+    else dictation.start("start dictation");
   });
   // headset buttons and media keys, passed on by the desktop app
   (window as any).adaDesktop?.onRemote?.((action: string) => remoteAction(action));

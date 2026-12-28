@@ -6,6 +6,8 @@ import { KOKORO_VOICES, kokoro } from "./kokoro";
 import { teachNameControl } from "./wakename";
 import { lookBody } from "./lookpanel";
 import { cameraBody } from "./camerapanel";
+import { dayPanel, daySettings, homePhoneSettings } from "./daypanels";
+import { voiceIdControl } from "./voiceid";
 
 /* ---------------- drawer shell ---------------- */
 
@@ -27,7 +29,7 @@ export function closePanel() {
   document.querySelectorAll(".ib.on").forEach((b) => b.getAttribute("title")?.startsWith("Cortex") || b.classList.contains("keeps") || b.classList.remove("on"));
 }
 
-function shell(title: string, tabs: [string, string][], active: string, render: (tab: string, body: HTMLElement) => void | Promise<void>) {
+export function shell(title: string, tabs: [string, string][], active: string, render: (tab: string, body: HTMLElement) => void | Promise<void>) {
   const body = h("div", { class: "body" });
   const tabEls = tabs.map(([id, label]) =>
     h("button", { class: `tab ${id === active ? "on" : ""}`, onclick: () => select(id) }, label),
@@ -59,6 +61,7 @@ export function openPanel(name: string, tab?: string) {
   else if (name === "memory") memory();
   else if (name === "commands") commands();
   else if (name === "console") consolePanel(tab);
+  else if (name === "day") dayPanel(tab);
   else if (name === "look") drawnPanel("Look", "look", lookBody);
   else if (name === "camera") drawnPanel("Camera", "camera", cameraBody);
   else settings(tab);
@@ -87,12 +90,12 @@ function drawnPanel(title: string, id: string, fill: (body: HTMLElement, again: 
 
 /* ---------------- form helpers ---------------- */
 
-const field = (label: string, control: HTMLElement, hint?: string) => h("label", { class: "f" }, h("span", null, label), control, hint ? h("small", { class: "muted" }, hint) : null);
-const text = (value: string, oninput: (v: string) => void, attrs: Record<string, any> = {}) => h("input", { type: "text", value: value ?? "", oninput: (e: Event) => oninput((e.target as HTMLInputElement).value), ...attrs });
+export const field = (label: string, control: HTMLElement, hint?: string) => h("label", { class: "f" }, h("span", null, label), control, hint ? h("small", { class: "muted" }, hint) : null);
+export const text = (value: string, oninput: (v: string) => void, attrs: Record<string, any> = {}) => h("input", { type: "text", value: value ?? "", oninput: (e: Event) => oninput((e.target as HTMLInputElement).value), ...attrs });
 const area = (value: string, oninput: (v: string) => void, rows = 3) => h("textarea", { rows, value: value ?? "", oninput: (e: Event) => oninput((e.target as HTMLTextAreaElement).value) });
-const select = (value: string, options: [string, string][], onchange: (v: string) => void) =>
+export const select = (value: string, options: [string, string][], onchange: (v: string) => void) =>
   h("select", { onchange: (e: Event) => onchange((e.target as HTMLSelectElement).value) }, options.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
-const toggle = (label: string, checked: boolean, onchange: (v: boolean) => void) =>
+export const toggle = (label: string, checked: boolean, onchange: (v: boolean) => void) =>
   h("label", { class: "tog" }, h("input", { type: "checkbox", checked, onchange: (e: Event) => onchange((e.target as HTMLInputElement).checked) }), label);
 function range(label: string, value: number, onchange: (v: number) => void, min = 0, max = 1, step = 0.01) {
   const out = h("output", null, value.toFixed(2));
@@ -104,10 +107,10 @@ function range(label: string, value: number, onchange: (v: number) => void, min 
     out,
   );
 }
-const sec = (title: string, hint: string | null, ...kids: any[]) => h("section", { class: "sec" }, h("h3", null, title), hint ? h("p", { class: "hint" }, hint) : null, ...kids);
-const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+export const sec = (title: string, hint: string | null, ...kids: any[]) => h("section", { class: "sec" }, h("h3", null, title), hint ? h("p", { class: "hint" }, hint) : null, ...kids);
+export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
-async function saveConfig(patch: any, msg = "Saved.") {
+export async function saveConfig(patch: any, msg = "Saved.") {
   try {
     const r = await api.put("config", patch);
     app.config = r.config;
@@ -435,6 +438,12 @@ const ACTIONS: Record<string, { label: string; args: string[] }> = {
   look: { label: "Look", args: ["value"] },
   system_info: { label: "System info", args: [] },
   get_time: { label: "Tell the time", args: [] },
+  briefing: { label: "Give the briefing", args: [] },
+  get_news: { label: "Read the headlines", args: ["topic"] },
+  lists: { label: "Use a list", args: ["action", "list", "items", "query"] },
+  smart_home: { label: "Smart home", args: ["command"] },
+  my_day: { label: "Ask about my day", args: ["ask"] },
+  set_reminder: { label: "Set a reminder", args: ["text", "in_minutes", "time"] },
 };
 
 function commands() {
@@ -499,9 +508,9 @@ function commands() {
 function settings(tab = "brains") {
   shell(
     "Settings",
-    [["brains", "Brains"], ["voice", "Voice"], ["hands", "Hands"], ["apps", "Apps"], ["contacts", "Contacts"], ["platform", "Platform"], ["troubleshoot", "Troubleshoot"], ["about", "About"]],
+    [["brains", "Brains"], ["voice", "Voice"], ["hands", "Hands"], ["apps", "Apps"], ["contacts", "Contacts"], ["day", "Day"], ["home", "Home & phone"], ["platform", "Platform"], ["troubleshoot", "Troubleshoot"], ["about", "About"]],
     tab,
-    (t, body) => ({ brains: brainsTab, voice: voiceTab, hands: handsTab, apps: appsTab, contacts: contactsTab, platform: platformTab, troubleshoot: troubleshootTab, about: aboutTab } as any)[t](body),
+    (t, body) => ({ brains: brainsTab, voice: voiceTab, hands: handsTab, apps: appsTab, contacts: contactsTab, day: daySettings, home: homePhoneSettings, platform: platformTab, troubleshoot: troubleshootTab, about: aboutTab } as any)[t](body),
   );
 }
 
@@ -561,6 +570,8 @@ function brainsTab(body: HTMLElement) {
       }),
       "A model running on a laptop's processor takes a few seconds to start each reply; one reached with an API key starts in about a second.",
     ),
+    toggle("Keep card numbers, codes, passwords and keys from online brains", app.config.hideSecrets !== false, (v) => void saveConfig({ hideSecrets: v }, v ? "Secrets stay on this computer." : "Online brains see everything you send now.")),
+    h("p", { class: "muted" }, "They're swapped for a stand-in before anything is sent, and put back in the answer. A brain on this computer sees the real thing. Pictures of your screen can't be checked this way."),
     listEl,
     h(
       "div",
@@ -624,7 +635,29 @@ function voiceTab(body: HTMLElement) {
       field("ElevenLabs key", h("input", { type: "password", value: el.apiKey, placeholder: "optional", oninput: (e: Event) => (el.apiKey = (e.target as HTMLInputElement).value) })),
       h("button", { class: "b primary", onclick: () => saveConfig({ elevenlabs: el }) }, "Save"),
     ),
+    sec("Whose voice", "Hands-free, she can answer to you alone. This filters out the TV and other people; it's not a lock, because a very similar voice or a recording can pass. How you sound is kept on this computer only.", voiceIdControl(app.listener)),
+    wordsSection(),
     handsFreeSection(),
+  );
+}
+
+/** Names and terms the recogniser gets wrong, and tidying for dictation. */
+function wordsSection() {
+  const v = clone(app.config.voice ?? {});
+  const words: { hear: string; write: string }[] = v.words ?? [];
+  const listEl = h("div");
+  const draw = () =>
+    listEl.replaceChildren(
+      ...words.map((w, i) => h("div", { class: "word" }, h("input", { class: "in", value: w.hear, placeholder: "She hears (old port, all port)", "aria-label": "What she hears", oninput: (e: Event) => (w.hear = (e.target as HTMLInputElement).value) }), h("input", { class: "in", value: w.write, placeholder: "Write it as (Old Port)", "aria-label": "How to write it", oninput: (e: Event) => (w.write = (e.target as HTMLInputElement).value) }), h("button", { class: "ib", type: "button", title: "Remove", "aria-label": "Remove", onclick: () => (words.splice(i, 1), draw()) }, icon("trash")))),
+      h("button", { class: "b small", type: "button", onclick: () => (words.push({ hear: "", write: "" }), draw()) }, icon("plus"), " Add a word"),
+    );
+  draw();
+  return sec(
+    "Your words",
+    "Names and terms she mishears. Settings › Troubleshoot shows what she heard. Several spellings can go in one box, separated by commas.",
+    listEl,
+    toggle("Tidy up dictation (no “um”, no word said twice)", v.tidy !== false, (x) => (v.tidy = x)),
+    h("button", { class: "b primary", onclick: () => saveConfig({ voice: { ...app.config.voice, words, tidy: v.tidy !== false } }, "Your words are saved.") }, "Save"),
   );
 }
 
@@ -667,7 +700,7 @@ function handsFreeSection() {
     toggle("Desktop buddy (a small ADA who sits in the corner of the screen)", !!v.buddy.enabled, (x) => (v.buddy.enabled = x)),
     h("h4", null, "Her name, the way you say it"),
     teachNameControl(app.listener),
-    h("button", { class: "b primary", onclick: () => saveConfig({ voice: v }, "Hands-free settings saved.") }, "Save"),
+    h("button", { class: "b primary", onclick: () => saveConfig({ voice: { ...v, words: app.config.voice?.words, tidy: app.config.voice?.tidy } }, "Hands-free settings saved.") }, "Save"),
   );
 }
 
@@ -1384,13 +1417,14 @@ function heardSection(): HTMLElement {
   const box = h("div", { class: "heard" });
   const l = app.listener;
   const fill = () => {
-    const items = [...(((window as any).__adaHeard ?? []) as { at: number; text: string; sent: string | null; model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }[])].reverse();
+    const items = [...(((window as any).__adaHeard ?? []) as { at: number; text: string; sent: string | null; other?: boolean; model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }[])].reverse();
     const sec1 = (ms?: number) => (ms == null ? "" : `${(ms / 1000).toFixed(1)} s`);
     const timings = (x: { model?: string; hearMs?: number; wordsMs?: number; voiceMs?: number }) =>
       [x.hearMs != null ? `understood in ${sec1(x.hearMs)}${x.model ? ` (${x.model})` : ""}` : "", x.wordsMs != null ? `first words ${sec1(x.wordsMs)}` : "", x.voiceMs != null ? `voice ${sec1(x.voiceMs)}` : ""].filter(Boolean).join(" · ");
+    const v = l?.me && l.lastVoice ? ` The last voice was ${Math.round(l.lastVoice.score * 100)}% like yours (${Math.round(l.lastVoice.need * 100)}% or more counts as you).` : "";
     const state = !l?.isLive
       ? "The microphone is off: turn on hands-free (the button beside the message box) or hold Space to talk."
-      : `Listening${l.handsFree ? " hands-free" : ""}. Microphone level just now: ${Math.round((l.lastLevel ?? 0) * 1000)} (speech is usually 10 to 100).`;
+      : `Listening${l.handsFree ? " hands-free" : ""}. Microphone level just now: ${Math.round((l.lastLevel ?? 0) * 1000)} (speech is usually 10 to 100).${v}`;
     box.replaceChildren(
       h("p", { class: "muted" }, state),
       items.length
@@ -1403,7 +1437,7 @@ function heardSection(): HTMLElement {
                 null,
                 h("span", { class: "muted" }, new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), " "),
                 `“${x.text}” `,
-                h("b", null, x.sent === null ? "ignored (no “Ada” at the start)" : `sent: “${x.sent}”`),
+                h("b", null, x.sent === null ? (x.other ? "ignored (not your voice)" : "ignored (no “Ada” at the start)") : `sent: “${x.sent}”`),
                 timings(x) ? h("small", { class: "muted", style: { display: "block" } }, timings(x)) : null,
               ),
             ),

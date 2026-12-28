@@ -132,7 +132,7 @@ export class Knowledge {
     const titles = new Map(v.docs.map((d) => [d.id, d.title]));
     return v.chunks
       .filter((c) => c.embedder === id)
-      .map((c) => ({ docId: c.docId, title: titles.get(c.docId) ?? "?", n: c.n, text: c.text, score: cosine(q, c.embedding) }))
+      .map((c) => ({ docId: c.docId, title: titles.get(c.docId) ?? "?", n: c.n, text: c.text, score: id.startsWith("bge-") ? Math.max(0, (cosine(q, c.embedding) - 0.5) * 2) : cosine(q, c.embedding) }))
       .filter((h) => h.score >= minScore)
       .sort((a, b) => b.score - a.score)
       .slice(0, k);

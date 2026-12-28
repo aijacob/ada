@@ -1,6 +1,9 @@
 ---
 name: morning-briefing
 description: A short spoken start to the day from the calendar, unread email and the inbox. Use when the user says good morning or asks what is on today.
+title: Morning briefing
+category: Work
+triggers: good morning briefing; start my day; what does my day look like
 ---
 
 # Morning briefing

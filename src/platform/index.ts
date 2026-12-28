@@ -6,7 +6,10 @@ import type { Automation } from "./automation.js";
 import type { Inbox } from "./inbox.js";
 import type { Knowledge } from "./knowledge.js";
 import type { McpHub } from "./mcp.js";
-import type { Skill } from "./skills.js";
+import type { Skill, SkillLibrary } from "./skills.js";
+import type { Agents } from "../agents/index.js";
+import type { Checks } from "../check/index.js";
+import type { Mind } from "../mind/index.js";
 import type { Habits } from "../cortex/habits.js";
 import type { DiscordServer } from "../discord/server.js";
 import type { Companion } from "../ollie/index.js";
@@ -24,6 +27,12 @@ export interface Platform {
   inbox: Inbox;
   mcp: McpHub;
   skills: () => Skill[];
+  library: SkillLibrary;
+  agents: Agents;
+  /** her language model, her learning network, and every chat */
+  mind: Mind;
+  /** traces, marks and practice */
+  check: Checks;
   automation?: Automation;
   lists: Lists;
   timeline: Timeline;

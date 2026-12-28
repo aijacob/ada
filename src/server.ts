@@ -58,7 +58,15 @@ import { homedir } from "node:os";
 import { Knowledge } from "./platform/knowledge.js";
 import { McpHub } from "./platform/mcp.js";
 import { runShell, screenCommand } from "./platform/screen.js";
-import { loadSkills, type Skill } from "./platform/skills.js";
+import { SkillLibrary } from "./platform/skills.js";
+import { fromGitHub, openRoles, type Offer } from "./platform/bring.js";
+import { Agents } from "./agents/index.js";
+import { smallModel } from "./cortex/index.js";
+import { stripExpressions } from "./cortex/expression.js";
+import { BrainChain } from "./providers/index.js";
+import { Checks } from "./check/index.js";
+import { Mind, MIND_SIZE } from "./mind/index.js";
+import { SEEDS } from "./mind/seeds.js";
 import { readText } from "./hands/files.js";
 import { ensureLocalBrain, type SetupStatus } from "./hands/localbrain.js";
 import { report as healthReport, runChecks, summary as healthSummary, type Check } from "./platform/health.js";
@@ -203,7 +211,33 @@ export function startServer(o: ServerOptions) {
   const knowledge = new Knowledge(o.dataDir, (t) => memory.embedTexts(t));
   const inbox = new Inbox(o.dataDir, (unread) => broadcastAll({ type: "inbox", unread }));
   const mcp = new McpHub();
-  let skills: Skill[] = loadSkills(o.rootDir, o.dataDir);
+  const skillLibrary = new SkillLibrary(o.rootDir, o.dataDir);
+  const agents = new Agents(o.dataDir);
+  const checks = new Checks(o.dataDir, { on: () => config.get().checks.on, onChange: () => broadcastAll({ type: "changed", what: "checks" }) });
+  /* Her mind: the language model, the network that learns, and every chat. */
+  const mind = new Mind({
+    dataDir: o.dataDir,
+    modelsDir: join(o.rootDir, "dist", "web", "models"),
+    settings: () => config.get().mind,
+    seeds: () => SEEDS,
+    onStatus: (st) => {
+      broadcastAll({ type: "mind", ...st });
+      if (st.state !== "ready" || st.learning || mindReady) return;
+      mindReady = true;
+      // memories, documents, skills and helpers get their meanings from it
+      cortex.refresh();
+      void knowledge.reindex(memory.embedderId).catch(() => 0);
+      const of = (t: string[]) => mind.of(t);
+      void skillLibrary.understand(of).then(() => agents.understand(of)).catch(() => {});
+    },
+  });
+  let mindReady = false;
+  const mindBySelf = () => !!o.desktop && !process.env.ADA_SMOKE && (process.env.ADA_STORE !== "1" || config.get().setupDone);
+  const syncMind = (get = false) => {
+    if (config.get().mind.on && !process.env.ADA_SMOKE) void mind.start(get || mindBySelf()).catch((e) => log.warn("mind:", (e as Error).message));
+    else if (mind.status.state !== "off") (mind.stop(), (mindReady = false), cortex.refresh());
+  };
+  let roles: { at: number; list: Offer[] } | null = null;
   const automation = new Automation(
     o.dataDir,
     {
@@ -374,7 +408,20 @@ export function startServer(o: ServerOptions) {
   void home.cams().catch(() => {});
   const worldClock = setInterval(() => void world.tick().catch(() => {}), 2 * 60_000);
   worldClock.unref?.();
-  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, home, broadcastAll: (e) => broadcastAll(e) });
+  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skillLibrary.active, library: skillLibrary, agents, mind, check: checks, automation, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, home, broadcastAll: (e) => broadcastAll(e) });
+  setTimeout(() => syncMind(), o.desktop ? 3000 : 200).unref?.();
+  // while you're away she reads what is new and trains; the moment you're back she stops
+  let lastSweep = 0;
+  const mindClock = setInterval(() => {
+    if (!mind.ready) return;
+    const quiet = o.desktop ? idleSeconds() > 240 : sockets.size === 0 || !cortex.busyNow;
+    if (!quiet) return void (mind.status.learning && o.desktop && mind.halt());
+    if (Date.now() - lastSweep > 20 * 60_000) (lastSweep = Date.now()), mind.sweep();
+    // what you said about yourself in the chats you brought, a few at a time
+    if (config.get().memory.enabled) for (const f of mind.takeFacts(4)) void memory.add({ text: `The user said (in ${f.from}): ${f.text}`, kind: "fact", scope: "shared", importance: 4, source: `chat:${f.from}` }).catch(() => {});
+    if (mind.due) void mind.study().then((r) => r && log.info(`mind: studied ${r.lessons} lessons in ${r.seconds} s, ${r.better ? "better, kept" : "no better, not kept"}`)).catch((e) => log.warn("mind:", (e as Error).message));
+  }, 20_000);
+  mindClock.unref?.();
   // medicine times and the daily "how are you?": looked at once a minute
   let lastMinute = "";
   const careClock = setInterval(() => {
@@ -680,7 +727,7 @@ export function startServer(o: ServerOptions) {
         inbox: { unread: inbox.unread(), total: inbox.items.length },
         automation: { ...automation.status(), enabled: cfg.platform.automation },
         mcp: mcp.status(),
-        skills: skills.map((k) => ({ name: k.name, description: k.description, origin: k.origin })),
+        skills: skillLibrary.active.map((k) => ({ name: k.name, description: k.description, origin: k.origin })),
         shell: { enabled: cfg.platform.shell.enabled, folder: cfg.platform.shell.folder },
         sessions: archive.sessions().slice(0, 20),
         windows: sockets.size,
@@ -1076,8 +1123,102 @@ export function startServer(o: ServerOptions) {
     }
 
     if (area === "skills") {
-      if (method === "GET") return send(res, 200, skills.map((k) => ({ name: k.name, description: k.description, origin: k.origin, body: k.body })));
-      if (method === "POST" && id === "reload") return send(res, 200, (skills = loadSkills(o.rootDir, o.dataDir)).map((k) => k.name));
+      const view = () => ({ categories: skillLibrary.categories(), skills: skillLibrary.list.map(({ path: _p, ...k }) => k) });
+      const again = () => mind.ready && void skillLibrary.understand((t) => mind.of(t)).catch(() => {});
+      if (method === "GET") return send(res, 200, view());
+      if (method === "POST" && id === "reload") return skillLibrary.reload(), again(), send(res, 200, view());
+      if (method === "POST" && !id) {
+        const x = await json(req), one = skillLibrary.save({ name: x.name, title: String(x.title ?? ""), description: String(x.description ?? ""), category: x.category, triggers: Array.isArray(x.triggers) ? x.triggers.map(String) : String(x.triggers ?? "").split(/;\s*/).filter(Boolean), body: String(x.body ?? ""), source: x.source });
+        again();
+        return send(res, 200, { ...view(), saved: one.name });
+      }
+      if (method === "PUT" && id) return skillLibrary.toggle(id, (await json(req)).on !== false), again(), send(res, 200, view());
+      if (method === "DELETE" && id) return send(res, skillLibrary.remove(id) ? 200 : 404, view());
+    }
+
+    if (area === "agents") {
+      const view = () => ({ agents: agents.list.map((a) => ({ ...a, used: agents.used(a.name) })), jobs: cortex.jobs });
+      const again = () => mind.ready && void agents.understand((t) => mind.of(t)).catch(() => {});
+      if (method === "GET" && !id) return send(res, 200, view());
+      // the open collection of roles, looked through on this computer
+      if (method === "GET" && id === "roles") {
+        if (!roles || Date.now() - roles.at > 6 * 3_600_000) roles = { at: Date.now(), list: await openRoles() };
+        const q = (url.searchParams.get("q") ?? "").toLowerCase().trim(), hit = q ? roles.list.filter((r) => q.split(/\s+/).every((w) => `${r.title} ${r.body}`.toLowerCase().includes(w))).sort((a, b) => Number(b.title.toLowerCase().includes(q)) - Number(a.title.toLowerCase().includes(q))) : roles.list;
+        return send(res, 200, { total: roles.list.length, found: hit.length, offers: hit.slice(0, 60) });
+      }
+      if (method === "POST" && id === "team") {
+        const goal = String((await json(req)).goal ?? "").trim();
+        if (goal.length < 6) return send(res, 400, { error: "Say what the team should do." });
+        const scene = characters.scenes[0], cast = (scene?.characters ?? []).map((c) => characters.get(c)).filter((c): c is NonNullable<typeof c> => !!c), me = characters.get("ada") ?? cast[0];
+        const job = cortex.startTeam(goal, { me, emit: (e) => broadcastAll(e), sceneId: scene?.id, session: cortex.session(scene?.id ?? "solo"), cast });
+        return send(res, 200, job);
+      }
+      if (method === "POST" && !id) {
+        const x = await json(req);
+        agents.save({ title: String(x.title ?? ""), description: String(x.description ?? ""), body: String(x.body ?? ""), category: x.category, tools: Array.isArray(x.tools) ? x.tools.map(String) : undefined, source: x.source });
+        return again(), send(res, 200, view());
+      }
+      if (method === "PUT" && id) return agents.toggle(id, (await json(req)).on !== false), again(), send(res, 200, view());
+      if (method === "DELETE" && id) return send(res, agents.remove(id) ? 200 : 404, view());
+    }
+
+    // skills and helpers from a link: first looked at, then kept
+    if (area === "bring" && method === "POST") {
+      const x = await json(req);
+      if (id === "keep") {
+        const kept: string[] = [];
+        for (const f of (Array.isArray(x.offers) ? x.offers : []).slice(0, 60) as Offer[]) kept.push((f.kind === "agent" ? agents.save({ ...f, source: String(f.source || "elsewhere") }) : skillLibrary.save({ ...f, source: String(f.source || "elsewhere") })).title);
+        if (mind.ready) void skillLibrary.understand((t) => mind.of(t)).then(() => agents.understand((t) => mind.of(t))).catch(() => {});
+        return send(res, 200, { kept });
+      }
+      return send(res, 200, await fromGitHub(String(x.link ?? "")));
+    }
+
+    if (area === "mind") {
+      if (method === "GET" && !id) return send(res, 200, mind.overview());
+      if (method === "GET" && id === "search") return send(res, 200, await mind.search(url.searchParams.get("q") ?? "", 14, { from: url.searchParams.get("from") || undefined }));
+      if (method === "GET" && id === "chats") return send(res, 200, mind.library.list(url.searchParams.get("from") ?? "ADA"));
+      if (method === "GET" && id === "training") {
+        res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": 'attachment; filename="ada-training.jsonl"', "cache-control": "no-store" });
+        for (const line of mind.trainingFile()) if (!res.write(line)) await new Promise((ok) => res.once("drain", ok));
+        return void res.end();
+      }
+      if (method === "PUT") return config.update({ mind: await json(req) } as any), syncMind(), send(res, 200, mind.overview());
+      if (method === "POST" && id === "get") return syncMind(true), send(res, 200, mind.overview());
+      if (method === "POST" && id === "import") {
+        const got = mind.bring(url.searchParams.get("name") ?? "chat.txt", await readBody(req, 1_200_000_000));
+        return send(res, 200, { ...got, ...mind.overview() });
+      }
+      if (method === "POST" && id === "sweep") return send(res, 200, { added: mind.sweep(), ...mind.overview() });
+      if (method === "POST" && id === "study") {
+        if (!mind.ready) return send(res, 409, { error: "Her language model isn't awake yet." });
+        void mind.study(Math.min(900, Number((await json(req)).seconds) || 240)).then((r) => broadcastAll({ type: "changed", what: "mind", study: r })).catch((e) => log.warn("mind:", (e as Error).message));
+        return send(res, 200, mind.overview());
+      }
+      if (method === "POST" && id === "stop") return mind.halt(), send(res, 200, mind.overview());
+      if (method === "DELETE" && id === "source" && parts[2]) return mind.forget(decodeURIComponent(parts[2])), send(res, 200, mind.overview());
+      if (method === "DELETE" && !id) return mind.wipe(), send(res, 200, mind.overview());
+    }
+
+    if (area === "checks") {
+      if (method === "GET" && !id) return send(res, 200, { ...checks.overview(Number(url.searchParams.get("days")) || 7), brains: checks.overview(Number(url.searchParams.get("days")) || 7).brains, usable: config.get().brains.filter((b) => ConfigStore.usable(b) && b.kind !== "offline" && b.kind !== "browser").map((b) => ({ id: b.id, label: `${b.label} · ${b.model}` })) });
+      if (method === "GET" && id === "traces") return send(res, 200, checks.traces({ bad: url.searchParams.get("bad") === "1", limit: 80 }));
+      if (method === "PUT") return config.update({ checks: await json(req) } as any), send(res, 200, checks.overview());
+      if (method === "POST" && id === "react") {
+        const x = await json(req), t = checks.react(x.turnId, x.liked !== false);
+        if (t?.reply) mind.react(x.liked !== false, t.reply);
+        return send(res, 200, { ok: !!t });
+      }
+      if (method === "POST" && id === "practice") {
+        const spec = config.get().brains.find((b) => b.id === String((parts[2] ?? "") || cortex.brain().next()?.id));
+        if (!spec || spec.kind === "offline") return send(res, 409, { error: "Practice needs a brain connected." });
+        if (checks.running) return send(res, 409, { error: "A practice is already running." });
+        const small = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(spec.baseUrl) && smallModel(spec.model), chain = new BrainChain(() => [spec], bridge), { system, tools } = cortex.practiceSetup(small);
+        void checks.practise(`${spec.label} · ${spec.model}`, (m, g, on) => chain.stream(m, g as any, on), { system, tools, clean: (x) => stripExpressions(x) }).catch((e) => log.warn("practice:", (e as Error).message));
+        return send(res, 200, checks.overview());
+      }
+      if (method === "POST" && id === "stop") return checks.stop(), send(res, 200, checks.overview());
+      if (method === "DELETE") return checks.clear(), send(res, 200, checks.overview());
     }
 
     if (area === "mcp") {
@@ -1191,6 +1332,7 @@ export function startServer(o: ServerOptions) {
         // switched off, or on, or setup has just said what will be fetched
         if (earsWanted() ? ears.status.state === "off" || (ears.status.state === "missing" && earsBySelf()) : ears.status.state !== "off") startEars(earsBySelf());
         syncPlatform();
+        syncMind();
         if (!config.get().platform.automation) automation.stop();
         return send(res, 200, { config: config.redacted(), brain: cortex.brain().label });
       }
@@ -1403,6 +1545,7 @@ export function startServer(o: ServerOptions) {
     // a window that opens mid-setup sees where it is
     if (setupStatus.state !== "idle" && setupStatus.state !== "off") ws.send(JSON.stringify({ type: "setup", ...setupStatus }));
     ws.send(JSON.stringify({ type: "ears", ...ears.status, size: EARS_SIZE }));
+    ws.send(JSON.stringify({ type: "mind", ...mind.status, size: MIND_SIZE }));
     // this window's microphone, while it is open: its sound comes as binary frames and never leaves the computer
     let mic: ReturnType<Ears["listen"]> | null = null;
     const closeMic = () => (mic?.close(), (mic = null));
@@ -1581,6 +1724,9 @@ export function startServer(o: ServerOptions) {
 
   const shutdown = () => {
     ears.stop();
+    clearInterval(mindClock);
+    mind.flush();
+    mind.stop();
     void ducker.restore().catch(() => {});
     cortex.agentJobs.stopAll();
     phone.stop();
@@ -1590,7 +1736,7 @@ export function startServer(o: ServerOptions) {
     clearInterval(morning);
     clearInterval(careClock);
     clearInterval(worldClock);
-    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal, world, home]) f.flush();
+    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal, world, home, skillLibrary, agents, checks]) f.flush();
     memory.flush();
     usage.log.flush();
     inbox.flush();
@@ -1600,7 +1746,7 @@ export function startServer(o: ServerOptions) {
     mcp.stopAll();
     server.close();
   };
-  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, home, meetings, shutdown, get url() {
+  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, home, meetings, mind, checks, agents, skillLibrary, shutdown, get url() {
     const addr = server.address();
     return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
   } };

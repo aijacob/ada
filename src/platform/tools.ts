@@ -17,6 +17,26 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
     description: "Hand a job to another character (or yourself) to work on in the background. They use their own tools and report back when done, in the conversation and in the inbox. Use for research or multi-step jobs that take a while.",
     parameters: { type: "object", properties: { to: { type: "string", description: "Character id, e.g. sage, orion, juno, ada." }, task: { type: "string", description: "The job, self-contained: what to do and what to report." } }, required: ["to", "task"] },
   },
+  ask_specialist: {
+    name: "ask_specialist",
+    description: "Ask one of your specialists (researcher, analyst, writer, editor, critic, planner, tutor, developer, translator, traveller, cook and more) to do one piece of work and hand it back to you now. Good when a request needs their way of working.",
+    parameters: { type: "object", properties: { who: { type: "string", description: "The specialist, e.g. researcher. Leave out to let ADA choose." }, task: { type: "string", description: "The work, self-contained: everything they need to know." } }, required: ["task"] },
+  },
+  team: {
+    name: "team",
+    description: "Put several specialists on a bigger job at once: it is split up, done side by side in the background, checked, and reported back as one answer. Use for work with several parts (plan and research a trip, compare and recommend, prepare a launch).",
+    parameters: { type: "object", properties: { goal: { type: "string", description: "What should exist at the end, with everything the user said about it." } }, required: ["goal"] },
+  },
+  search_chats: {
+    name: "search_chats",
+    description: "Search everything the user ever said and was told: conversations with you, and chats they brought in from ChatGPT, Claude, WhatsApp, Telegram and other places. Use for 'what did I say about', 'when did we talk about', 'find the chat where'.",
+    parameters: { type: "object", properties: { query: { type: "string" }, from: { type: "string", description: "Only from one place: ADA, ChatGPT, Claude, Gemini, WhatsApp, Telegram, Discord, Notes." }, after: { type: "string", description: "YYYY-MM-DD" }, before: { type: "string", description: "YYYY-MM-DD" } }, required: ["query"] },
+  },
+  make_skill: {
+    name: "make_skill",
+    description: "Save a way of doing something as a skill you can use again: after working something out together, or when the user says how they want a kind of task done. Tell them what you saved.",
+    parameters: { type: "object", properties: { title: { type: "string" }, description: { type: "string", description: "What it does and when to use it, one sentence." }, triggers: { type: "string", description: "Things they might say to ask for it, separated by semicolons." }, steps: { type: "string", description: "The steps, in plain Markdown: what to do, in which order, what to watch for." } }, required: ["title", "description", "steps"] },
+  },
   schedule_task: {
     name: "schedule_task",
     description: "Set up something to happen later or repeatedly, on its own: a reminder, a daily briefing, a check. The result goes to the inbox (and can be spoken).",

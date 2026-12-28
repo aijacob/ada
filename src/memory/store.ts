@@ -6,6 +6,10 @@ import { cosine, LOCAL_EMBEDDER, localEmbed } from "./embed.js";
 
 export interface Embedder {
   id: string;
+  /** how alike this measure calls things that have nothing to do with each other (0 for most) */
+  floor?: number;
+  /** from here on two memories say the same thing */
+  same?: number;
   embed(texts: string[]): Promise<number[][]>;
 }
 
@@ -102,7 +106,7 @@ export class MemoryStore {
       .filter((m) => m.scope === input.scope && m.embedder === id)
       .map((m) => ({ m, s: cosine(m.embedding, vec) }))
       .sort((a, b) => b.s - a.s)[0];
-    if (twin && twin.s > 0.9) {
+    if (twin && twin.s > (id === this.embedder.id ? this.embedder.same ?? 0.9 : 0.9)) {
       twin.m.text = text;
       twin.m.embedding = vec;
       twin.m.importance = Math.max(twin.m.importance, clamp(Math.round(input.importance ?? 5), 1, 10));
@@ -137,7 +141,8 @@ export class MemoryStore {
     const half = (o.halfLifeHours ?? 72) * 3600_000;
     const now = Date.now();
     const scored = pool.map((m) => {
-      const relevance = m.embedder === id ? Math.max(0, cosine(m.embedding, q)) : 0;
+      const floor = id === this.embedder.id ? this.embedder.floor ?? 0 : 0;
+      const relevance = m.embedder === id ? Math.max(0, (cosine(m.embedding, q) - floor) / (1 - floor)) : 0;
       const recency = Math.pow(0.5, (now - m.lastAccessed) / half);
       const pinned = m.kind === "pinned" ? 0.4 : 0;
       const score = w.relevance * relevance + w.recency * recency + w.importance * (m.importance / 10) + pinned;

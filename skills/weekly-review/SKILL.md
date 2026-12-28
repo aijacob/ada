@@ -1,6 +1,9 @@
 ---
 name: weekly-review
 description: Look back at the week and ahead to the next: what happened, what slipped, what is coming. Use on Fridays or when asked for a weekly review.
+title: Weekly review
+category: Work
+triggers: weekly review; how was my week; look back at the week
 ---
 
 # Weekly review

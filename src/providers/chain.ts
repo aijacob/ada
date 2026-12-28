@@ -6,8 +6,12 @@ import { OfflineProvider } from "./offline.js";
 import { OpenAIProvider } from "./openai.js";
 import type { ChatMessage, GenOptions, GenResult, Provider } from "./types.js";
 import { usage } from "./usage.js";
+import { privacy, showSecrets, unveiler, unveilResult, veilMessages } from "./veil.js";
 
 const ON_THIS_PC = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])/;
+/** A brain that runs on this computer or your own network: what it reads doesn't leave your place. */
+export const atHome = (b: BrainSpec) => b.kind === "browser" || b.kind === "offline" || (b.kind === "openai" && /^https?:\/\/(127\.|localhost|0\.0\.0\.0|\[::1\]|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|[\w-]+\.local\b)/i.test(b.baseUrl));
+
 /** Count a call's tokens against the brain that made it. */
 function count(spec: BrainSpec, label: string, u: GenResult["usage"]) {
   if (!u || spec.kind === "offline" || spec.kind === "browser") return;
@@ -135,11 +139,17 @@ export class BrainChain implements Provider {
       opts.signal?.addEventListener("abort", relay);
       let started = false;
       const timer = setTimeout(() => !started && local.abort(), spec.timeout * 1000);
+      // an online brain gets stand-ins for card numbers, codes, passwords and keys
+      const veil = privacy.hide && !atHome(spec);
+      const back = unveiler(onText);
       try {
-        const res = await p.stream(messages, { ...opts, tools: spec.tools ? opts.tools : undefined, signal: local.signal }, (d) => {
+        const raw = await p.stream(veil ? veilMessages(messages).messages : messages, { ...opts, tools: spec.tools ? opts.tools : undefined, signal: local.signal }, (d) => {
           started = true;
-          onText(d);
+          if (veil) back.push(d);
+          else onText(d);
         });
+        back.end();
+        const res = veil ? unveilResult(raw) : raw;
         clearTimeout(timer);
         this.cool.delete(spec.id);
         this.lastLabel = p.label;
@@ -167,9 +177,10 @@ export class BrainChain implements Provider {
       if (spec.kind === "offline") return "";
       try {
         const p = make(spec, this.bridge);
-        const text = await p.complete(messages, opts);
+        const veil = privacy.hide && !atHome(spec);
+        const text = await p.complete(veil ? veilMessages(messages).messages : messages, opts);
         count(spec, p.label, (p as any).lastUsage);
-        return text;
+        return veil ? showSecrets(text) : text;
       } catch (err) {
         this.cool.set(spec.id, Date.now() + cooldownFor((err as Error).message));
       }

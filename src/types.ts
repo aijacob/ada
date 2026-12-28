@@ -109,6 +109,8 @@ export type CortexEvent =
   | { type: "approval"; id: string; characterId: string; title: string; detail: string; always?: boolean; countdown?: number; level?: "normal" | "risky" | "critical"; code?: string; prompt?: string }
   /** A short line from ADA herself: spoken and captioned, not part of the conversation. */
   | { type: "say"; characterId: string; text: string }
+  /** "Take meeting notes" / "stop the notes": the window with the microphone does it. */
+  | { type: "meeting"; action: "start" | "stop" }
   | { type: "approval-closed"; id: string; ok: boolean }
   | { type: "done"; turnId: string }
   | { type: "error"; turnId?: string; message: string };

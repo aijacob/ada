@@ -7,6 +7,44 @@ import { DEFAULT_REMOTE, normRemote, type RemoteSettings } from "./hands/remote.
 import { DEFAULT_DUCK, normDuck, type DuckSettings } from "./hands/duck.js";
 import { DEFAULT_AGENTS, normAgents, type AgentsSettings } from "./hands/agents.js";
 import { isLang, type Lang } from "./voice/i18n.js";
+import { BRIEF_PARTS, type BriefPart } from "./cortex/briefing.js";
+import { DEFAULT_FEEDS } from "./hands/news.js";
+import type { HomeSettings } from "./hands/home.js";
+import { DEFAULT_PHONE, type PhoneSettings } from "./platform/phone.js";
+import { DEFAULT_TIMELINE, type TimelineSettings } from "./platform/timeline.js";
+import { normWords, type Word } from "./voice/words.js";
+
+/** The everyday things: the briefing, the news, the day timeline, noticing habits. */
+export interface DaySettings {
+  /** say the briefing by herself the first time you're at the computer in the morning */
+  autoBrief: boolean;
+  parts: BriefPart[];
+  /** news feeds (RSS or Atom) */
+  feeds: string[];
+  timeline: TimelineSettings;
+  /** offer to do by herself what you ask for at the same time every day */
+  habits: boolean;
+}
+export const DEFAULT_DAY: DaySettings = { autoBrief: false, parts: [...BRIEF_PARTS], feeds: [...DEFAULT_FEEDS], timeline: { ...DEFAULT_TIMELINE }, habits: true };
+
+function normDay(x: any): DaySettings {
+  const feeds = Array.isArray(x?.feeds) ? x.feeds.filter((f: unknown) => typeof f === "string" && /^https?:\/\/\S+$/.test(f.trim())).map((f: string) => f.trim().slice(0, 400)).slice(0, 12) : [...DEFAULT_FEEDS];
+  const t = x?.timeline ?? {};
+  return {
+    autoBrief: x?.autoBrief === true,
+    parts: Array.isArray(x?.parts) ? BRIEF_PARTS.filter((p) => x.parts.includes(p)) : [...BRIEF_PARTS],
+    feeds,
+    timeline: { on: t.on === true, days: Math.max(1, Math.min(90, Math.round(Number(t.days)) || DEFAULT_TIMELINE.days)), hide: Array.isArray(t.hide) ? t.hide.filter((h: unknown) => typeof h === "string" && h.trim()).map((h: string) => h.trim().slice(0, 60)).slice(0, 60) : [] },
+    habits: x?.habits !== false,
+  };
+}
+function normPhone(x: any): PhoneSettings {
+  const token = typeof x?.token === "string" ? x.token.trim().slice(0, 120) : "";
+  return { on: x?.on === true, token, owner: Number.isSafeInteger(x?.owner) && x.owner > 0 ? x.owner : 0, ownerName: typeof x?.ownerName === "string" ? x.ownerName.slice(0, 40) : "", notify: x?.notify === "always" || x?.notify === "off" ? x.notify : "away" };
+}
+function normHome(x: any): HomeSettings {
+  return { url: typeof x?.url === "string" && /^https?:\/\/\S+$/.test(x.url.trim()) ? x.url.trim().replace(/\/+$/, "").slice(0, 200) : "", token: typeof x?.token === "string" ? x.token.trim().slice(0, 400) : "" };
+}
 
 /** How ADA listens and speaks when you're not looking at the screen. */
 export interface VoiceSettings {
@@ -32,6 +70,10 @@ export interface VoiceSettings {
   loudness: number;
   /** Keep the computer from sleeping while hands-free listening is on. */
   keepAwake: boolean;
+  /** Names and words she mishears: what she hears, and how to write it. */
+  words: Word[];
+  /** Take the "um"s out of dictation. */
+  tidy: boolean;
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -46,6 +88,8 @@ export const DEFAULT_VOICE: VoiceSettings = {
   range: "near",
   loudness: 100,
   keepAwake: true,
+  words: [],
+  tidy: true,
 };
 
 export function normVoice(x: any): VoiceSettings {
@@ -61,6 +105,8 @@ export function normVoice(x: any): VoiceSettings {
     range: x?.range === "room" ? "room" : "near",
     loudness: Number.isFinite(Number(x?.loudness)) ? Math.max(50, Math.min(200, Math.round(Number(x.loudness)))) : 100,
     keepAwake: x?.keepAwake !== false,
+    words: normWords(x?.words),
+    tidy: x?.tidy !== false,
     buddy: { pet: ["cat", "fox", "frog", "slime", "none"].includes(x?.buddy?.pet) ? x.buddy.pet : "cat", enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }
@@ -163,6 +209,13 @@ export interface AdaConfig {
   commands: UserCommand[];
   platform: PlatformConfig;
   voice: VoiceSettings;
+  day: DaySettings;
+  /** ADA on your phone, through your own Telegram bot. */
+  phone: PhoneSettings;
+  /** Home Assistant. */
+  smartHome: HomeSettings;
+  /** Card numbers, one-time codes, passwords and keys are kept from online brains. */
+  hideSecrets: boolean;
   /** The first-run setup has been finished (or skipped). */
   setupDone: boolean;
   /** Which one-time updates to saved settings have run (see SETTINGS_VERSION). */
@@ -173,8 +226,9 @@ export interface AdaConfig {
  * One-time updates to settings saved by an older ADA (an update keeps your settings, so a changed
  * default wouldn't reach you otherwise).
  * 2 (1.7.1): opening apps, files, folders and websites no longer asks "Yes, go ahead?" every time.
+ * 3 (1.10): "good morning" gives the real briefing instead of listing what isn't connected.
  */
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 const QUIET_OPEN = ["open_app", "open_url", "open_file", "open_place", "open_folder", "switch_to_window"];
 
 export type Permission = "ask" | "allow" | "deny";
@@ -271,6 +325,10 @@ export const DEFAULT_CONFIG: AdaConfig = {
   },
   platform: { automation: true, knowledgeContext: true, shell: { enabled: false, folder: join(home, "Documents"), timeoutSeconds: 30 }, mcp: [], permissions: {}, agents: { ...DEFAULT_AGENTS } },
   voice: DEFAULT_VOICE,
+  day: DEFAULT_DAY,
+  phone: { ...DEFAULT_PHONE },
+  smartHome: { url: "", token: "" },
+  hideSecrets: true,
   setupDone: false,
   migrated: SETTINGS_VERSION,
   commands: [
@@ -278,10 +336,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
       id: "good-morning",
       enabled: true,
       phrases: ["good morning", "morning briefing", "brief me"],
-      steps: [
-        { action: "calendar", args: { range: "today" } },
-        { action: "check_email", args: { unread: "true" } },
-      ],
+      steps: [{ action: "briefing", args: {} }],
       reply: "",
     },
     { id: "open-whatsapp", enabled: true, phrases: ["open whatsapp", "launch whatsapp"], steps: [{ action: "open_app", args: { name: "whatsapp" } }], reply: "Opening WhatsApp." },
@@ -323,7 +378,7 @@ const ENV_KEYS: Record<string, string> = {
   mistral: "MISTRAL_API_KEY",
 };
 
-const SECRET = new Set(["apiKey", "password"]);
+const SECRET = new Set(["apiKey", "password", "token"]);
 const mask = (v: string) => (v ? "••••" + v.slice(-4) : "");
 
 function mergeObject<T>(base: T, over: unknown): T {
@@ -385,6 +440,7 @@ function normMail(m: any): MailAccount | null {
 const ACTIONS = new Set([
   "say", "wait", "mood", "look", "find_files", "list_folder", "read_file", "open_file", "open_app", "open_url", "web_search",
   "read_webpage", "calendar", "check_email", "read_email", "send_email", "send_whatsapp", "system_info", "get_time", "get_weather",
+  "briefing", "get_news", "lists", "smart_home", "my_day", "set_reminder",
 ]);
 
 function normContact(x: any): Contact | null {
@@ -462,6 +518,11 @@ export class ConfigStore {
         const perms = this.stored.platform.permissions;
         for (const k of Object.keys(perms)) if (perms[k] === "ask" && (QUIET_OPEN.includes(k) || k.startsWith("app:"))) delete perms[k];
       }
+      if (!(Number(raw.migrated) >= 3)) {
+        // only the command as it shipped; one you changed stays yours
+        const old = this.stored.commands.find((c) => c.id === "good-morning");
+        if (old && !old.reply && old.steps.map((x) => x.action).join() === "calendar,check_email") old.steps = [{ action: "briefing", args: {} }];
+      }
       this.stored.migrated = SETTINGS_VERSION;
       try {
         writeJsonAtomic(this.path, this.stored);
@@ -515,6 +576,10 @@ export class ConfigStore {
     c.hands.contacts = (c.hands.contacts as any[]).map(normContact).filter((x): x is Contact => !!x).slice(0, 500);
     c.platform = normPlatform(raw?.platform);
     c.voice = normVoice(raw?.voice);
+    c.day = normDay(raw?.day);
+    c.phone = normPhone(raw?.phone);
+    c.smartHome = normHome(raw?.smartHome);
+    c.hideSecrets = raw?.hideSecrets !== false;
     c.home = { city: typeof raw?.home?.city === "string" ? raw.home.city.trim().slice(0, 80) : "" };
     c.commands = (Array.isArray(raw?.commands) ? raw.commands : DEFAULT_CONFIG.commands).map(normCommand).filter((x: UserCommand | null): x is UserCommand => !!x).slice(0, 200);
     return c;
@@ -581,7 +646,7 @@ export class ConfigStore {
       return out;
     };
     const merged = keepSecrets(patch, this.stored);
-    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
+    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, day: { ...this.stored.day, ...(merged.day ?? {}), timeline: { ...this.stored.day.timeline, ...(merged.day?.timeline ?? {}) } }, phone: { ...this.stored.phone, ...(merged.phone ?? {}) }, smartHome: { ...this.stored.smartHome, ...(merged.smartHome ?? {}) }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
     writeJsonAtomic(this.path, this.stored);
   }
 }

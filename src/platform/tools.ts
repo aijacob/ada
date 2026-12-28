@@ -48,6 +48,67 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
       required: ["text"],
     },
   },
+  lists: {
+    name: "lists",
+    description: "The user's to-do, shopping and other lists. Add things, read a list, tick something off, remove it, or clear a list. Use it whenever they mention something they need to do or buy and want kept.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["add", "show", "done", "remove", "clear"] },
+        list: { type: "string", description: "'to-do' (default), 'shopping', or any other name." },
+        items: { type: "array", items: { type: "string" }, description: "For add: each thing separately." },
+        query: { type: "string", description: "For done and remove: the item, roughly." },
+      },
+      required: ["action"],
+    },
+  },
+  briefing: {
+    name: "briefing",
+    description: "A round-up of the user's day: weather, calendar, reminders, to-dos, unread mail and headlines, whichever are set up.",
+    parameters: { type: "object", properties: {} },
+  },
+  get_news: {
+    name: "get_news",
+    description: "The latest headlines from the user's news feeds, or about one topic, with links.",
+    parameters: { type: "object", properties: { topic: { type: "string", description: "Leave out for the general headlines." } } },
+  },
+  my_day: {
+    name: "my_day",
+    description: "What the user had on screen and when, from their own day timeline (window titles only). Ask in plain words: 'what was I doing at 3 pm', 'how long was I in Excel today', 'what was that page about visas'.",
+    parameters: { type: "object", properties: { ask: { type: "string" } }, required: ["ask"] },
+  },
+  watch_page: {
+    name: "watch_page",
+    description: "Watch a web page and tell the user when it changes, says something, or a price passes a number. Also lists what's watched, and stops.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["add", "list", "stop"] },
+        url: { type: "string" },
+        says: { type: "string", description: "Tell them when the page says this." },
+        below: { type: "number", description: "Tell them when the price is below this." },
+        above: { type: "number" },
+        everyMinutes: { type: "integer", description: "How often to look: 10 or more, default 60." },
+        query: { type: "string", description: "For stop: which one, roughly." },
+      },
+      required: ["action"],
+    },
+  },
+  smart_home: {
+    name: "smart_home",
+    description: "Control or ask about the user's home through Home Assistant: lights, plugs, blinds, climate, locks, scenes. Give the request in plain words, one device or room at a time.",
+    parameters: { type: "object", properties: { command: { type: "string", description: "e.g. 'turn off the bedroom lights', 'set the living room to 22 degrees'" } }, required: ["command"] },
+  },
+  undo_last: {
+    name: "undo_last",
+    description: "Undo the last thing ADA did with a file or folder: created, moved, copied, replaced or put in the bin.",
+    parameters: { type: "object", properties: {} },
+  },
+  send_to_phone: {
+    name: "send_to_phone",
+    description: "Send a file from this computer, or a short text, to the user's own paired phone.",
+    parameters: { type: "object", properties: { file: { type: "string", description: "A path, or a file name to look for." }, text: { type: "string" } } },
+  },
   start_loop: {
     name: "start_loop",
     description: "Start working on a goal across many turns in the background (for example, research a topic thoroughly, or keep checking something until it changes). You will pick it up again every few minutes and report to the inbox when done.",

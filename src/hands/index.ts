@@ -16,6 +16,7 @@ import { accessRoots, allowed, findFiles, human, listFolder, makeFolder, moveIte
 import { listMail, readMail, saveDraft, sendMail } from "./mail.js";
 import { findInstalledApp, launchApp, openWithSystem, pressSendInWhatsApp } from "./os.js";
 import { findContacts, resolveContact } from "./people.js";
+import { did, keepOld } from "./undo.js";
 import { looksLikeUrl, readWebpage, webSearch } from "./web.js";
 
 /** "Hands" are the tools that reach outside ADA: your files, apps, the web, calendar and email. */
@@ -453,13 +454,18 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const exists = existsSync(path);
         if (exists && !args.overwrite) return `${path} already exists. Ask the user whether to replace it, or pick another name.`;
         if (exists) await gate(true, "Replace a file", `${path}\n\nThe current file will be overwritten.`);
+        const old = exists ? keepOld(path) : null;
         const r = writeDocument(path, content, !!args.overwrite);
+        if (!r.replaced) did.created(r.path);
+        else if (old) did.replaced(r.path, old);
         return `${r.replaced ? "Replaced" : "Created"} ${r.path} (${content.length} characters).`;
       }
       case "create_folder": {
         const path = writable(String(args.path ?? ""), roots);
         if (existsSync(path)) return `${path} already exists.`;
-        return `Created the folder ${makeFolder(path)}.`;
+        makeFolder(path);
+        did.folder(path);
+        return `Created the folder ${path}.`;
       }
       case "move_file": {
         const from = allowed(String(args.from ?? ""), roots);
@@ -467,7 +473,10 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const to = writable(String(args.to ?? ""), roots);
         const copy = !!args.copy;
         if (!copy) await gate(ask.open, "Move a file", `${from}\n→ ${to}`);
-        return `${copy ? "Copied" : "Moved"} to ${moveItem(from, to, copy)}.`;
+        const dest = moveItem(from, to, copy);
+        if (copy) did.copied(dest);
+        else did.moved(from, dest);
+        return `${copy ? "Copied" : "Moved"} to ${dest}.`;
       }
       case "delete_file": {
         const p = allowed(String(args.path ?? ""), roots);
@@ -475,6 +484,7 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const folder = statSync(p).isDirectory();
         await gate(true, `Move a ${folder ? "folder" : "file"} to the bin`, `${p}\n\nYou can restore it from the ${process.platform === "darwin" ? "Trash" : "Recycle Bin"}.`);
         await trashItem(p);
+        did.binned(p);
         return `Moved ${p} to the ${process.platform === "darwin" ? "Trash" : "Recycle Bin"}.`;
       }
       case "take_screenshot": {

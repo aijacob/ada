@@ -29,6 +29,26 @@ import { isMissedRequest, summarizeMissed } from "./missed.js";
 import { findHelp, isHelpRequest } from "./help.js";
 import { replyInstruction, t, type Lang } from "../voice/i18n.js";
 import { openWithSystem } from "../hands/os.js";
+import { getEvents } from "../hands/calendar.js";
+import { findFiles, searchRoots, allowed, accessRoots } from "../hands/files.js";
+import { homeReady, homeRisk, knownNames, tellHome, things } from "../hands/home.js";
+import { listMail } from "../hands/mail.js";
+import { headlines, sayNews } from "../hands/news.js";
+import { lastUndoable, undoLast } from "../hands/undo.js";
+import { sayWeather, weatherFor } from "../hands/weather.js";
+import { looksLikeUrl } from "../hands/web.js";
+import { TODO, runList } from "../platform/lists.js";
+import { meetingAsk } from "../platform/meetings.js";
+import { answerDay, dayAsk } from "../platform/timeline.js";
+import { describeWatch } from "../platform/watch.js";
+import { composeBrief, type BriefParts } from "./briefing.js";
+import { joke, lift } from "./cheer.js";
+import { runBirthday } from "../platform/birthdays.js";
+import { dayReflex, type Step } from "./day.js";
+import { routineLike } from "./habits.js";
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+import { statSync } from "node:fs";
 import { AgentRunner, detectAgents, gist, pickAgent, resolveProject } from "../hands/agents.js";
 import { describeSchedule, type Schedule, type WorkflowStep } from "../platform/automation.js";
 import { runShell, screenCommand } from "../platform/screen.js";
@@ -60,8 +80,10 @@ const LOCAL_TOOLS = new Set([
   "media_control", "send_email", "check_email", "calendar", "send_whatsapp", "create_file",
   "remember", "recall", "get_time", "get_weather", "handoff", "ada_help",
   // only offered when set up: the knowledge base, skills, the inbox and scheduling
-  "search_knowledge", "use_skill", "add_to_inbox", "schedule_task", "set_reminder",
+  "search_knowledge", "use_skill", "add_to_inbox", "schedule_task", "set_reminder", "lists", "smart_home",
 ]);
+/** File things ADA does that "undo that" can put back. */
+const FILE_TOOLS = new Set(["create_file", "create_folder", "move_file", "delete_file"]);
 /** A small model running on this computer (ADA's own tuned copy, or anything up to about 14B). */
 export function smallModel(model: string): boolean {
   return /^ada-brain\b/i.test(model) || /(^|[:\-_ ])(0\.\d+|1\.\d+|[1-9]|1[0-4])b\b/i.test(model);
@@ -187,6 +209,15 @@ export class Cortex {
     this.answerApproval(id, { kind: allow ? "yes" : "no" }, "button");
   }
 
+  /** Something ADA offered to do ("want me to do that every day?"), waiting for a yes or a no. */
+  private offered: { until: number; yes: () => string | Promise<string>; no: () => string } | null = null;
+
+  /** Offer something, and remember what a yes would mean for the next minute. */
+  offer(emit: Emit, characterId: string, text: string, yes: () => string | Promise<string>, no: () => string = () => "Okay.") {
+    this.offered = { until: Date.now() + 75_000, yes, no };
+    this.sayLine(emit, characterId, text);
+  }
+
   /** One word about the person's face, sent along with what they said when they chose to share it. */
   onFace?: Expression;
 
@@ -287,7 +318,7 @@ export class Cortex {
     emit({ type: "done", turnId });
   }
 
-  async handle(sceneId: string, rawText: string, emit: Emit, target?: string): Promise<void> {
+  async handle(sceneId: string, rawText: string, emit: Emit, target?: string, from: "window" | "phone" = "window"): Promise<void> {
     const scene = this.characters.scene(sceneId);
     if (!scene) return emit({ type: "error", message: `Unknown scene ${sceneId}` });
     const text = rawText.trim().slice(0, 4000);
@@ -295,10 +326,21 @@ export class Cortex {
 
     const lang = this.lang();
     // A spoken answer to a waiting approval: yes, no, always, or "confirm" and the code.
-    const pending = this.pendingApproval();
+    // The phone answers only the questions it was shown (the server matches those up).
+    const pending = from === "window" ? this.pendingApproval() : undefined;
     if (pending) {
       const answer = parseAnswer(text, lang);
       if (answer.kind !== "none") return void this.answerApproval(pending, answer, "voice");
+    }
+    // a yes or no to something ADA offered a moment ago
+    if (this.offered && from === "window") {
+      const o = this.offered;
+      const answer = o.until > Date.now() ? parseAnswer(text, lang).kind : "none";
+      if (answer !== "none" || o.until <= Date.now()) this.offered = null;
+      if (answer === "yes" || answer === "always" || answer === "no") {
+        const speaker = this.session(sceneId).active ?? scene.characters[0];
+        return void this.sayLine(emit, speaker, answer === "no" ? o.no() : await Promise.resolve(o.yes()).catch((e: Error) => `That didn't work: ${e.message}.`));
+      }
     }
     const sp = this.session(sceneId);
     const voiceCfg = this.config.get().voice;
@@ -327,6 +369,12 @@ export class Cortex {
     if (isMissedRequest(text)) {
       const m = this.missed();
       return void this.sayLine(emit, who(), m.say);
+    }
+    // meeting notes are taken by ADA's window, where the microphone is
+    const meeting = meetingAsk(text);
+    if (meeting) {
+      if (from === "phone") return void this.sayLine(emit, who(), "I take meeting notes at the computer. Say it there.");
+      return emit({ type: "meeting", action: meeting });
     }
     const helpTopic = isHelpRequest(text);
     if (helpTopic) {
@@ -368,6 +416,29 @@ export class Cortex {
           await this.runCommand(turnId, me, cmd.command, cmd.slots, s, emit, ctrl.signal);
           s.active = me.id;
           this.save(sceneId);
+          if (from === "window") this.noticeHabit(routing.text, me.id, emit, { name: cmd.command.steps[0].action, args: cmd.command.steps[0].args }, cmd.command.steps.length === 1);
+          return;
+        }
+      }
+
+      // Everyday requests: lists, the briefing, the news, your day, the home, undo. No model needed.
+      const day = this.daily(routing.text, cfg, from);
+      if (day && this.permission(day.name, day.args, cfg) !== "deny") {
+        const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
+        const me = id ? castMap.get(id) : undefined;
+        if (id && me) {
+          emit({ type: "route", turnId, speakers: [id], reason: "everyday request" });
+          emit({ type: "speaking", turnId, characterId: id });
+          const may = this.permission(day.name, day.args, cfg) === "allow" || (await this.requestApproval(emit, id, ctrl.signal, PLATFORM_TOOLS[day.name]?.name.replace(/_/g, " ") ?? day.name, routing.text));
+          const { result, ok } = may ? await this.quickly(day, { me, emit, signal: ctrl.signal, turnId, sceneId, session: s, cast }, cfg) : { result: "Okay, I left it.", ok: false };
+          const say = stripExpressions(speakResult(day.name, result));
+          emit({ type: "token", turnId, characterId: id, text: say });
+          emit({ type: "reply", turnId, characterId: id, text: say });
+          s.turns.push({ id: turnId, speaker: id, text: say, ts: Date.now() });
+          s.active = id;
+          desk.orb(ok ? "done" : "error");
+          this.save(sceneId);
+          if (ok && from === "window") this.noticeHabit(routing.text, id, emit, day);
           return;
         }
       }
@@ -441,15 +512,12 @@ export class Cortex {
         if (id) {
           emit({ type: "route", turnId, speakers: [id], reason: "quick action" });
           emit({ type: "speaking", turnId, characterId: id });
-          const hands: HandContext = { config: cfg, approve: (title, detail) => this.requestApproval(emit, id, ctrl.signal, title, detail) };
+          const me = castMap.get(id) ?? cast[0];
           const said: string[] = [];
           let done = 0;
           for (const r of quick) {
             if (ctrl.signal.aborted) break;
-            const result = stripImages(await runHand(r.name, r.args, hands).catch((e: Error) => `Couldn't do that: ${e.message}`));
-            const ok = !/^(failed|error|couldn|i couldn|i can't|can't)/i.test(result) && !/\b(no numbers|not on the screen|couldn't find)\b/i.test(result);
-            this.platform?.audit.record({ kind: "tool", actor: id, name: r.name, args: r.args, result, ok });
-            emit({ type: "tool", turnId, characterId: id, name: r.name, args: r.args, result: truncate(result, 300) });
+            const { result, ok } = await this.quickly(r, { me, emit, signal: ctrl.signal, turnId, sceneId, session: s, cast }, cfg);
             desk.orb(ok ? "done" : "error");
             if (chained) {
               if (!ok) { said.push(`Step ${done + 1} didn't work: ${stripExpressions(speakResult(r.name, result))}`); break; }
@@ -467,6 +535,7 @@ export class Cortex {
           s.turns.push({ id: turnId, speaker: id, text: say, ts: Date.now() });
           s.active = id;
           this.save(sceneId);
+          if (quick.length === 1 && from === "window") this.noticeHabit(routing.text, id, emit, quick[0]);
           return;
         }
       }
@@ -667,9 +736,7 @@ export class Cortex {
       const allowed = new Set(tools.map((t) => t.name));
       for (const r of reflexes(a.utterance, cfg.hands.apps).filter((r) => allowed.has(r.name))) {
         emit({ type: "trace", turnId, characterId: me.id, stage: "reflex", detail: `${r.name} ${JSON.stringify(r.args)}` });
-        const result = stripImages(await runHand(r.name, r.args, hands));
-        this.platform?.audit.record({ kind: "tool", actor: me.id, name: r.name, args: r.args, result, ok: !/^(failed|error|couldn)/i.test(result) });
-        emit({ type: "tool", turnId, characterId: me.id, name: r.name, args: r.args, result: truncate(result, 300) });
+        const { result } = await this.quickly(r, { me, emit, signal, turnId, sceneId: a.sceneId, session: s, cast }, cfg, hands);
         reflexResults.push({ name: r.name, result });
       }
     }
@@ -787,7 +854,7 @@ export class Cortex {
           break;
         default: {
           emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${step.action} ${truncate(JSON.stringify(typed), 90)}` });
-          const { text: result, images } = takeImages(await runHand(step.action, typed, hands));
+          const { text: result, images } = takeImages(await this.act(step.action, typed, { me, emit, signal, turnId, session: s, cast: [me] }, cfg, hands));
           this.platform?.audit.record({ kind: "command", actor: me.id, name: step.action, args: typed, result, ok: !/^(failed|error|couldn)/i.test(result) });
           emit({ type: "tool", turnId, characterId: me.id, name: step.action, args: typed, result: truncate(result, 300), images: images.map((i) => `/api/shot/${i.name}`) });
           if (!command.reply) spoken.push(speakResult(step.action, result));
@@ -818,6 +885,12 @@ export class Cortex {
     if (p.skills().length) names.push("use_skill");
     if (!headless) names.push("delegate", "start_loop");
     if (!headless && p.automation) names.push("set_reminder", "schedule_task");
+    names.push("lists", "get_news", "briefing", "birthdays");
+    if (cfg.discord.on) names.push("my_server", ...(headless ? [] : ["post_to_server"]));
+    if (!headless) names.push("watch_page", "undo_last");
+    if (cfg.day.timeline.on) names.push("my_day");
+    if (homeReady(cfg.smartHome)) names.push("smart_home");
+    if (p.phone.ready) names.push("send_to_phone");
     if (cfg.platform.shell.enabled) names.push("run_command");
     const defs = [...names.map((n) => PLATFORM_TOOLS[n]), ...p.mcp.defs()];
     return defs.filter((d) => this.permission(d.name, {}, cfg) !== "deny");
@@ -916,17 +989,193 @@ export class Cortex {
     return result;
   }
 
+  /* ---------------- everyday requests ---------------- */
+
+  /** What an everyday request means, with what's connected right now taken into account. */
+  private daily(text: string, cfg: ReturnType<ConfigStore["get"]>, from: "window" | "phone"): Step | null {
+    const p = this.platform;
+    if (!p) return null;
+    const home = homeReady(cfg.smartHome);
+    // the names in the home are read ahead, so the next request can use them
+    if (home) void things(cfg.smartHome).catch(() => {});
+    const last = p.audit.list({ limit: 12 }).find((a) => ["tool", "command"].includes(a.kind));
+    const freshFile = !!last && FILE_TOOLS.has(last.name) && last.ok && Date.now() - lastUndoable() < 10 * 60_000;
+    return dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: home ? knownNames() : [], freshFile, fromPhone: from === "phone", phone: p.phone.ready, discord: cfg.discord.on });
+  }
+
+  /** Run one tool by name, whichever half of ADA it belongs to. */
+  private async act(name: string, args: Record<string, any>, o: { me: Character; emit: Emit; signal: AbortSignal; turnId: string; sceneId?: string; session: Session; cast: Character[] }, cfg: ReturnType<ConfigStore["get"]>, hands: HandContext): Promise<string> {
+    if (this.platform && name in PLATFORM_TOOLS) {
+      try {
+        return await this.dispatch(name, args, undefined, o, cfg);
+      } catch (e) {
+        return `Couldn't do that: ${(e as Error).message}.`;
+      }
+    }
+    return runHand(name, args, hands);
+  }
+
+  /** A step that runs straight away: do it, note it in the activity log and show it. */
+  private async quickly(r: Step, o: { me: Character; emit: Emit; signal: AbortSignal; turnId: string; sceneId?: string; session: Session; cast: Character[] }, cfg: ReturnType<ConfigStore["get"]>, hands?: HandContext): Promise<{ result: string; ok: boolean }> {
+    const h: HandContext = hands ?? { config: cfg, approve: (title, detail, level) => this.requestApproval(o.emit, o.me.id, o.signal, title, detail, undefined, 0, level) };
+    const { text: result, images } = takeImages(await this.act(r.name, r.args as Record<string, any>, o, cfg, h).catch((e: Error) => `Couldn't do that: ${e.message}`));
+    const ok = !/^(failed|error|couldn|i couldn|i can't|can't|unknown tool)/i.test(result) && !/\b(no numbers|not on the screen|couldn't find)\b/i.test(result);
+    this.platform?.audit.record({ kind: "tool", actor: o.me.id, name: r.name, args: r.args, result, ok });
+    o.emit({ type: "tool", turnId: o.turnId, characterId: o.me.id, name: r.name, args: r.args, result: truncate(result, DETAIL.has(r.name) ? 4000 : 300), images: images.map((i) => `/api/shot/${i.name}`) });
+    return { result, ok };
+  }
+
+  /** Asked for the same thing at the same time several days running: offer, once, to do it unasked. */
+  private noticeHabit(text: string, characterId: string, emit: Emit, step: Step, simple = true) {
+    const p = this.platform;
+    const cfg = this.config.get();
+    if (!p?.automation || !cfg.day.habits || !cfg.platform.automation || !simple || !routineLike(text)) return;
+    const found = p.habits.note(text);
+    if (!found) return;
+    const said = found.said.replace(/^(?:(?:hey |ok )?(?:ada|aida)[,\s]+)/i, "").replace(/[.!?]+$/, "");
+    const yes = () => {
+      p.habits.answer(text, "yes");
+      const args = Object.fromEntries(Object.entries(step.args).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).map(([k, v]) => [k, String(v)]));
+      const t = p.automation!.saveTask({ name: said.slice(0, 80), characterId, schedule: { kind: "daily", time: found.time, days: [] }, action: { kind: "workflow", steps: [{ action: step.name, args }] }, deliver: "speak" });
+      return t ? `Done. Every day at ${found.time}, by myself. You can change it in Console, Automations.` : "I couldn't set that up.";
+    };
+    // after the answer itself, so the two don't run together
+    this.offer(emit, characterId, `You've asked for that on ${found.days} days now, around ${found.time}. Shall I do it by myself every day at ${found.time}?`, yes, () => (p.habits.answer(text, "no"), "Okay, I won't bring it up again."));
+  }
+
+  /** Gather the briefing from what's connected; anything slow or broken is left out. */
+  async brief(cfg = this.config.get()): Promise<string> {
+    const p = this.platform;
+    const on = new Set(cfg.day.parts);
+    const soon = <T>(x: Promise<T>, ms = 9000): Promise<T | undefined> => Promise.race([x.catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), ms).unref?.())]);
+    const dayEnd = new Date().setHours(23, 59, 59, 999);
+    const [weather, events, mail, news, who] = await Promise.all([
+      on.has("weather") && cfg.home.city ? soon(weatherFor(cfg.home.city).then((w) => sayWeather(w, "today"))) : undefined,
+      on.has("calendar") && cfg.hands.enabled && cfg.hands.calendars.length ? soon(getEvents(cfg.hands.calendars, "today").then((r) => (r.errors.length && !r.events.length ? undefined : r.events))) : undefined,
+      on.has("mail") && cfg.hands.enabled && cfg.hands.mail.length ? soon(listMail(cfg.hands.mail[0], { unreadOnly: true, limit: 20 }), 12_000) : undefined,
+      on.has("news") && cfg.day.feeds.length ? soon(headlines(cfg.day.feeds, { n: 3 })) : undefined,
+      cfg.memory.enabled ? soon(this.memory.recall("the user's name is", { scopes: [SHARED], k: 1, minRelevance: 0.35, touch: false })) : undefined,
+    ]);
+    const name = who?.[0]?.text.match(/(?:name is|called) ([A-Z][\w'-]+)/)?.[1];
+    const parts: BriefParts = {
+      name,
+      weather,
+      birthdays: on.has("birthdays") ? p?.birthdays.line() : undefined,
+      events: events?.map((e) => ({ title: e.title, start: new Date(e.start).getTime(), allDay: !!e.allDay, location: e.location })),
+      reminders: on.has("reminders") ? (p?.automation?.tasks ?? []).filter((t) => t.enabled && t.action.kind === "say" && t.nextRun && t.nextRun <= dayEnd).map((t) => ({ at: t.nextRun, text: t.name.replace(/^Reminder: /, "") })) : [],
+      todos: on.has("todos") ? (p?.lists.open(TODO) ?? []).map((i) => i.text) : [],
+      unread: mail ? mail.length : undefined,
+      inbox: p?.inbox.unread() ?? 0,
+      news: news?.items.map((n) => n.title.replace(/\s+[-|]\s+[^-|]{2,40}$/, "")),
+    };
+    return composeBrief(parts);
+  }
+
   private async dispatch(
     name: string,
     args: Record<string, any>,
-    ctx: ToolContext,
+    ctx: ToolContext | undefined,
     o: { me: Character; emit: Emit; signal: AbortSignal; turnId: string; sceneId?: string; session: Session; cast: Character[] },
     cfg: ReturnType<ConfigStore["get"]>,
   ): Promise<string> {
     const p = this.platform;
     if (p && p.mcp.has(name)) return p.mcp.call(name, args);
-    if (!p || !(name in PLATFORM_TOOLS)) return runTool(name, args, ctx);
+    if (!p || !(name in PLATFORM_TOOLS)) return ctx ? runTool(name, args, ctx) : `Unknown tool ${name}.`;
     switch (name) {
+      case "lists":
+        return runList(p.lists, args, o.me?.id);
+      case "briefing":
+        return this.brief(cfg);
+      case "get_news": {
+        if (!cfg.day.feeds.length && !args.topic) return "No news feeds are set. Add one in Settings › Day.";
+        const topic = typeof args.topic === "string" ? args.topic.slice(0, 80) : undefined;
+        const { items, failed } = await headlines(cfg.day.feeds, { topic, n: 6 });
+        return sayNews(items, { topic, failed });
+      }
+      case "my_day": {
+        if (!cfg.day.timeline.on) return "I'm not keeping a day timeline. Turn it on in Settings › Day, and from then on I can tell you.";
+        if (args.forget) {
+          const mins = args.forget === "all" ? 0 : Math.max(1, Math.round(Number(args.forget) || 60));
+          p.timeline.forget(mins ? Date.now() - mins * 60_000 : 0, Date.now() + 60_000);
+          return mins ? `Forgotten: the last ${mins >= 120 ? `${Math.round(mins / 60)} hours` : mins === 60 ? "hour" : `${mins} minutes`} of your day timeline.` : "Your whole day timeline is gone.";
+        }
+        if (args.pause) {
+          const mins = Math.max(1, Math.min(1440, Math.round(Number(args.pause) || 60)));
+          p.timeline.pause(mins);
+          return `Paused. I won't note anything for ${mins >= 120 ? `${Math.round(mins / 60)} hours` : mins === 60 ? "an hour" : `${mins} minutes`}.`;
+        }
+        const q = dayAsk(String(args.ask ?? "")) ?? dayAsk("what did I do today")!;
+        return answerDay(p.timeline, q);
+      }
+      case "birthdays":
+        return runBirthday(p.birthdays, args);
+      case "tell_joke": {
+        if (args.kind === "motivation") return lift();
+        const j = joke();
+        return `${j.ask} ${j.answer}`;
+      }
+      case "my_server":
+        return p.discord.summary();
+      case "post_to_server": {
+        if (!p.discord.ready) return p.discord.summary();
+        const text = String(args.text ?? "").trim();
+        if (!text) return "What should it say?";
+        const ch = p.discord.findChannel(String(args.channel ?? ""));
+        if (!ch) return args.channel ? `I can't find a channel called ${truncate(String(args.channel), 40)}.` : "Which channel? The server has no main one set.";
+        const title = String(args.title ?? "").trim();
+        // other people will read this: always shown first, whatever the settings say
+        if (!(await this.requestApproval(o.emit, o.me.id, o.signal, `Post in #${ch.name} on Discord`, `${title ? `${title}\n\n` : ""}${text}`))) return "Okay, I didn't post it.";
+        await p.discord.announce(ch.id, text, title);
+        return `Posted in #${ch.name}.`;
+      }
+      case "undo_last":
+        return await undoLast();
+      case "smart_home": {
+        if (!homeReady(cfg.smartHome)) return "I can't reach your home yet. Connect Home Assistant in Settings › Home & phone.";
+        const command = String(args.command ?? "").trim();
+        if (!command) return "What should I do at home?";
+        if (homeRisk(command) && !(await this.requestApproval(o.emit, o.me.id, o.signal, "Your home", `${command.replace(/^\w/, (c) => c.toUpperCase())}\n\nThis opens something or turns protection off.`, undefined, 0, "risky"))) return "You said no, so I left it.";
+        return await tellHome(cfg.smartHome, command, cfg.voice.language);
+      }
+      case "send_to_phone": {
+        if (!p.phone.ready) return "No phone is paired yet. Set it up in Settings › Home & phone.";
+        if (args.text && !args.file) return await p.phone.out().text(String(args.text).slice(0, 6000)), "Sent to your phone.";
+        const want = String(args.file ?? "").trim();
+        if (!want) return "Which file?";
+        const roots = accessRoots(cfg.hands.access ?? "folders", cfg.hands.folders);
+        const path = /[\\/]/.test(want) ? want : findFiles(want, searchRoots(cfg.hands.access ?? "folders", cfg.hands.folders), { limit: 4 }).find((f) => !f.folder)?.path;
+        if (!path) return `I couldn't find a file called "${truncate(want, 60)}".`;
+        const real = allowed(path, roots);
+        if (statSync(real).isDirectory()) return "That's a folder; I can send one file at a time.";
+        if (statSync(real).size > 49_000_000) return `${basename(real)} is over 50 MB, too big for Telegram.`;
+        await p.phone.sendFile(basename(real), await readFile(real));
+        return `Sent ${basename(real)} to your phone.`;
+      }
+      case "watch_page": {
+        const action = String(args.action ?? "add");
+        if (action === "list") {
+          const on = p.watcher.list.filter((w) => w.on);
+          return on.length ? `I'm watching ${on.length} ${on.length === 1 ? "page" : "pages"}: ${on.slice(0, 4).map((w) => truncate(w.title, 60)).join("; ")}.\n\n${on.map((w) => `- ${w.title}: ${describeWatch(w)}\n  ${w.url}`).join("\n")}` : "I'm not watching any pages.";
+        }
+        if (action === "stop") {
+          const w = p.watcher.find(String(args.query ?? ""));
+          if (!w) return p.watcher.list.length ? `Which one? I'm watching ${p.watcher.list.map((x) => truncate(x.title, 50)).join("; ")}.` : "I'm not watching any pages.";
+          p.watcher.remove(w.id);
+          return `Okay, I've stopped watching ${truncate(w.title, 80)}.`;
+        }
+        let url = looksLikeUrl(String(args.url ?? "")) ?? "";
+        if (!url && args.here) {
+          // "this page": whatever address was copied last
+          const clip = await desk.getClipboard().catch(() => "");
+          url = looksLikeUrl(clip.trim().split(/\s/)[0] ?? "") ?? "";
+          if (!url) return "Copy the page's address first, then say it again. Or tell me the address.";
+        }
+        if (!url) return "Which page? Give me its address.";
+        const when = args.when ?? (args.says ? { kind: "has", text: String(args.says).slice(0, 120) } : Number(args.below) > 0 ? { kind: "below", price: Number(args.below) } : Number(args.above) > 0 ? { kind: "above", price: Number(args.above) } : { kind: "change" });
+        const { watch, already } = await p.watcher.add({ url, when, everyMinutes: Number(args.everyMinutes) || undefined });
+        if (already) return `That's already so. ${already}`;
+        return `I'm watching ${truncate(watch.title, 80)}. I'll tell you ${describeWatch(watch)}.${watch.price !== null && watch.when.kind !== "has" ? ` The price now is ${watch.price.toLocaleString("en-GB")}.` : ""}`;
+      }
       case "search_knowledge": {
         const hits = await p.knowledge.search(String(args.query ?? ""), 5, 0.1);
         return hits.length ? hits.map((h) => `[${h.title} §${h.n + 1}] ${truncate(h.text, 900)}`).join("\n---\n") : "Nothing in the knowledge base matches.";
@@ -1109,7 +1358,8 @@ export class Cortex {
       }
       const typed: Record<string, unknown> = { ...step.args };
       if ("unread" in typed) typed.unread = typed.unread === "true";
-      const result = stripImages(await runHand(step.action, typed, hands));
+      const all: Emit = (e) => this.platform?.broadcastAll(e);
+      const result = stripImages(await this.act(step.action, typed, { me, emit: all, signal: ctrl.signal, turnId: newId("t_"), session: { turns: [], summary: "", active: null, greeted: [], lastInsightAt: {} }, cast: me ? [me] : [] }, cfg, hands));
       this.platform?.audit.record({ kind: "automation", actor: me?.id ?? "scheduler", name: step.action, args: { ...typed, job: label }, result, ok: !/^(failed|error|couldn)/i.test(result) });
       out.push(speakResult(step.action, result));
     }
@@ -1186,6 +1436,9 @@ export class Cortex {
     }
   }
 }
+
+/** Everyday tools whose details are shown on the screen in full. */
+const DETAIL = new Set(["lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"]);
 
 const pickMem = (m: MemoryItem) => ({ id: m.id, text: m.text, kind: m.kind, scope: m.scope, importance: m.importance });
 

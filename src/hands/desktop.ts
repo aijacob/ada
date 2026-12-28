@@ -53,6 +53,8 @@ export interface DesktopHooks {
   stepAside?: () => Promise<void>;
   /** Where the pointer is now, in the mouse's units. */
   pointer?: () => { x: number; y: number };
+  /** Seconds since the mouse or keyboard was last touched. */
+  idle?: () => number;
   /** Move the on-screen companion (x, y in the mouse's units) and set what it is doing. */
   orb?: (o: { state: OrbState; x?: number; y?: number; label?: string; speed?: number }) => void;
   /** Draw marks over the screen (mouse units): circles, boxes, arrows and notes. An empty list clears them. */
@@ -430,6 +432,12 @@ public static class AdaU {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int InternalGetWindowText(IntPtr h, StringBuilder s, int n);
   public static string Title(IntPtr h) { var sb = new StringBuilder(400); InternalGetWindowText(h, sb, 400); return sb.ToString(); }
   /** The open windows, "process<TAB>title" per line: visible, top-level, with a title. */
+  // the window in front: its program's name and its title
+  public static string Front() {
+    var h = GetForegroundWindow(); uint pid; GetWindowThreadProcessId(h, out pid); string n = "";
+    try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch {}
+    return n + "\\t" + Title(h);
+  }
   public static string Windows() {
     var names = new Dictionary<uint, string>();
     var lines = new List<string>();
@@ -533,6 +541,37 @@ async function readFrontWindow(): Promise<string> {
     return "";
   }
 }
+
+/** The app in front and its window's title, for the day timeline ("" when there's nothing or it can't be read). */
+export async function frontApp(): Promise<{ app: string; title: string }> {
+  try {
+    if (OS === "win32") {
+      const [app, ...rest] = (await ps(`[AdaU]::Front()`, {}, 8000)).trim().split("\t");
+      return { app: app ?? "", title: rest.join(" ").trim() };
+    }
+    if (OS === "darwin") {
+      const s = await frontWindow();
+      const i = s.indexOf(" - ");
+      return i < 0 ? { app: s, title: "" } : { app: s.slice(0, i), title: s.slice(i + 3) };
+    }
+    const id = (await exec("xdotool", ["getactivewindow"], { timeout: 3000 })).trim();
+    const title = (await exec("xdotool", ["getwindowname", id], { timeout: 3000 })).trim();
+    const pid = (await exec("xdotool", ["getwindowpid", id], { timeout: 3000 }).catch(() => "")).trim();
+    const app = /^\d+$/.test(pid) ? (await exec("ps", ["-p", pid, "-o", "comm="], { timeout: 3000 }).catch(() => "")).trim() : "";
+    return { app, title };
+  } catch {
+    return { app: "", title: "" };
+  }
+}
+
+/** Seconds since the mouse or keyboard was last touched (0 when that can't be told). */
+export const idleSeconds = (): number => {
+  try {
+    return state.hooks.idle?.() ?? 0;
+  } catch {
+    return 0;
+  }
+};
 
 /**
  * What's on the screen right now, as text: the window in front, the other open windows and

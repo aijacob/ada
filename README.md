@@ -12,7 +12,7 @@ Many characters, one cortex, long-term memory, a knowledge base, work that runs 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
 <img alt="Node 20+" src="https://img.shields.io/badge/node-20%2B-9B5CFF?style=flat-square&labelColor=140A24">
-<img alt="Tests" src="https://img.shields.io/badge/tests-128%20passing-9B5CFF?style=flat-square&labelColor=140A24">
+<img alt="Tests" src="https://img.shields.io/badge/tests-194%20passing-9B5CFF?style=flat-square&labelColor=140A24">
 <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline%20too-FFB347?style=flat-square&labelColor=140A24">
 <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-FFB347?style=flat-square&labelColor=140A24">
 </p>
@@ -77,6 +77,7 @@ The desktop app opens full screen, lives in the system tray and starts with your
 |---|---|
 | **Ctrl + Shift + Space** (Cmd on a Mac) | bring ADA up full size and listen |
 | **Ctrl + Alt + Space** (Ctrl + Option on a Mac) | talk: one request, without bringing her to the front |
+| **Ctrl + Alt + D** | dictate into the app in front; again to finish |
 | **Esc twice** | stop everything she is doing on the screen |
 
 ## A look inside
@@ -292,6 +293,7 @@ Reorder the chain, add any OpenAI-compatible server (vLLM, llama.cpp, a gateway)
 | "Pause the music" / "turn it up" / "next song" | media keys |
 | "Start dictation" | types everything you say into the app in front until "stop dictation" |
 | "Transcribe the voice note in Downloads" | turns a recording into text |
+| "Put it back" / "undo that" | reverses the last thing she did with a file |
 
 - **Apps**: ADA lists everything installed on your computer (on Windows, the whole Start menu, Microsoft Store apps like WhatsApp included). You pick the exact app for each spoken name and test-launch it, so "open WhatsApp" can never open Chrome.
 - **Contacts**: names, nicknames, WhatsApp numbers and emails. If a name is ambiguous, ADA asks instead of guessing.
@@ -301,12 +303,45 @@ Reorder the chain, add any OpenAI-compatible server (vLLM, llama.cpp, a gateway)
 - **Your whole computer**: in **Settings → Hands** choose how far ADA reaches: the whole computer (the default), your user folder, or only the folders you list. Secrets stay off limits at every level, system folders are read-only, and deleting means the Recycle Bin, never a permanent delete.
 - **Mouse, keyboard and screen**: ADA can look at your screen, click buttons by their label (or by position), type, press shortcuts, scroll, switch windows and use the clipboard. Before acting in another app she shrinks to the corner so the app gets your keyboard back. With a brain that can see pictures (GPT-4o and later, Claude, Gemini, Llama 4, Qwen-VL, LLaVA, Gemma 3) she reads the screenshot; on Windows she also gets the list of buttons and links in the window in front, so smaller brains can find their way too. These tools ask first, with an **Always allow** button. Windows uses PowerShell and UI Automation; on a Mac give ADA Accessibility and Screen Recording permission; on Linux install `xdotool`.
 
+### Every day
+
+<p align="center"><img src="docs/screenshots/day.webp" width="900" alt="ADA with the My day panel open: her briefing, upcoming birthdays, and how long each app was in front today"></p>
+
+These need no brain and no key, so they answer at once and work offline (apart from what has to be fetched).
+
+| Say | ADA |
+|---|---|
+| "Brief me" / "good morning" | weather, calendar, birthdays, reminders, to-dos, unread mail and headlines, in one go |
+| "Add milk, eggs and bread to my shopping list" | keeps any list you name; "tick off milk", "I've called the bank" |
+| "What's the news?" / "any news about Dubai?" | headlines from the feeds you choose |
+| "Mum's birthday is 3 May" | tells you the day before, and on the day |
+| "What was I doing at three?" / "how long was I in Excel today?" | your day timeline: window titles only, on this computer, off until you turn it on |
+| "Watch this page and tell me when the price drops below 500" | reads it on a schedule and speaks up once |
+| "Turn off the bedroom lights" | your home, through [Home Assistant](https://www.home-assistant.io) |
+| "Take meeting notes" … "the meeting is over" | a Word document with a summary, decisions, follow-ups and the full text |
+
+- **Meeting notes** hear you through the microphone and the others through the computer's sound, so calls work in any app (Windows, and macOS 14.2 or later). It all becomes words on this computer, no sound is kept, and a sign stays on screen. Tell the others you're taking notes.
+- **On your phone.** Connect a Telegram bot of your own and pair it with a six-digit code. Ask her anything, send voice notes and files, get screenshots and reminders, answer her questions with a tap. She answers one phone, opens no port, and never pays or deletes for good from there.
+- **She notices habits.** Ask for the same thing around the same time on four days and she offers, once, to do it by herself.
+
+### Your Discord server
+
+<p align="center"><img src="docs/screenshots/discord.webp" width="900" alt="Settings, Discord: ADA looking after the Old Port Lounge server, with today's numbers and the channels she reports to"></p>
+
+Connect a bot of your own in **Settings → Discord** and ADA looks after your server from this computer. Everything is off until you switch it on.
+
+- **Order.** A word list that sees through disguises ("w0rd", "w o r d"), strikes that expire, timeouts, and a report to your moderators with a "Not a strike" button. Spam is scored on repeats, bursts, shouting and mass mentions.
+- **A log** of deleted and edited messages, joins, leaves, names, roles, timeouts, kicks and bans, with who did it.
+- **People.** Welcome and goodbye messages, roles on joining, levels with rewards, birthdays, role buttons, voice rooms that appear and vanish, and a list of who may not join.
+- **Commands.** `/level`, `/leaderboard`, `/birthday`, `/strikes`, `/joke`, `/motivate`, and for moderators `/purge` and `/setlevel`.
+- **From the computer.** "How's my server doing?" and "post on Discord in announcements: we're closed on Friday". You always see it before it goes out.
+
 ### Voice commands you define
 
 **Commands** turns any phrase into exact steps, matched before any AI:
 
 ```text
-"good morning"                                   → read today's calendar → check unread email
+"good morning"                                   → your briefing
 "message {name} on whatsapp saying {text}"       → send_whatsapp to {name}: {text}
 "focus mode"                                     → open VS Code → open YouTube Music → "Focus mode. I'll keep quiet."
 ```
@@ -370,7 +405,9 @@ Turn on the camera with the eye button (it's off until you do) and ADA knows you
 - **Listening**: Moonshine (English) or Whisper (other languages) running privately in their own worker (built into the desktop app), Whisper through Groq or OpenAI, or the browser's speech recognition. Troubleshoot › What I heard shows how long each request took: to understand, to her first words, and to her voice. Hands-free mode keeps listening; start talking and ADA stops to listen.
 - **Speaking**: every character has a natural voice that runs in the window itself, free and private ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0, about 90 MB downloaded once; WebGPU when available). Pick from 27 voices in Studio. While it loads, the browser voice covers. OpenAI and ElevenLabs voices are there too. The loudness of the voice drives the glow that pulses from the heart.
 - **Always listening, answers to her name**: the desktop app keeps the microphone on from the start and answers when you say her name, at the start or the end ("Ada, open Chrome", "open Chrome, Ada"), plus follow-ups right after she speaks. Turn hands-free off with the button by the mic, or the name rule off in **Settings → Voice**. If Windows or macOS is blocking the microphone, ADA says so and opens the right privacy page.
-- **Dictation**: "start dictation" types what you say into the app in front; "new line", "new paragraph", "comma" and "full stop" work; "stop dictation" ends it.
+- **Only your voice**: read three sentences in **Settings → Voice** and hands-free listening answers to you, not the TV or other people ([WeSpeaker](https://github.com/wenet-e2e/wespeaker), CC BY 4.0, 7 MB, on this computer). It's a filter, not a lock.
+- **Your own words**: teach her the names she keeps getting wrong.
+- **Dictation**: <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>D</kbd> or "start dictation" types what you say into the app in front; "new line", "new paragraph", "comma" and "full stop" work; "stop dictation" ends it.
 - **Shortcuts**: <kbd>Space</kbd> talk · <kbd>Esc</kbd> stop · <kbd>Ctrl</kbd> <kbd>K</kbd> type · <kbd>Z</kbd> zen mode · <kbd>F11</kbd> full screen.
 
 ## Security
@@ -390,6 +427,7 @@ ADA can touch your files, apps and messages, so it is built to be safe by defaul
 - **Command screening.** The optional terminal refuses commands that wipe or format disks, shut the machine down, pipe scripts from the internet into a shell, evaluate arbitrary code, ask for admin rights or touch stored credentials, whatever is approved. Everything else still needs your yes, runs in your chosen folder with a time limit, and lands in the audit trail.
 - **An audit trail.** Every action ADA takes on your behalf is written to `audit.jsonl` in your data folder.
 - **Background work stays supervised.** Tasks and loops run with the same tools and the same approvals; an approval nobody answers is declined and left in your inbox.
+- **Secrets stay home too.** Card numbers, one-time codes, passwords and keys in what ADA reads for you are swapped for a stand-in before an online brain sees anything, and filled in again on this computer.
 - **Keys stay home.** Keys and passwords live in your data folder and are never sent to the page (it sees `••••1234`). No telemetry, no accounts.
 - **The desktop app** runs ADA's page sandboxed with context isolation, grants the microphone only to ADA's own origin, and sends every other link to your real browser.
 
@@ -446,9 +484,9 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 ```bash
 npm run dev:web     # Vite with hot reload on :5173 (start the server with npm run dev)
-npm test            # 36 tests: memory, cortex, conductor, reflexes, commands, contacts,
-                    # calendar, file sandbox, config secrets, brain fallback, full server e2e,
-                    # and the platform against a scripted model and a test MCP server
+npm test            # 194 tests: memory, cortex, commands, file sandbox, brain fallback, listening,
+                    # full server e2e, and everything that talks to the outside (tool servers,
+                    # Home Assistant, Telegram, Discord) against a stand-in of its own
 npm run typecheck
 ```
 
@@ -458,7 +496,8 @@ src/                 server (TypeScript, 3 runtime dependencies: ws, imapflow, n
   platform/          tasks and loops, inbox, knowledge base, skills, MCP client, audit, transcripts, screening
   memory/            store, local embedder
   providers/         brain chain, OpenAI-compatible, Anthropic, in-window bridge, offline brain
-  hands/             files, apps, web, calendar, mail, WhatsApp, contacts
+  hands/             files, apps, web, calendar, mail, WhatsApp, contacts, news, smart home, undo
+  discord/           looking after a Discord server: the rules, the connection, what she does
 web/src/
   figure/            the light figures: body mesh, genome, shaders, stage (three.js)
   app/               voice, in-window model, panels

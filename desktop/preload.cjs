@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   stopAll: () => ipcRenderer.invoke("stop-all"),
   keepAwake: (on, screen) => ipcRenderer.invoke("keep-awake", !!on, !!screen),
   caption: (text) => ipcRenderer.invoke("caption", String(text || "").slice(0, 400)),
+  meetingSound: () => ipcRenderer.invoke("meeting-sound"),
   micSettings: () => ipcRenderer.invoke("mic-settings"),
   loginItem: (on) => ipcRenderer.invoke("login-item", typeof on === "boolean" ? on : undefined),
   edition: () => ipcRenderer.invoke("edition"),
@@ -30,6 +31,10 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   onTalk: (fn) => {
     ipcRenderer.removeAllListeners("talk");
     ipcRenderer.on("talk", () => fn());
+  },
+  onDictate: (fn) => {
+    ipcRenderer.removeAllListeners("dictate");
+    ipcRenderer.on("dictate", () => fn());
   },
   onRemote: (fn) => {
     ipcRenderer.removeAllListeners("remote");

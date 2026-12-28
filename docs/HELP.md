@@ -39,6 +39,76 @@ By voice: "turn on the camera", "turn off the camera", "follow me", "stop follow
 Privacy: pictures are looked at once by small models on this computer and dropped. Nothing is recorded, saved or sent. The camera also turns off when ADA's window is hidden or minimised.
 Good light and facing the camera help. If it says the camera is blocked, allow it for ADA in Windows Settings › Privacy & security › Camera, or macOS System Settings › Privacy & Security › Camera.
 
+## My day: briefing, lists, news, birthdays
+
+The sun button in the top bar opens My day: your briefing, lists, birthdays, watched pages and meetings.
+Briefing: "brief me" or "good morning" gives the weather, calendar, birthdays, reminders, to-dos, unread mail and headlines, whichever are set up. Choose what's in it in Settings › Day, where she can also say it by herself in the morning.
+Lists: "add milk, eggs and bread to my shopping list", "what's on my to-do list?", "tick off milk", "I've called the bank", "clear my packing list". Any name makes a list.
+News: "what's the news?", "any news about Dubai?". The feeds are yours to choose in Settings › Day.
+Birthdays: "Mum's birthday is 3 May", "when is Gautham's birthday?", "whose birthday is next?". She tells you the day before, and on the day.
+"Tell me a joke" and "motivate me" need no brain at all.
+Habits: ask for the same thing around the same time on four days and she offers, once, to do it by herself. Turn that off in Settings › Day.
+
+## Day timeline
+
+Off until you turn it on in Settings › Day or My day › Today. It notes which app and window is in front, never pictures and never what you type, and keeps it on this computer for the number of days you choose.
+Ask: "what was I doing at 3?", "what did I do yesterday afternoon?", "how long was I in Excel today?", "what was that page about visas?", "when did I last have the budget open?".
+Private browser windows, password managers and banking are always left out; add your own words to leave out in Settings › Day.
+"Pause my timeline for an hour" and "forget what I did in the last 30 minutes" work by voice. My day has buttons for the same, and for forgetting everything.
+An online brain sees some of it only when it has to answer a question of yours about your day.
+
+## Watching web pages
+
+"Watch example.com/lamp and tell me when the price drops below 500", "tell me when this page says in stock", "watch this page every 2 hours". For "this page", copy its address first.
+She reads the page on a schedule (every hour unless you say otherwise) and only speaks up when the thing you asked about happens. My day › Pages shows them all, with Look now, Pause and Remove. "What are you watching?" and "stop watching the lamp page" work by voice.
+Pages behind a sign-in, and pages that only fill in inside a browser, can't be watched this way.
+
+## Meeting notes
+
+"Take meeting notes" (or My day › Meetings) starts, "the meeting is over" ends. Your microphone is Me; in the desktop app the computer's sound is Them, so calls work in any app (Windows, and macOS 14.2 or later, which asks for permission once).
+Everything is turned into words on this computer. No sound is kept, and a sign stays on screen the whole time. "Ada, …" still reaches her during a meeting.
+At the end she saves a Word document in Documents › ADA Meetings with a summary, decisions, follow-ups and the full text, and offers to put your follow-ups on your to-do list. The summary is written by your brain chain; with no brain connected you still get the full text and the follow-ups she can hear for herself.
+Headphones give the cleanest notes. Always tell people you're taking notes: in many places the law asks for it.
+
+## Only your voice, and your own words
+
+Settings › Voice › Whose voice: read three sentences, and hands-free listening answers to you alone. Anyone can still say "stop", and the microphone button works for everybody. It filters out the TV and other people; it is not a lock, because a very similar voice or a recording can pass. How you sound is kept on this computer only, and Forget my voice deletes it.
+Settings › Voice › Your words: names and terms she mishears, with how to write them.
+Dictation: Ctrl+Alt+D (or "start dictation") types what you say into the app in front, without the "um"s; the same keys finish.
+
+## ADA on your phone
+
+Settings › Home & phone. Make a bot with @BotFather in Telegram (send /newbot), paste its token, save, and type the six digits ADA shows into your new bot. She answers that one phone and nobody else.
+From the phone: ask anything you'd ask at the computer, send a voice note, send a file to keep in Downloads, "send me the price list", "take a screenshot". "Stop" stops what she's doing.
+What needs your OK arrives with Yes and No buttons. Paying, and deleting for good, are refused away from the computer.
+Reminders, finished jobs and page news go to the phone when you're away from the computer (or always, or never).
+Nothing on this computer is opened to the internet; ADA asks Telegram for messages. What you write passes through Telegram, and the computer has to be on.
+
+## Smart home
+
+Settings › Home & phone › Smart home: the address of your Home Assistant and a long-lived access token (in Home Assistant: your profile, Security). Save and check shows what she found.
+"Turn off the bedroom lights", "set the living room to 22 degrees", "close the blinds", "is the front door locked?". Your words go to Home Assistant's own assistant, so use the names you gave things there.
+Unlocking, opening doors and gates, and switching an alarm off always ask first.
+
+## Undo
+
+"Put it back", "undo that", "undo what you did": reverses the last things ADA did with files (created, moved, copied, replaced, binned), one at a time. If you've changed the file since, she leaves it alone. When her last action wasn't a file, "undo that" presses Ctrl+Z in the app in front, as before.
+
+## Secrets and online brains
+
+Settings › Brains › Keep card numbers, codes, passwords and keys from online brains (on by default). When ADA reads your mail, a file, a page or the screen for an online brain, those numbers are replaced with a stand-in first and filled in again in the answer, on this computer. A brain on this computer or your own network sees the real thing. What you type yourself is sent as you typed it, and pictures of the screen can't be checked this way.
+
+## Looking after your Discord server
+
+Settings › Discord walks you through making a bot and adding it to your server. Then switch on what you want:
+Words: your own list, plus everyday swear words. A message with one is taken down and counts as a strike; at the limit there's a timeout. Moderators get a report with a "Not a strike" button.
+Spam: repeats, bursts, shouting and mass mentions add up to a score; over the limit means a timeout, and the burst is removed.
+Log: deleted and edited messages, joins, leaves, names, roles, timeouts, kicks and bans, with who did it.
+Welcome and goodbye messages, roles for everyone who joins, and a list of people who may not join.
+Levels with /level and /leaderboard, and roles for reaching one. Birthdays with /birthday. Role buttons people press to get a role. Voice rooms that appear when someone joins and vanish when they're empty. /joke, /motivate, /strikes, and /purge for moderators.
+At the computer: "how's my server doing?" and "post on Discord in announcements: we're closed on Friday" (you always see it first).
+It runs on this computer, so she's there while ADA is running. Tell the people in your server that a bot reads the messages.
+
 ## Weather
 
 "What's the weather?", "will it rain tomorrow?", "weather in Kochi". Set your own city in Look › Overview; ADA never works out where you are. The forecast comes from Open-Meteo, which needs no account; the only thing sent is the name of the city.

@@ -15,6 +15,9 @@ Email **aijacob@oldport.ae** with the subject "ADA security". Please include wha
 - State-changing API calls require JSON and a same-origin `Origin`; WebSocket upgrades are origin-checked.
 - API keys and passwords never leave the server; the page only sees masked values.
 - The camera is off until you turn it on. Its pictures stay in ADA's window, are never saved or sent, and a sign is on screen while it runs.
+- On the phone, ADA answers the one paired account in a private chat. Payments and permanent deletes are refused there. No port is opened: ADA asks Telegram and Discord for messages.
+- The computer's sound is read only while meeting notes run, with a sign on screen, and is never saved.
+- In a Discord server, ADA never gives out a role that can manage the server, never pings everyone, and posts in your name only after you've seen the text.
 - No telemetry.
 
 ## In scope

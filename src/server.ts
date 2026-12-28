@@ -11,13 +11,13 @@ import { matchCommand } from "./cortex/user-commands.js";
 import { getEvents } from "./hands/calendar.js";
 import { installedApps } from "./hands/apps.js";
 import { listMail } from "./hands/mail.js";
-import { launchApp } from "./hands/os.js";
+import { launchApp, openWithSystem } from "./hands/os.js";
 import { MemoryStore } from "./memory/store.js";
 import { BrowserBridge } from "./providers/browser.js";
 import { usage, UsageLog } from "./providers/usage.js";
 import { weatherFor } from "./hands/weather.js";
 import type { CortexEvent } from "./types.js";
-import { isSlug, log } from "./util/misc.js";
+import { isSlug, log, newId } from "./util/misc.js";
 import { synthesize, transcribe } from "./voice/index.js";
 import { fixFilenames, namesFor, promptFrom } from "./voice/hints.js";
 import { langInfo } from "./voice/i18n.js";
@@ -30,6 +30,23 @@ import { Archive } from "./platform/archive.js";
 import { AuditLog } from "./platform/audit.js";
 import { Automation, describeSchedule } from "./platform/automation.js";
 import { Inbox } from "./platform/inbox.js";
+import { Birthdays } from "./platform/birthdays.js";
+import { badWord, daysUntil, normDiscord, parseDate, sayDate } from "./discord/rules.js";
+import { DiscordServer } from "./discord/server.js";
+import { Lists, listName, runList } from "./platform/lists.js";
+import { Meetings, followUp } from "./platform/meetings.js";
+import { Phone, safeName, type PhoneOut } from "./platform/phone.js";
+import { Timeline } from "./platform/timeline.js";
+import { Watcher, describeWatch } from "./platform/watch.js";
+import { Habits } from "./cortex/habits.js";
+import { checkHome } from "./hands/home.js";
+import { headlines } from "./hands/news.js";
+import { configureUndo } from "./hands/undo.js";
+import { privacy } from "./providers/veil.js";
+import { parseAnswer } from "./cortex/confirm.js";
+import { fixWords } from "./voice/words.js";
+import { JsonFile } from "./util/json-store.js";
+import { homedir } from "node:os";
 import { Knowledge } from "./platform/knowledge.js";
 import { McpHub } from "./platform/mcp.js";
 import { runShell, screenCommand } from "./platform/screen.js";
@@ -38,10 +55,10 @@ import { readText } from "./hands/files.js";
 import { ensureLocalBrain, type SetupStatus } from "./hands/localbrain.js";
 import { report as healthReport, runChecks, summary as healthSummary, type Check } from "./platform/health.js";
 import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desktop.js";
-import { warmUp } from "./hands/desktop.js";
+import { frontApp, idleSeconds, warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.9.2";
+export const VERSION = "1.10.0";
 
 /** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
@@ -109,6 +126,8 @@ export function startServer(o: ServerOptions) {
   // token usage per brain and day, for the meter in ADA's window
   usage.log = new UsageLog(o.dataDir);
   usage.log.limit = Math.max(0, Number(config.get().brain.dailyTokenLimit) || 0);
+  configureUndo(o.dataDir);
+  privacy.hide = config.get().hideSecrets;
   configureDesktop({ shotDir: join(o.dataDir, "shots"), hooks: o.desktop ?? {} });
   // the desktop app keeps one PowerShell warm, so actions on Windows are quick from the start
   if (o.desktop) warmUp();
@@ -154,16 +173,171 @@ export function startServer(o: ServerOptions) {
       deliver: (x) => {
         if (x.inbox) inbox.add({ source: x.source, title: x.title, body: x.body, characterId: x.characterId });
         broadcastAll({ type: "notice", characterId: x.characterId, title: x.title, text: x.body, speak: x.speak });
+        if (x.speak || x.inbox) toPhone(x.title, x.body);
       },
       audit: (name, args, result, ok) => audit.record({ kind: "automation", actor: "scheduler", name, args, result, ok }),
     },
     () => config.get().platform.automation,
   );
-  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, broadcastAll: (e) => broadcastAll(e) });
+
+  // ---- every day: lists, the timeline, page watching, habits, meetings, the phone ----
+  const lists = new Lists(o.dataDir, () => broadcastAll({ type: "changed", what: "lists" }));
+  const habits = new Habits(o.dataDir);
+  const birthdays = new Birthdays(o.dataDir, () => broadcastAll({ type: "changed", what: "birthdays" }));
+  const discord = new DiscordServer(o.dataDir, {
+    settings: () => config.get().discord,
+    changed: () => broadcastAll({ type: "changed", what: "discord" }),
+    tell: (title, body) => {
+      inbox.add({ source: "discord", title: body.slice(0, 150), body });
+      toPhone(title, body);
+      audit.record({ kind: "automation", actor: "ada", name: "discord", args: {}, result: body, ok: true });
+    },
+  });
+  const meetings = new Meetings(o.dataDir);
+  const timeline = new Timeline(o.dataDir, { settings: () => config.get().day.timeline, look: frontApp, idle: idleSeconds });
+  const watcher = new Watcher(o.dataDir, {
+    tell: (w, what) => {
+      inbox.add({ source: "page", title: w.title, body: `${what}\n${w.url}` });
+      broadcastAll({ type: "notice", characterId: "ada", title: w.title, text: what, speak: true });
+      broadcastAll({ type: "changed", what: "watches" });
+      toPhone(w.title, `${what}\n${w.url}`);
+      audit.record({ kind: "automation", actor: "ada", name: "watch page", args: { url: w.url }, result: what, ok: true });
+    },
+  });
+
+  /** Away: nobody has touched the computer for two minutes, or no window of ADA's is open. */
+  const away = () => (o.desktop ? idleSeconds() > 120 : sockets.size === 0);
+  const toPhone = (title: string, body: string) => {
+    const how = config.get().phone.notify;
+    if (!phone.ready || how === "off" || (how === "away" && !away())) return;
+    void phone.out().text(body && body !== title ? `${title}\n\n${body}` : title);
+  };
+
+  /* A voice note from the phone is turned into text by the recogniser in ADA's window, on this
+   * computer. Only when no window can do it does a connected speech service (Groq, OpenAI) help. */
+  const clips = new Map<string, { audio: Buffer; mime: string; done: (r: { text?: string; error?: string }) => void }>();
+  const hearClip = async (audio: Buffer, mime: string): Promise<string> => {
+    const c = config.get();
+    const window = [...sockets.keys()].find((ws) => ws.readyState === 1);
+    let why = "ADA's window isn't open";
+    if (window) {
+      const id = newId("clip_");
+      const r = await new Promise<{ text?: string; error?: string }>((ok) => {
+        const t = setTimeout(() => ok({ error: "it took too long" }), 120_000);
+        clips.set(id, { audio, mime, done: (x) => (clearTimeout(t), ok(x)) });
+        window.send(JSON.stringify({ type: "transcribe", id }));
+      });
+      clips.delete(id);
+      if (typeof r.text === "string") return fixWords(r.text, c.voice.words);
+      why = r.error ?? why;
+    }
+    if (c.brains.some((b) => (b.id === "groq" || b.id === "openai") && b.enabled && b.apiKey)) return fixWords(await transcribe(c, audio, mime, { language: langInfo(c.voice.language).whisper }), c.voice.words);
+    throw new Error(why);
+  };
+
+  /** Questions shown on the phone, and what they were about. */
+  const phoneAsked = new Set<string>();
+  const phone: Phone = new Phone({
+    settings: () => config.get().phone,
+    save: (patch) => void config.update({ phone: patch } as any),
+    changed: () => broadcastAll({ type: "changed", what: "phone" }),
+    stop: () => cortex.stopAll("Stopped."),
+    answer: (id, ok) => phoneAsked.delete(id) && !!cortex.resolveApproval(id, ok),
+    transcribe: hearClip,
+    keep: (name, data) => {
+      const dir = existsSync(join(homedir(), "Downloads")) ? join(homedir(), "Downloads") : homedir();
+      const dot = name.lastIndexOf(".");
+      const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+      let file = join(dir, name);
+      for (let i = 2; existsSync(file) && i < 200; i++) file = join(dir, `${base} (${i})${ext}`);
+      writeFileSync(file, data, { flag: "wx" });
+      audit.record({ kind: "tool", actor: "phone", name: "receive file", args: { name }, result: file, ok: true });
+      return file;
+    },
+    hear: async (text, out) => {
+      // a typed yes or no answers the question that was put to this phone, and only that one
+      const waiting = [...phoneAsked].pop();
+      if (waiting) {
+        const a = parseAnswer(text, config.get().voice.language).kind;
+        if (a === "yes" || a === "always" || a === "no") {
+          phoneAsked.delete(waiting);
+          cortex.resolveApproval(waiting, a !== "no");
+          return void (await out.text(a === "no" ? "Cancelled." : "Going ahead."));
+        }
+      }
+      const sceneId = characters.scenes[0]?.id;
+      if (!sceneId) return;
+      const jobs: Promise<void>[] = [];
+      let detail = "";
+      let sent = false;
+      await cortex.handle(
+        sceneId,
+        text,
+        (e) => {
+          if (e.type === "approval") {
+            if (e.level === "critical") {
+              // money, deleting for good: only in front of the computer, with the code
+              cortex.resolveApproval(e.id, false);
+              return void jobs.push(out.text(`${e.title}\n\nI only do that when you're at the computer.`));
+            }
+            phoneAsked.add(e.id);
+            jobs.push(out.ask(e.id, e.title, e.detail).catch((err: Error) => void log.warn("phone:", err.message)));
+          } else if (e.type === "approval-closed") phoneAsked.delete(e.id);
+          else if (e.type === "tool") {
+            if (/\n\n/.test(e.result) && ["lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"].includes(e.name)) detail = e.result.slice(e.result.indexOf("\n\n") + 2);
+            for (const url of e.images ?? []) {
+              const shot = shotBytes(url.split("/").pop() ?? "");
+              if (shot) (sent = true), jobs.push(out.photo(shot.buf).catch((err: Error) => void log.warn("phone:", err.message)));
+            }
+          } else if (e.type === "reply" || e.type === "say") {
+            if (!e.text.trim()) return;
+            sent = true;
+            jobs.push(out.text(detail ? `${e.text}\n\n${detail}` : e.text));
+            detail = "";
+          } else if (e.type === "error") (sent = true), jobs.push(out.text(e.message));
+        },
+        undefined,
+        "phone",
+      );
+      await Promise.all(jobs);
+      if (!sent) await out.text("Done.");
+    },
+  });
+  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, broadcastAll: (e) => broadcastAll(e) });
+
+  // the morning briefing, by herself: once a day, the first time you're there, when it's switched on
+  const dayState = new JsonFile<{ briefed: string }>(join(o.dataDir, "day.json"), { briefed: "" });
+  const morning = setInterval(async () => {
+    const d = config.get().day;
+    const now = new Date();
+    const today = now.toDateString();
+    // a birthday today or tomorrow: a word about it, once (the briefing says it too, when that's on)
+    if (now.getHours() >= 8 && sockets.size && (!o.desktop || idleSeconds() < 90) && !(d.autoBrief && dayState.value.briefed !== today && now.getHours() < 12)) {
+      const b = birthdays.due(now);
+      if (b) {
+        inbox.add({ source: "birthday", title: b });
+        broadcastAll({ type: "notice", characterId: "ada", title: "Birthday", text: b, speak: true });
+        toPhone("Birthday", b);
+      }
+    }
+    if (!d.autoBrief || dayState.value.briefed === today || now.getHours() < 5 || now.getHours() > 11 || !sockets.size || (o.desktop && idleSeconds() > 90)) return;
+    dayState.value.briefed = today;
+    dayState.touch();
+    const text = await cortex.brief().catch(() => "");
+    if (!text) return;
+    broadcastAll({ type: "notice", characterId: "ada", title: "Your morning", text: text.split("\n\n")[0], speak: true, detail: text });
+  }, 30_000);
+  morning.unref?.();
   const syncPlatform = () => {
     void mcp.sync(config.get().platform.mcp).catch((e) => log.warn("mcp:", e.message));
     void knowledge.reindex(memory.embedderId).catch(() => 0);
     if (config.get().platform.automation) automation.start();
+    if (config.get().day.timeline.on) timeline.start();
+    else timeline.stop();
+    watcher.start();
+    phone.sync();
+    discord.sync();
+    privacy.hide = config.get().hideSecrets;
   };
   syncPlatform();
 
@@ -227,10 +401,11 @@ export function startServer(o: ServerOptions) {
     for (const [ws, meta] of sockets) if (meta.sceneId === sceneId && ws.readyState === 1) ws.send(msg);
   };
 
-  const broadcastAll = (e: unknown) => {
+  // (a declaration, so the parts that start up above can already use it)
+  function broadcastAll(e: unknown) {
     const msg = JSON.stringify(e);
     for (const ws of sockets.keys()) if (ws.readyState === 1) ws.send(msg);
-  };
+  }
   // open windows hear about new token usage (at most twice a second)
   let usageTimer: NodeJS.Timeout | null = null;
   usage.log.onChange(() => {
@@ -424,6 +599,185 @@ export function startServer(o: ServerOptions) {
         sessions: archive.sessions().slice(0, 20),
         windows: sockets.size,
       });
+    }
+
+    /* ---- every day ---- */
+    if (area === "lists") {
+      const all = () => ({ names: lists.names(), items: lists.items });
+      if (method === "GET") return send(res, 200, all());
+      if (method === "POST" && !id) {
+        const b = await json(req);
+        if (b?.action === "clear-done") return lists.clear(listName(b.list), true), send(res, 200, all());
+        const said = runList(lists, { action: String(b?.action ?? "add"), list: b?.list, items: b?.items, query: b?.query });
+        return send(res, 200, { said, ...all() });
+      }
+      if (method === "PATCH" && id) return lists.set(id, await json(req)) ? send(res, 200, all()) : send(res, 404, { error: "not found" });
+      if (method === "DELETE" && id) return lists.remove(id) ? send(res, 200, all()) : send(res, 404, { error: "not found" });
+    }
+
+    if (area === "watches") {
+      const all = () => ({ watches: watcher.list.map(({ lines, ...w }) => ({ ...w, say: describeWatch(w) })) });
+      if (method === "GET") return send(res, 200, all());
+      if (method === "POST" && !id) {
+        const b = await json(req);
+        const url = String(b?.url ?? "").trim();
+        if (!/^https?:\/\/\S+$/i.test(url)) return send(res, 400, { error: "give the page's full address, starting with https://" });
+        const text = String(b?.text ?? "").trim().slice(0, 120);
+        const price = Number(b?.price);
+        const when = b?.kind === "has" || b?.kind === "gone" ? (text ? { kind: b.kind, text } : null) : b?.kind === "below" || b?.kind === "above" ? (price > 0 ? { kind: b.kind, price } : null) : { kind: "change" as const };
+        if (!when) return send(res, 400, { error: "say what to look for" });
+        try {
+          const { already } = await watcher.add({ url, when, everyMinutes: Number(b?.everyMinutes) || undefined });
+          return send(res, 200, { already, ...all() });
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+      }
+      if (id && method === "POST" && parts[2] === "check") {
+        const w = watcher.list.find((x) => x.id === id);
+        if (!w) return send(res, 404, { error: "not found" });
+        return send(res, 200, { news: await watcher.check(w), ...all() });
+      }
+      if (id && method === "PATCH") return watcher.resume(id, (await json(req))?.on === true) ? send(res, 200, all()) : send(res, 404, { error: "not found" });
+      if (id && method === "DELETE") return watcher.remove(id) ? send(res, 200, all()) : send(res, 404, { error: "not found" });
+    }
+
+    if (area === "timeline") {
+      if (method === "GET") {
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("day") ?? "") ? new Date(`${url.searchParams.get("day")}T00:00:00`) : new Date(new Date().setHours(0, 0, 0, 0));
+        const from = day.getTime();
+        return send(res, 200, { on: config.get().day.timeline.on, paused: timeline.paused, days: timeline.days(), spans: Number.isFinite(from) ? timeline.between(from, new Date(from).setHours(24, 0, 0, 0)) : [] });
+      }
+      if (method === "POST" && id === "pause") {
+        timeline.pause(Math.max(0, Math.min(1440, Number((await json(req))?.minutes) || 0)));
+        return send(res, 200, { paused: timeline.paused });
+      }
+      if (method === "POST" && id === "forget") {
+        const b = await json(req);
+        const from = Math.max(0, Number(b?.from) || 0);
+        return send(res, 200, { forgotten: timeline.forget(from, Number(b?.to) || Date.now() + 60_000) });
+      }
+    }
+
+    if (area === "phone") {
+      const now = () => {
+        const s = config.get().phone;
+        return { on: s.on, state: phone.state, problem: phone.problem, bot: phone.bot, owner: s.owner ? s.ownerName || "your phone" : "", code: s.on && s.token && phone.state === "waiting" ? phone.pairCode() : "" };
+      };
+      if (method === "GET") return send(res, 200, now());
+      if (method === "POST" && id === "unpair") return phone.unpair(), send(res, 200, now());
+      if (method === "POST" && id === "test") {
+        if (!phone.ready) return send(res, 400, { error: "no phone is paired" });
+        await phone.out().text("Hello from your computer.");
+        return send(res, 200, { ok: true });
+      }
+    }
+
+    if (area === "birthdays") {
+      const all = () => ({ people: birthdays.list.map((p) => ({ ...p, days: daysUntil(p), date: sayDate(p) })) });
+      if (method === "GET") return send(res, 200, all());
+      if (method === "POST") {
+        const b = await json(req);
+        const d = parseDate(String(b?.date ?? ""));
+        const who = String(b?.who ?? "").trim();
+        if (!who || !d) return send(res, 400, { error: who ? "write the day like “14 March”" : "whose birthday?" });
+        birthdays.set(who, d);
+        return send(res, 200, all());
+      }
+      if (method === "DELETE" && id) return birthdays.remove(id) ? send(res, 200, all()) : send(res, 404, { error: "not found" });
+    }
+
+    if (area === "discord") {
+      if (method === "GET") return send(res, 200, discord.status());
+      if (method === "POST" && id === "picker") {
+        const b = await json(req);
+        try {
+          await discord.postPicker(String(b?.channel ?? ""), String(b?.title ?? ""), String(b?.text ?? ""), Array.isArray(b?.roles) ? b.roles.map(String) : []);
+          return send(res, 200, discord.status());
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+      }
+      if (method === "DELETE" && id === "picker" && parts[2]) return await discord.dropPicker(parts[2]), send(res, 200, discord.status());
+      if (method === "POST" && id === "words") {
+        // try a sentence against the list before it's in force
+        const b = await json(req);
+        const w = normDiscord({ words: b }).words;
+        return send(res, 200, { hit: badWord(String(b?.text ?? "").slice(0, 2000), w.list, w.common) });
+      }
+    }
+
+    if (area === "home" && id === "check" && method === "POST") {
+      const h = config.get().smartHome;
+      if (!h.url || !h.token) return send(res, 200, { ok: false, detail: "Enter the address and the token, then save." });
+      try {
+        return send(res, 200, { ok: true, detail: await checkHome(h) });
+      } catch (e) {
+        return send(res, 200, { ok: false, detail: (e as Error).message });
+      }
+    }
+
+    if (area === "brief" && method === "GET") return send(res, 200, { text: await cortex.brief() });
+    if (area === "news" && method === "GET") {
+      const feeds = config.get().day.feeds;
+      return send(res, 200, feeds.length ? await headlines(feeds, { topic: url.searchParams.get("topic")?.slice(0, 80) || undefined, n: 20 }) : { items: [], failed: 0 });
+    }
+    if (area === "habits" && method === "DELETE") return habits.clear(), send(res, 200, { ok: true });
+
+    // a voice note from the phone, handed to the window that turns it into text
+    if (area === "clip" && id) {
+      const c = clips.get(id);
+      if (!c) return send(res, 404, { error: "not found" });
+      if (method === "GET") {
+        res.writeHead(200, { "content-type": /^audio\/[\w.+-]+$/.test(c.mime) ? c.mime : "application/octet-stream", "cache-control": "no-store" });
+        return res.end(c.audio);
+      }
+      if (method === "POST") {
+        const b = await json(req);
+        c.done(typeof b?.text === "string" ? { text: b.text.slice(0, 8000) } : { error: String(b?.error ?? "it couldn't be read").slice(0, 200) });
+        return send(res, 200, { ok: true });
+      }
+    }
+
+    if (area === "meetings") {
+      if (method === "GET" && !id) return send(res, 200, { live: meetings.live && { id: meetings.live.id, started: meetings.live.started }, meetings: meetings.list() });
+      if (method === "GET" && id) {
+        const m = meetings.get(id);
+        return m ? send(res, 200, m) : send(res, 404, { error: "not found" });
+      }
+      if (method === "POST" && id === "start") {
+        const m = meetings.start(String((await json(req))?.title ?? ""));
+        audit.record({ kind: "tool", actor: "user", name: "meeting notes", args: {}, result: "started", ok: true });
+        return send(res, 200, { id: m.id, started: m.started });
+      }
+      if (method === "POST" && id && parts[2] === "lines") {
+        const n = meetings.add(id, ((await json(req))?.lines as any[]) ?? []);
+        return n < 0 ? send(res, 404, { error: "that meeting is over" }) : send(res, 200, { lines: n });
+      }
+      if (method === "POST" && id && parts[2] === "open") {
+        const m = meetings.get(id);
+        if (!m?.file || !existsSync(m.file)) return send(res, 404, { error: "the document has been moved or deleted; write it up again to make a new one" });
+        await openWithSystem(m.file);
+        return send(res, 200, { ok: true });
+      }
+      if (method === "POST" && id && parts[2] === "end") {
+        const brain = cortex.brain();
+        await brain.preflight().catch(() => {});
+        const ask = async (system: string, user: string, maxTokens: number) => (brain.offline ? "" : await brain.complete([{ role: "system", content: system }, { role: "user", content: `From the meeting:\n\n<context>\n${user}\n</context>` }], { maxTokens, temperature: 0.2 }));
+        const m = await meetings.end(id, ask);
+        if (!m) return send(res, 200, { meeting: null });
+        audit.record({ kind: "tool", actor: "user", name: "meeting notes", args: { title: m.title }, result: m.file, ok: true });
+        const mine = (m.notes?.actions ?? []).filter((a) => /^(?:me|i)$/i.test(a.who));
+        const todo = mine.map(followUp);
+        const about = `The notes are ready: ${m.title}. They're in Documents, ADA Meetings.`;
+        const all = (e: unknown) => broadcastAll(e);
+        if (todo.length) cortex.offer(all as any, "ada", `${about} ${todo.length === 1 ? "One follow-up is yours" : `${todo.length} follow-ups are yours`}: shall I put ${todo.length === 1 ? "it" : "them"} on your to-do list?`, () => (lists.add(todo, undefined, "meeting"), "They're on your list."), () => "Okay, they're in the notes.");
+        else broadcastAll({ type: "say", characterId: "ada", text: about });
+        broadcastAll({ type: "changed", what: "meetings" });
+        const { lines, ...rest } = m;
+        return send(res, 200, { meeting: rest });
+      }
+      if (method === "DELETE" && id) return meetings.remove(id) ? send(res, 200, { ok: true }) : send(res, 404, { error: "not found" });
     }
 
     if (area === "weather" && method === "GET") {
@@ -739,7 +1093,7 @@ export function startServer(o: ServerOptions) {
       const c = config.get();
       const names = sttHints();
       const raw = await transcribe(c, await readBody(req, 15_000_000), mime, { hints: promptFrom(names), language: langInfo(c.voice.language).whisper });
-      return send(res, 200, { text: fixFilenames(raw, names) });
+      return send(res, 200, { text: fixWords(fixFilenames(raw, names), c.voice.words) });
     }
 
     return send(res, 404, { error: "not found" });
@@ -988,6 +1342,12 @@ export function startServer(o: ServerOptions) {
   const shutdown = () => {
     void ducker.restore().catch(() => {});
     cortex.agentJobs.stopAll();
+    phone.stop();
+    discord.stop();
+    timeline.stop();
+    watcher.stop();
+    clearInterval(morning);
+    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState]) f.flush();
     memory.flush();
     usage.log.flush();
     inbox.flush();
@@ -997,7 +1357,7 @@ export function startServer(o: ServerOptions) {
     mcp.stopAll();
     server.close();
   };
-  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, shutdown, get url() {
+  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, meetings, shutdown, get url() {
     const addr = server.address();
     return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
   } };

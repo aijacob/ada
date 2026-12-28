@@ -15,6 +15,7 @@ let ready = false;
 let big = false;
 let last = { x: -1, y: -1 };
 let displayId = null;
+let at = [];
 let packed = false;
 
 // the screen she is on: chosen once (the main screen), and again only when she's carried to another
@@ -203,6 +204,7 @@ function wire() {
     if (out) win.showInactive();
     setTimeout(() => tell("do", "wave"), 900);
   });
+  ipcMain.on("buddy-at", (e, b) => mine(e) && Array.isArray(b) && (at = b));
   // over one of them the mouse is hers; everywhere else it goes to whatever is behind
   ipcMain.on("buddy-solid", (e, on) => mine(e) && !packed && win.setIgnoreMouseEvents(!on));
   ipcMain.on("buddy-room", (e, on) => {
@@ -258,4 +260,11 @@ function wire() {
   screen.on("display-removed", () => fit());
 }
 
-module.exports = { show, display: () => displayId, isOut: () => !!(win && !win.isDestroyed()) && ready && out && !packed, create, destroy, setAda, reloadPack, importPack, wire, tell, isOn: () => !!(win && !win.isDestroyed()), window: () => win };
+/** Where she and the cat are on the screen, for whoever compares two looks at it. */
+function boxes() {
+  if (!win || win.isDestroyed() || !win.isVisible()) return [];
+  const w = win.getBounds();
+  return packed ? [w] : at.map((b) => ({ x: w.x + b.x - 24, y: w.y + b.y - 24, width: b.w + 48, height: b.h + 48 }));
+}
+
+module.exports = { boxes, show, display: () => displayId, isOut: () => !!(win && !win.isDestroyed()) && ready && out && !packed, create, destroy, setAda, reloadPack, importPack, wire, tell, isOn: () => !!(win && !win.isDestroyed()), window: () => win };

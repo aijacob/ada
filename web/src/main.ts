@@ -571,6 +571,21 @@ function toggleFullscreen() {
   else void document.documentElement.requestFullscreen?.();
 }
 
+/**
+ * The painted ADA has a life of her own: she walks, sits and plays while nothing is going on. The microphone
+ * is open all day, so "listening" is not enough to make her stop; she turns to you while the next words are
+ * for her without her name (the nine seconds after she spoke), or while you speak then.
+ */
+let attendTimer = 0, painted = "", pressed = false;
+function paintedState(v: string) {
+  const left = 9000 - (Date.now() - wake.lastTalk), on = v === "talking" ? "speaking" : v !== "listening" ? v : left > 0 || pressed ? "listening" : "idle";
+  clearTimeout(attendTimer);
+  if (on === "listening") attendTimer = window.setTimeout(() => paintedState("listening"), pressed ? 1500 : left + 60);
+  if (on === painted) return;
+  painted = on;
+  duo.tell("state", on);
+  (window as any).adaDesktop?.buddy?.("ada", on);
+}
 let capTimer = 0;
 /** you asked something, and its answer hasn't come yet */
 let asked = false;
@@ -1438,11 +1453,11 @@ async function boot() {
   app.stage.setLook(app.look);
   app.stage.onTell = (id, what, value) => {
     if (id !== "ada") return;
-    duo.tell(what, value);
     // and the one on the desktop
     const d = (window as any).adaDesktop;
-    if (what === "state") d?.buddy?.("ada", value === "talking" ? "speaking" : value);
-    else if (what === "gesture") d?.buddy?.("do", { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" }[String(value)] ?? value);
+    if (what === "state") return void paintedState(String(value));
+    duo.tell(what, value);
+    if (what === "gesture") d?.buddy?.("do", { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" }[String(value)] ?? value);
     else if (what === "mood") d?.buddy?.("mood", value);
   };
   app.stage.mic = () => app.listener?.level ?? 0;
@@ -1478,6 +1493,10 @@ async function boot() {
     if (!app.entered) enter();
     if (!app.listener.isLive) toggleMic();
     (window as any).adaDesktop?.orb?.("listening");
+    // called by its keys: she looks up until you've said it
+    pressed = true;
+    window.setTimeout(() => (pressed = false), 7000);
+    paintedState("listening");
     warmLook();
   });
   // Ctrl+Alt+D: dictate into the app in front, and again to finish

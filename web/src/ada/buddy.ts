@@ -12,6 +12,7 @@ interface Bridge {
   open: () => void;
   menu: () => void;
   ready: () => void;
+  at?: (boxes: { x: number; y: number; w: number; h: number }[]) => void;
 }
 const b = (window as any).buddy as Bridge;
 const conf = { size: 1, roam: 2, pet: "cat" as string, tall: 250 };
@@ -42,6 +43,13 @@ async function start() {
   });
   (window as any).__duo = duo;
   b.ready();
+  // where they are, so ADA doesn't mistake her own walking about for something changing on your screen
+  let was = "";
+  setInterval(() => {
+    const at = duo && !duo.paused ? duo.boxes() : [], now = JSON.stringify(at);
+    if (now !== was) b.at?.(at);
+    was = now;
+  }, 400);
 }
 
 b.on((what, v) => {

@@ -73,6 +73,8 @@
     "@types/three": "0.171.0",
     "@types/ws": "^8.5.13",
     "kokoro-js": "^1.2.1",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
+    "phonemizer": "1.2.1",
     "three": "0.171.0",
     "typescript": "5.9.3",
     "vite": "6.4.6"

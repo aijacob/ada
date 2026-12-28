@@ -256,6 +256,12 @@ export class Duo {
   /* ---------------- the mouse ---------------- */
 
   /** Is this spot on one of them? */
+  /** Where the two of them are right now, with room for their arms and the tail. */
+  boxes(): { x: number; y: number; w: number; h: number }[] {
+    const H = this.o.tall?.() ?? 250, out = [{ x: this.x - H * 0.34, y: this.y - H * 1.08, w: H * 0.68, h: H * 1.16 }];
+    if (this.petOn) out.push({ x: this.cx - H * 0.3, y: this.cy - H * 0.42, w: H * 0.6, h: H * 0.48 });
+    return out.map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) }));
+  }
   hit(x: number, y: number): "her" | "cat" | null {
     const H = this.H, near = ([a, b]: [number, number], r: number) => Math.hypot(x - this.left - a / this.dpr, y - this.top - b / this.dpr) < r;
     if (this.petOn && (near(this.cat.spots.head, H * 0.085) || near(this.cat.spots.body, H * 0.095))) return "cat";

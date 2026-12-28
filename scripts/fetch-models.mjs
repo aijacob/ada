@@ -3,6 +3,7 @@
  * Download the speech models the desktop app ships with, into .cache/models, so listening
  * (Moonshine base for English, Whisper base for other languages), telling voices apart (WeSpeaker) and ADA's natural voice (Kokoro) work offline from the first
  * launch. The desktop bundler copies them in; the npm package never includes them.
+ * The small language model behind her mind (BGE) comes along too.
  * Files already there at the right size are skipped.
  *
  *   node scripts/fetch-models.mjs [destination]
@@ -36,6 +37,11 @@ const MODELS = [
   {
     repo: "onnx-community/Kokoro-82M-v1.0-ONNX",
     want: (p) => /^[^/]+\.json$/.test(p) || p === "onnx/model_quantized.onnx" || /^voices\/[ab][fm]_[a-z]+\.bin$/.test(p),
+  },
+  {
+    // what words mean, for her mind: BGE small, MIT
+    repo: "Xenova/bge-small-en-v1.5",
+    want: (p) => p === "config.json" || p === "tokenizer.json" || p === "onnx/model_quantized.onnx",
   },
 ];
 

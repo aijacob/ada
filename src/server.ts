@@ -1508,7 +1508,8 @@ export function startServer(o: ServerOptions) {
       if (o.token && url.searchParams.get("token") && tokenOk(req)) {
         res.writeHead(302, {
           "set-cookie": `ada_token=${encodeURIComponent(o.token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`,
-          location: "/",
+          // the token leaves the address; the page asked for stays (only ADA's own two)
+          location: url.pathname === "/buddy.html" ? "/buddy.html" : "/",
         });
         return res.end();
       }

@@ -1,7 +1,8 @@
 // Copies ADA's built server, web app and presets into desktop/bundle and installs
 // only the runtime dependencies, so the installer stays small.
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execSync, fork } from "node:child_process";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -16,10 +17,13 @@ if (!existsSync(join(root, "dist", "web", "index.html"))) {
 }
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const d of ["dist", "characters", "scenes", "skills"]) cpSync(join(root, d), join(out, d), { recursive: true });
+// (the models have their own way in, below; while working on ADA they may be linked into dist)
+for (const d of ["dist", "characters", "scenes", "skills"]) cpSync(join(root, d), join(out, d), { recursive: true, filter: (f) => f !== join(root, "dist", "web", "models") });
+// how she tells speech from other sounds
+cpSync(join(root, "assets", "voice"), join(out, "assets", "voice"), { recursive: true });
 // the speech models ship inside the app, so listening and the natural voice work offline at once
 const models = join(root, ".cache", "models");
-if (!existsSync(join(models, "manifest.json")) || !existsSync(join(models, "vision", "gesture_recognizer.task")) || !existsSync(join(models, "onnx-community", "wespeaker-voxceleb-resnet34-LM", "onnx", "model_quantized.onnx"))) {
+if (!existsSync(join(models, "manifest.json")) || !existsSync(join(models, "vision", "gesture_recognizer.task")) || !existsSync(join(models, "onnx-community", "wespeaker-voxceleb-resnet34-LM", "onnx", "model_quantized.onnx")) || !existsSync(join(models, "Xenova", "bge-small-en-v1.5", "onnx", "model_quantized.onnx")) || !existsSync(join(models, "vision", "efficientdet_lite0.tflite"))) {
   console.log("Fetching the speech and vision models…");
   execSync(`node "${join(root, "scripts", "fetch-models.mjs")}"`, { cwd: root, stdio: "inherit" });
 }
@@ -31,9 +35,9 @@ writeFileSync(join(out, "package.json"), JSON.stringify({ name: pkg.name, versio
 // The installer leaves out node_modules folders, so the server and every library it uses are
 // bundled into one file. Nothing has to be found on disk at run time.
 const esbuild = createRequire(join(root, "package.json"))("esbuild");
-await esbuild.build({
-  entryPoints: [join(root, "dist", "server", "server.js")],
-  outfile: join(out, "dist", "server", "server.js"),
+const pack = (from, to) => esbuild.build({
+  entryPoints: [join(root, "dist", "server", from)],
+  outfile: join(out, "dist", "server", to),
   allowOverwrite: true,
   bundle: true,
   platform: "node",
@@ -45,8 +49,42 @@ await esbuild.build({
   banner: { js: 'import { createRequire as __adaRequire } from "node:module"; const require = __adaRequire(import.meta.url);' },
   logLevel: "warning",
 });
+await pack("server.js", "server.js");
+// her ears and her mind run beside her, each in a process of its own, so she never stutters while they work
+await pack(join("voice", "ears-worker.js"), "ears-worker.js");
+await pack(join("mind", "worker.js"), "mind-worker.js");
+
+/* The native library behind her hearing (sherpa-onnx, Apache-2.0). On a Mac both kinds are needed: one
+   installer is built for Apple silicon and one for Intel, on the same machine. */
+const native = join(out, "native"), sherpa = join(root, "node_modules", "sherpa-onnx-node");
+if (existsSync(sherpa)) {
+  cpSync(sherpa, join(native, "sherpa-onnx-node"), { recursive: true });
+  const { version, optionalDependencies: kinds } = JSON.parse(readFileSync(join(sherpa, "package.json"), "utf8"));
+  const os = process.platform === "win32" ? "win" : process.platform;
+  for (const kind of os === "darwin" ? ["darwin-arm64", "darwin-x64"] : [`${os}-${process.arch}`]) {
+    const name = `sherpa-onnx-${kind}`, here = join(root, "node_modules", name);
+    if (existsSync(here)) cpSync(here, join(native, name), { recursive: true });
+    else {
+      const tmp = mkdtempSync(join(tmpdir(), "ada-"));
+      execSync(`npm pack ${name}@${kinds?.[name] ?? version}`, { cwd: tmp, stdio: ["ignore", "ignore", "inherit"] });
+      execSync(`tar -xzf ${readdirSync(tmp).find((f) => f.endsWith(".tgz"))}`, { cwd: tmp });
+      cpSync(join(tmp, "package"), join(native, name), { recursive: true });
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+} else console.warn("sherpa-onnx-node isn't installed: this build hears with the smaller models only");
 
 // prove it: load the bundled server from a folder with no node_modules anywhere above it
 const probe = execSync(`node --input-type=module -e "import(process.argv[1]).then(m => console.log(typeof m.startServer))" "${pathToFileURL(join(out, "dist", "server", "server.js")).href}"`, { cwd: out }).toString().trim();
 if (probe !== "function") throw new Error(`the bundled server didn't load (${probe})`);
+// and the two beside it: her mind must wake with what is in the bundle, and the ears find their library
+await new Promise((ok, no) => {
+  const c = fork(join(out, "dist", "server", "mind-worker.js"), [], { cwd: out, serialization: "advanced" }), late = setTimeout(() => (c.kill(), no(new Error("her mind didn't wake"))), 60_000);
+  c.on("message", (m) => (m.is === "open" || m.is === "failed") && (clearTimeout(late), c.kill(), m.is === "open" ? ok() : no(new Error(`her mind didn't wake: ${m.error}`))));
+  c.send({ do: "open", model: join(out, "dist", "web", "models", "Xenova", "bge-small-en-v1.5"), runtime: join(out, "dist", "server", "mind", "ort"), threads: 1 });
+});
+if (existsSync(native)) {
+  const heard = execSync(`node -e "console.log(typeof require(process.argv[1]).OfflineRecognizer)" "${join(native, "sherpa-onnx-node", "sherpa-onnx.js")}"`, { cwd: out }).toString().trim();
+  if (heard !== "function") throw new Error("the hearing library didn't load");
+}
 console.log(`Bundle ready in ${out}`);

@@ -347,6 +347,7 @@ async function quickSig() {
     for (let y = y0; y < y1; y++) bmp.fill(0, (y * size.width + x0) * 4, (y * size.width + x1) * 4);
   };
   if (win && win.isVisible()) blank(win.getBounds());
+  for (const b of buddy.boxes()) blank(b);
   if (lastOrb) blank({ x: d.bounds.x + lastOrb[0] - 60, y: d.bounds.y + lastOrb[1] - 60, width: 420, height: 120 });
   return { png: Buffer.alloc(0), width: size.width, height: size.height, pointW: 0, pointH: 0, sig: bmp };
 }
@@ -355,7 +356,7 @@ async function captureScreen(o) {
   if (o && o.sigOnly) return quickSig();
   const d = screen.getPrimaryDisplay();
   const px = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
-  const hide = [win, overlay].filter((w) => w && !w.isDestroyed() && w.isVisible());
+  const hide = [win, overlay, buddy.window()].filter((w) => w && !w.isDestroyed() && w.isVisible());
   for (const w of hide) w.setOpacity(0);
   if (hide.length) await wait(140);
   try {

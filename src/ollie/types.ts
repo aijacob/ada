@@ -21,8 +21,8 @@ export interface Say {
   choices?: Choice[];
   /** a safety reply: never shortened, never learned from, never remembered */
   safety?: boolean;
-  /** show the card with the numbers */
-  card?: boolean;
+  /** show the card with the numbers: everyone who can help, or just the ambulance */
+  card?: boolean | "medical";
   /** timed lines that follow the text */
   beats?: Beat[];
   /** said after the beats */

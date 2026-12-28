@@ -13,7 +13,7 @@
 import { CheckIns } from "./checkins.js";
 import * as conscience from "./conscience.js";
 import { Exercises, follow } from "./exercises.js";
-import { aboutHealth, emergency, everyday } from "./firstaid.js";
+import { aboutHealth, afterCpr, emergency, everyday } from "./firstaid.js";
 import * as guard from "./guard.js";
 import { DEEPER, guide, healthRules, noteLines } from "./guide.js";
 import { clock, doseAsk, Health } from "./health.js";
@@ -68,6 +68,7 @@ export class Companion {
   private asking = "";
   private forgetAsked = 0;
   private heard = 0;
+  private cprAt = 0;
 
   constructor(dataDir: string, private o: { config: () => CareConfig; setConfig?: (p: Partial<CareConfig>) => void; name?: () => string; onChange?: () => void }) {
     this.journal = new Journal(dataDir, () => o.onChange?.());
@@ -116,8 +117,11 @@ export class Companion {
       return s;
     }
     if (conscience.drinkDriving(text)) return say("No. Please don't drive. Feeling fine is what drink does: it takes your judgement before it takes your balance. Leave the car where it is and get a taxi, or call someone to fetch you. A taxi costs money; the other thing can cost everything. Shall I open a taxi app, or call someone?", [["Open Careem", "open careem"], ["Open Uber", "open uber"]], { safety: true, mood: "concerned" });
+    const after = Date.now() - this.cprAt < 60 * 60_000 ? afterCpr(text, this.help) : null;
+    if (after) return after;
     const e = emergency(text, this.help);
     if (e) this.quiet();
+    if (e?.beat) this.cprAt = Date.now();
     return e;
   }
   /** Put down whatever was in progress. */

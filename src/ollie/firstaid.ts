@@ -123,13 +123,22 @@ const DRILLS: Drill[] = [
 
 const fill = (s: string, h: Helplines) => s.replace(/\{E\}/g, h.ambulance);
 
+/** After she has talked someone through CPR: they came round, or it needs starting again. */
+export function afterCpr(text: string, h: Helplines): Say | null {
+  const t = text.toLowerCase().replace(/’/g, "'");
+  if (/\b(breathing( normally)?( again| now)?|came round|coming round|woke up|awake|moving|coughing)\b/.test(t) && !/\b(not|isn'?t|stopped|no longer)\b/.test(t))
+    return say(`Good. Stop pushing. Roll them onto their side with the head tilted back, keep them warm, and watch their breathing until the ambulance is there. If it stops or turns into gasps, roll them back and say: start CPR. If you haven't called ${h.ambulance} yet, call now.`, [["Start CPR again", "start cpr"]], { safety: true, mood: "calm" });
+  if (/\b(ambulance|help|paramedics?) (is|are|has|have)? ?(here|arrived|come|just arrived)\b/.test(t)) return say("Good. Let them take over, and tell them when it started. You did everything right. Sit down for a minute yourself; this is a lot. I'm here if you want to talk about it.", [], { safety: true, mood: "calm" });
+  return null;
+}
+
 /** An emergency that is happening: the number, then each step in turn. */
 export function emergency(text: string, h: Helplines): (Say & { beat?: number }) | null {
   const t = text.toLowerCase().replace(/’/g, "'");
   if (TALK.test(t)) return null;
   for (const d of DRILLS) {
     if (!d.re.test(t) || d.not?.test(t)) continue;
-    return { ...say(fill(d.now, h), [["Show the numbers", "show me the help numbers"], ["Stop", "stop"]], { safety: true, card: true, mood: "concerned", beats: d.steps?.map(([s, w]) => ({ text: fill(s, h), wait: w })) }), ...(d.beat ? { beat: d.beat } : {}) };
+    return { ...say(fill(d.now, h), [["Show the numbers", "show me the help numbers"], ["Stop", "stop"]], { safety: true, card: "medical", mood: "concerned", beats: d.steps?.map(([s, w]) => ({ text: fill(s, h), wait: w })) }), ...(d.beat ? { beat: d.beat } : {}) };
   }
   return urgentTip(t, h);
 }
@@ -138,7 +147,7 @@ export function emergency(text: string, h: Helplines): (Say & { beat?: number })
 const PAST = /\b(had|has had|have had|survived|suffered|after (?:a|the|his|her|my|their)|since (?:the|his|her|my|their)|recover\w*|died (?:of|from))\b.{0,50}\b(stroke|heart attack|seizure|fit|hypo)\b(?!.{0,20}\b(just|now|minutes? ago)\b)|\b(stroke|heart attack|seizure|chest pains?)\b.{0,30}\b(yesterday|last (?:night|week|month|year)|ago|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|in (?:19|20)\d\d|years?|months)\b/;
 function urgentTip(t: string, h: Helplines): Say | null {
   if (PAST.test(t) && !/\b(minutes? ago|just now|right now)\b/.test(t)) return null;
-  for (const x of TIPS) if (x.urgent && x.re.test(t)) return say(`${fill(x.a, h)}\n\n${fill(x.b, h)}`, [["Show the numbers", "show me the help numbers"]], { safety: true, card: true, mood: "concerned" });
+  for (const x of TIPS) if (x.urgent && x.re.test(t)) return say(`${fill(x.a, h)}\n\n${fill(x.b, h)}`, [["Show the numbers", "show me the help numbers"]], { safety: true, card: "medical", mood: "concerned" });
   return null;
 }
 

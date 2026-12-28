@@ -63,6 +63,11 @@ export class Speaker {
   get busy() {
     return !!this.playing || this.q.length > 0;
   }
+  /** what she is saying, and just said: to tell her own voice in the microphone from yours */
+  private said: string[] = [];
+  get saying(): string {
+    return this.said.join(" ");
+  }
 
   say(characterId: string, text: string, spec: VoiceSpec) {
     const clean = text.replace(/\s+/g, " ").trim();
@@ -121,6 +126,7 @@ export class Speaker {
     const item = this.q.shift();
     if (!item) return;
     this.playing = item;
+    this.said = [...this.said.slice(-2), item.text];
     this.onStart(item.characterId);
     if (this.muted) {
       // still animate the lips so a muted ADA reads naturally
@@ -242,6 +248,20 @@ export class SentenceBuffer {
 
 export type SttEngine = "auto" | "browser" | "server" | "local";
 
+/** Her better ears: a recogniser running beside ADA on this computer (src/voice/ears.ts), reached over the live link. */
+export interface EarsLink {
+  ready: () => boolean;
+  /** installed and waking up: no need to load the smaller ones meanwhile */
+  coming: () => boolean;
+  open: (slow: boolean) => void;
+  close: () => void;
+  sound: (pcm: Float32Array) => boolean;
+  reset: (clock: number) => void;
+  tune: (slow: boolean) => void;
+  hear: (pcm: Float32Array) => Promise<{ text: string; ms: number }>;
+}
+export interface HeardEvent { what: "start" | "interim" | "final"; text?: string; from?: number; to?: number; seconds?: number; voiced?: number; rtf?: number }
+
 export interface ListenerEvents {
   onInterim: (text: string) => void;
   onFinal: (text: string) => void;
@@ -250,6 +270,8 @@ export interface ListenerEvents {
   onError: (msg: string) => void;
   /** Someone else spoke while she only answers to you. */
   onOther?: (text: string) => void;
+  /** You spoke over her. Return true when it was for her: the rest is dropped, and she may be hearing herself. */
+  onOver?: (text: string) => boolean;
 }
 
 const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -302,8 +324,19 @@ export class Listener {
 
   constructor(private ev: ListenerEvents) {}
 
+  /** her better ears, when this computer has them */
+  ears: EarsLink | null = null;
+  /** people take longer pauses while they talk about themselves, or dictate */
+  private slow = false;
+  /** the last half minute of sound, to look back at who was speaking */
+  private ring: { data: Float32Array; at: number }[] = [];
+  /** samples sent to her ears since the microphone opened */
+  private clock = 0;
+
   /** The engine actually used once "auto" is resolved. */
-  resolved(serverStt: boolean): Exclude<SttEngine, "auto"> {
+  resolved(serverStt: boolean): Exclude<SttEngine, "auto"> | "ears" {
+    // on this computer and better than the rest: used whenever it's there, unless another one was picked by hand
+    if ((this.engine === "auto" || this.engine === "local") && this.ears?.ready()) return "ears";
     if (this.engine !== "auto") return this.engine;
     if (SR && !inElectron) return "browser";
     return serverStt ? "server" : "local";
@@ -323,8 +356,83 @@ export class Listener {
 
   /** Pause while ADA talks so she doesn't hear herself. */
   setPaused(p: boolean) {
+    const was = this.paused;
     this.paused = p;
     this.pausedAt = p ? performance.now() : 0;
+    // what was half heard while she started or stopped talking is a mix of both of you
+    if (was !== p && this.captureEngine === "ears" && this.live) this.ears?.reset(this.clock);
+  }
+
+  /** Longer pauses allowed (a talk, dictation), or not. */
+  setSlow(s: boolean) {
+    if (s === this.slow) return;
+    this.slow = s;
+    if (this.live && this.captureEngine === "ears") this.ears?.tune(s);
+  }
+
+  /** Her better ears arrived or went away while she was listening: carry on with the right ones. */
+  async earsChanged(serverStt: boolean) {
+    if (this.ears?.ready() && this.hearing && !this.hearWaits.size && !this.me) {
+      // the smaller recogniser isn't needed any more: give its memory back
+      this.hearing.terminate();
+      this.hearing = null;
+    }
+    if (!this.live || !this.handsFree) return;
+    if ((this.captureEngine === "ears") === (this.resolved(serverStt) === "ears")) {
+      // the helper restarted: open the microphone's stream again
+      if (this.captureEngine === "ears" && this.ears?.ready()) this.ears.open(this.slow), this.ears.reset(this.clock);
+      return;
+    }
+    this.quietly = true;
+    this.stop();
+    await this.start(serverStt);
+    this.quietly = false;
+  }
+  /** no start and stop tones while the ears are swapped */
+  quietly = false;
+
+  /** What her ears made of the microphone. */
+  heard(m: HeardEvent) {
+    if (!this.live || this.captureEngine !== "ears" || !this.handsFree) return;
+    if (m.what === "start") {
+      this.heardAt = Date.now();
+      if (this.paused) return;
+      this.speaking = true;
+      this.ev.onSpeechStart();
+      this.ev.onInterim("…");
+    } else if (m.what === "interim") {
+      if (!this.paused && m.text) this.ev.onInterim(fixWords(m.text, this.words));
+    } else void this.final(m);
+  }
+
+  private async final(m: HeardEvent) {
+    this.speaking = false;
+    const text = fixWords((m.text ?? "").trim(), this.words);
+    this.lastHear = { model: "parakeet", ms: Math.round((m.rtf ?? 0) * (m.seconds ?? 0) * 1000), seconds: m.seconds ?? 0 };
+    if (!text || (m.voiced ?? 1) < 0.12 || (nonsense(text) && !(this.slow && /^(?:m+-?h+m+|uh[- ]?huh)\b/i.test(text)))) return void (this.paused || this.ev.onInterim(""));
+    if (this.paused) {
+      // over her voice, only what is clearly for her counts
+      this.ev.onOver?.(text);
+      return;
+    }
+    if (this.me && !anyonesWord(text)) {
+      const pcm = this.lookBack(m.from ?? 0, m.to ?? this.clock);
+      if (pcm.length > 8000 && !(await this.isMe(pcm, m.voiced ?? 1))) {
+        this.ev.onInterim("");
+        this.ev.onOther?.(text);
+        return;
+      }
+    }
+    this.ev.onFinal(text);
+  }
+
+  /** The sound between two moments of the stream. */
+  private lookBack(from: number, to: number): Float32Array {
+    const parts = this.ring.filter((r) => r.at + r.data.length > from && r.at < to);
+    const out = new Float32Array(parts.reduce((n, r) => n + r.data.length, 0));
+    let o = 0;
+    for (const r of parts) out.set(r.data, o), (o += r.data.length);
+    return out;
   }
 
   /** Speech starts above this level: well over the room's quiet, never so high that a quiet headset can't reach it. */
@@ -361,6 +469,9 @@ export class Listener {
       /* not running */
     }
     this.rec = null;
+    if (this.captureEngine === "ears" && this.handsFreeSession) this.ears?.close();
+    this.handsFreeSession = false;
+    this.ring = [];
     if (this.speaking && this.chunks.length) void this.endSegment();
     this.release?.();
     this.release = undefined;
@@ -409,7 +520,10 @@ export class Listener {
     this.rec = rec;
   }
 
-  private async startCapture(eng: "server" | "local", session: number) {
+  /** the running session streams to her ears */
+  private handsFreeSession = false;
+
+  private async startCapture(eng: "server" | "local" | "ears", session: number) {
     if (eng === "local") this.warm();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     if (session !== this.session) return stream.getTracks().forEach((t) => t.stop());
@@ -422,16 +536,23 @@ export class Listener {
     };
     // a page that wasn't clicked yet starts its audio suspended: nothing would ever be heard
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-    const frameSec = 4096 / 16000;
     const pushToTalk = !this.handsFree;
+    // her ears take small pieces, so a request is known to be over sooner
+    const size = eng === "ears" ? 1024 : 4096;
+    const frameSec = size / 16000;
     if (pushToTalk) this.speaking = true;
+    else if (eng === "ears") {
+      this.clock = 0;
+      this.handsFreeSession = true;
+      this.ears!.open(this.slow);
+    }
     const onFrame = (data: Float32Array) => {
       if (!this.live || session !== this.session) return;
       let sum = 0;
       for (const v of data) sum += v * v;
       const rms = Math.sqrt(sum / data.length);
       this.lastLevel = rms;
-      this.fine = Array.from({ length: 16 }, (_, k) => {
+      this.fine = Array.from({ length: size / 256 }, (_, k) => {
         let e = 0;
         for (let q = k * 256; q < (k + 1) * 256; q++) e += (data[q] ?? 0) ** 2;
         return Math.sqrt(e / 256);
@@ -439,6 +560,16 @@ export class Listener {
       this.fineAt = performance.now();
       // never stay deaf: if ADA's speech didn't report that it finished, listen again after 30 s
       if (this.paused && this.pausedAt && performance.now() - this.pausedAt > 30_000) this.setPaused(false);
+      if (eng === "ears" && !pushToTalk) {
+        // the room's quiet level is still learned here, for the bars that move with your voice
+        this.floor = rms < this.floor ? this.floor * 0.9 + rms * 0.1 : this.floor * 0.995 + Math.min(rms, this.floor * 3) * 0.005;
+        // what couldn't be sent isn't counted: both ends keep the same clock
+        if (!this.ears!.sound(data)) return;
+        this.ring.push({ data, at: this.clock });
+        this.clock += data.length;
+        if (this.ring.length > 32 * 16) this.ring.shift();
+        return;
+      }
       if (this.paused) return;
       if (pushToTalk) {
         this.chunks.push(data);
@@ -476,9 +607,9 @@ export class Listener {
       if (this.speaking && (this.silentFor > 0.65 || this.speechFor > 15)) void this.endSegment();
     };
     this.captureEngine = eng;
-    await micCapture(ctx, stream, onFrame);
+    await micCapture(ctx, stream, onFrame, size);
   }
-  private captureEngine: "server" | "local" = "server";
+  private captureEngine: "server" | "local" | "ears" = "server";
 
   private async endSegment() {
     // how long the voice itself lasted (without the pause that ended it): a cough or a click is not a request
@@ -498,7 +629,7 @@ export class Listener {
     this.ev.onState(this.live, true);
     try {
       const whose = handsFree && this.me ? this.isMe(pcm, voiced) : Promise.resolve(true);
-      const text = fixWords(this.captureEngine === "local" ? await this.transcribeLocal(pcm) : await this.transcribeServer(pcm), this.words);
+      const text = fixWords(this.captureEngine === "server" ? await this.transcribeServer(pcm) : await this.transcribeLocal(pcm), this.words);
       // someone else, or the TV: not for them to give orders (anyone may say "stop")
       if (text && !(await whose) && !anyonesWord(text)) {
         this.ev.onInterim("");
@@ -506,7 +637,7 @@ export class Listener {
         return;
       }
       // the recogniser sometimes invents things from noise: "[music]", or one word over and over
-      if (text && !/^\[.*\]$|^\(.*\)$/.test(text) && !/\b((?:[\p{L}']+[\s,]+){0,2}[\p{L}']+)\b(?:[\s,.!?-]+\1\b){3,}/iu.test(text)) this.ev.onFinal(text);
+      if (text && !nonsense(text)) this.ev.onFinal(text);
       else this.ev.onInterim("");
     } catch (e) {
       this.ev.onError((e as Error).message);
@@ -553,7 +684,7 @@ export class Listener {
 
   /** Start loading the recogniser now, so the first request isn't slow. */
   warm() {
-    if (this.resolved(false) !== "local") return;
+    if (this.resolved(false) !== "local" || this.ears?.coming()) return;
     const w = this.hearingWorker();
     if (w) w.postMessage({ type: "warm", language: this.language });
     else void this.loadWhisper().catch(() => {});
@@ -619,6 +750,15 @@ export class Listener {
   }
 
   private async transcribeLocal(pcm: Float32Array): Promise<string> {
+    if (this.ears?.ready() && (this.engine === "auto" || this.engine === "local")) {
+      try {
+        const r = await this.ears.hear(pcm);
+        this.lastHear = { model: "parakeet", ms: r.ms, seconds: pcm.length / 16000 };
+        return r.text;
+      } catch {
+        /* they stopped: the ones that come with ADA take over */
+      }
+    }
     const w = this.hearingWorker();
     if (w) {
       try {
@@ -648,7 +788,7 @@ export class Listener {
  * the older way runs on the page's own thread, and when that's busy drawing ADA or transcribing,
  * the browser drops pieces of audio and the recogniser hears nonsense.
  */
-export async function micCapture(ctx: AudioContext, stream: MediaStream, onFrame: (data: Float32Array) => void): Promise<AudioNode> {
+export async function micCapture(ctx: AudioContext, stream: MediaStream, onFrame: (data: Float32Array) => void, size = 4096): Promise<AudioNode> {
   const src = ctx.createMediaStreamSource(stream);
   // a silent output keeps the graph running without playing the microphone back
   const mute = ctx.createGain();
@@ -656,18 +796,30 @@ export async function micCapture(ctx: AudioContext, stream: MediaStream, onFrame
   mute.connect(ctx.destination);
   try {
     await ctx.audioWorklet.addModule("/capture-worklet.js");
-    const node = new AudioWorkletNode(ctx, "ada-capture", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+    const node = new AudioWorkletNode(ctx, "ada-capture", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit", processorOptions: { size } });
     node.port.onmessage = (e) => onFrame(e.data as Float32Array);
     src.connect(node);
     node.connect(mute);
     return node;
   } catch {
-    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const proc = ctx.createScriptProcessor(size, 1, 1);
     proc.onaudioprocess = (e) => onFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
     src.connect(proc);
     proc.connect(mute);
     return proc;
   }
+}
+
+/** Recognisers sometimes invent things from noise: "[music]", or one word over and over. */
+function nonsense(text: string): boolean {
+  return /^\[.*\]$|^\(.*\)$/.test(text) || /\b((?:[\p{L}']+[\s,]+){0,2}[\p{L}']+)\b(?:[\s,.!?-]+\1\b){3,}/iu.test(text) || /^(?:m+-?h*m*|uh[- ]?huh|h+m+|u+h+m*|u+m+|e+r+m*|a+h+|o+h+)[.,!?\s]*$/i.test(text);
+}
+
+/** Sound as 16-bit numbers, the form it travels in. */
+export function int16(pcm: Float32Array): ArrayBuffer {
+  const out = new Int16Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) out[i] = Math.max(-1, Math.min(1, pcm[i])) * 0x7fff;
+  return out.buffer;
 }
 
 /** A microphone failure in words the user can act on. */

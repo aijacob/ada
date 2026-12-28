@@ -1,4 +1,5 @@
 import type { Contact } from "../config.js";
+import { closest } from "../voice/names.js";
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
 
@@ -21,7 +22,11 @@ export function findContacts(query: string, contacts: Contact[]): Contact[] {
     })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score);
-  if (!scored.length) return [];
+  if (!scored.length) {
+    // nobody is spelled like that: who sounds like it? ("Gotham" is Gautham)
+    const c = q.length >= 3 && !/\d|@/.test(query) ? closest(q, contacts, (x) => [x.name, x.name.split(" ")[0], ...x.aliases]) : null;
+    return c ? [c] : [];
+  }
   const top = scored[0].score;
   return scored.filter((x) => x.score === top).map((x) => x.c);
 }

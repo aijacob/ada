@@ -97,6 +97,7 @@ export async function runSetup(ctx: Ctx): Promise<void> {
   });
 
   // 2. microphone
+  let earsOk = cfg().voice?.ears !== false;
   steps.push({
     title: "Microphone",
     render: () => {
@@ -157,7 +158,15 @@ export async function runSetup(ctx: Ctx): Promise<void> {
         h("div", { class: "setup-meter" }, meter),
         h("div", { class: "rowx" }, test, desktop()?.micSettings ? h("button", { class: "b", type: "button", onclick: () => desktop().privacy?.("microphone") }, "Microphone privacy settings") : null),
         heard,
+        cfg().voice?.language === "ar"
+          ? null
+          : edition.store
+            ? tog("Download better hearing (NVIDIA Parakeet, 672 MB, free, once). It runs on this computer and is much better with accents.", earsOk, (v) => (earsOk = v))
+            : !desktop() ? h("p", { class: "muted" }, "Settings › Voice can fetch a better recogniser that runs on this computer (NVIDIA Parakeet, 672 MB, once). It's much better with accents.") : h("p", { class: "muted" }, "I'm also fetching a better recogniser in the background (NVIDIA Parakeet, 672 MB, once). It runs on this computer and is much better with accents. Settings › Voice shows how far it is."),
       );
+    },
+    leave: async () => {
+      if (edition.store) await save({ voice: { ...cfg().voice, ears: earsOk } });
     },
   });
 
@@ -431,7 +440,8 @@ export async function runSetup(ctx: Ctx): Promise<void> {
   back.addEventListener("click", () => void go(i - 1, false));
   skip.addEventListener("click", async () => {
     if (i === 0) {
-      await save({ setupDone: true }).catch(() => {});
+      // the Store edition fetches nothing that setup didn't get to explain
+      await save(edition.store ? { setupDone: true, voice: { ...cfg().voice, ears: false } } : { setupDone: true }).catch(() => {});
       return close();
     }
     void go(i + 1, false);

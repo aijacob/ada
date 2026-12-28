@@ -82,6 +82,8 @@ export interface VoiceSettings {
   words: Word[];
   /** Take the "um"s out of dictation. */
   tidy: boolean;
+  /** The better recogniser, on this computer: about 670 MB, once. Off: the one that comes with ADA. */
+  ears: boolean;
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -98,6 +100,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
   keepAwake: true,
   words: [],
   tidy: true,
+  ears: true,
 };
 
 export function normVoice(x: any): VoiceSettings {
@@ -115,6 +118,7 @@ export function normVoice(x: any): VoiceSettings {
     keepAwake: x?.keepAwake !== false,
     words: normWords(x?.words),
     tidy: x?.tidy !== false,
+    ears: x?.ears !== false,
     buddy: { pet: ["cat", "fox", "frog", "slime", "none"].includes(x?.buddy?.pet) ? x.buddy.pet : "cat", enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }

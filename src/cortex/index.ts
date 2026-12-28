@@ -664,7 +664,7 @@ export class Cortex {
       open: care.open,
       ...(c.safety ? { safety: true } : {}),
       ...(c.choices ? { choices: c.choices } : {}),
-      ...(c.card ? { card: care.help.card() } : {}),
+      ...(c.card ? { card: care.help.card(c.card === "medical") } : {}),
       ...(c.beats ? { beats: c.beats } : {}),
       ...(c.then ? { then: { text: c.then.text, choices: c.then.choices } } : {}),
       ...(c.breathe ? { breathe: c.breathe } : {}),
@@ -672,8 +672,8 @@ export class Cortex {
     });
   }
   /** "Stop", or the window says an exercise was closed. */
-  careStop() {
-    this.platform?.companion.quiet();
+  careStop(all = true) {
+    if (all) this.platform?.companion.quiet();
   }
 
   /**

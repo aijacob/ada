@@ -61,6 +61,13 @@ export class Link {
     else this.queue.push(s);
   }
 
+  /** Sound for her ears. Dropped, not queued, while the link is down: old sound is no use later. */
+  sound(pcm: ArrayBuffer): boolean {
+    if (this.ws?.readyState !== 1 || this.ws.bufferedAmount > 400_000) return false;
+    this.ws.send(pcm);
+    return true;
+  }
+
   on(type: string, fn: Handler) {
     if (!this.handlers.has(type)) this.handlers.set(type, new Set());
     this.handlers.get(type)!.add(fn);

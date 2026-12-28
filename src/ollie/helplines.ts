@@ -144,7 +144,8 @@ export class Helplines {
     return out.join(" ");
   }
   /** What the card on screen shows. */
-  card(): { place: string; emergency: string; lines: [string, string][]; directory: string } {
+  card(medical = false): { place: string; emergency: string; lines: [string, string][]; directory: string } {
+    if (medical) return { place: this.place.replace(/^the /, ""), emergency: `${this.ambulance} (ambulance)`, lines: [], directory: "" };
     return { place: this.place.replace(/^the /, ""), emergency: this.emergency, lines: this.lines(), directory: DIRECTORY };
   }
 }

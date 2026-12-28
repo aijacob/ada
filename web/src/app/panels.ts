@@ -9,6 +9,7 @@ import { cameraBody } from "./camerapanel";
 import { dayPanel, daySettings, follow, homePhoneSettings } from "./daypanels";
 import { voiceIdControl } from "./voiceid";
 import { discordSettings } from "./discordpanel";
+import { carePanel } from "../ollie/carepanel";
 
 /* ---------------- drawer shell ---------------- */
 
@@ -63,6 +64,7 @@ export function openPanel(name: string, tab?: string) {
   else if (name === "commands") commands();
   else if (name === "console") consolePanel(tab);
   else if (name === "day") dayPanel(tab);
+  else if (name === "care") carePanel(tab);
   else if (name === "look") drawnPanel("Look", "look", lookBody);
   else if (name === "camera") drawnPanel("Camera", "camera", cameraBody);
   else settings(tab);
@@ -640,9 +642,40 @@ function voiceTab(body: HTMLElement) {
       h("button", { class: "b primary", onclick: () => saveConfig({ elevenlabs: el }) }, "Save"),
     ),
     sec("Whose voice", "Hands-free, she can answer to you alone. This filters out the TV and other people; it's not a lock, because a very similar voice or a recording can pass. How you sound is kept on this computer only.", voiceIdControl(app.listener)),
+    earsSection(),
     wordsSection(),
     handsFreeSection(),
   );
+}
+
+/** The better recogniser: what it is, where it stands, get it or take it away. */
+function earsSection() {
+  const box = h("div");
+  const lang = app.config.voice?.language ?? "en";
+  const draw = () => {
+    if (box.parentElement && !box.isConnected) return;
+    const s = app.ears;
+    const mb = Math.round((s.size ?? 672e6) / 1e6);
+    const parts = (): (HTMLElement | null)[] => {
+    const get = (label: string) => h("button", { class: "b primary", onclick: () => void api.post("ears/get").catch((e) => toast((e as Error).message)) }, label);
+    const remove = h("button", { class: "b", onclick: () => void api.del("ears").then(() => toast("Removed. She listens with the one that comes with ADA.")).catch((e) => toast((e as Error).message)) }, "Remove it");
+    return s.state === "ready"
+        ? [h("p", null, h("b", null, "In use. "), "Nothing you say leaves this computer."), h("div", { class: "row" }, remove)]
+        : s.state === "downloading"
+          ? [h("p", null, s.text), h("div", { class: "setup-meter" }, h("i", { class: "setup-meter-fill", style: `width:${s.pct ?? 0}%` })), h("div", { class: "row" }, h("button", { class: "b", onclick: () => void api.post("ears/cancel") }, "Pause the download"))]
+          : s.state === "starting"
+            ? [h("p", null, "Waking up…")]
+            : s.state === "unsupported"
+              ? [h("p", null, s.text)]
+              : lang === "ar"
+                ? [h("p", null, "It doesn't know Arabic yet, so Whisper does the listening.")]
+                : [s.state === "failed" ? h("p", null, s.text) : null, h("p", { class: "muted" }, `One download, ${mb} MB, free. It uses about 1.2 GB of memory while she listens.`), h("div", { class: "row" }, get(s.state === "failed" ? "Try again" : "Get it"))];
+    };
+    box.replaceChildren(...parts().filter((x): x is HTMLElement => !!x));
+  };
+  draw();
+  const off = app.link.on("ears", () => (box.isConnected ? draw() : off()));
+  return sec("Better hearing", "A larger recogniser that runs on this computer (NVIDIA Parakeet). In our tests it got half as many words wrong as the one that comes with ADA, most of all with accents, and it knows a pause from the end of a sentence.", box);
 }
 
 /** Names and terms the recogniser gets wrong, and tidying for dictation. */

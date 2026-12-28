@@ -108,7 +108,7 @@ export class Health {
   }
 
   addMedicine(name: string, times: string[], note?: string): Say {
-    const n = clip(name.replace(/^(?:my|the)\s+/i, ""), 60);
+    const n = cap(clip(name.replace(/^(?:my|the)\s+/i, ""), 60));
     const had = this.find(n);
     const med: Medicine = { id: had?.id ?? newId("m_"), name: n, times: [...new Set(times)].sort(), on: true, taken: had?.taken ?? [], ...(note || had?.note ? { note: note ?? had?.note } : {}) };
     this.journal.all.medicines = [...this.medicines.filter((x) => x !== had), med].slice(-60);

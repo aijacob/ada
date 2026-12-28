@@ -6,7 +6,7 @@ import { dayChanged } from "./app/daypanels";
 import { MeetingNotes } from "./app/meeting";
 import { Segments } from "./app/segments";
 import { applyMyVoice } from "./app/voiceid";
-import { Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
+import { int16, Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
 import { localModels, resample } from "./app/localmodels";
 import { InWindowModel } from "./app/webllm";
 import { kokoro } from "./app/kokoro";
@@ -18,6 +18,7 @@ import { normWords, tidySpeech } from "../../src/voice/words";
 import { alike } from "../../src/voice/whose";
 import { Stage } from "./figure/stage";
 import { fuzzyName, learnedNames } from "./app/wakename";
+import { Care } from "./ollie/care";
 import { normLook, type Look } from "./figure/look";
 import { AgentWeb, abilityOf } from "./app/agentweb";
 import { Overview, VoiceLine } from "./app/overview";
@@ -55,6 +56,8 @@ export const app = {
   stage: null as unknown as Stage,
   speaker: new Speaker(),
   listener: null as unknown as Listener,
+  /** her better ears: "ready" once the recogniser runs on this computer */
+  ears: { state: "off", text: "" } as { state: string; text: string; pct?: number; size?: number },
   webllm: null as unknown as InWindowModel,
   /** what stands behind ADA, figure or orb, and every slider of it */
   look: normLook(store.get("look", {})) as Look,
@@ -273,6 +276,7 @@ const top = h(
     cortexBtn,
     muteBtn,
     inboxBtn,
+    iconBtn("you", "You: talk, mood, journal, health", () => openPanel("care")),
     iconBtn("day", "My day: your briefing, lists, watched pages, meetings", () => openPanel("day")),
     iconBtn("console", "Console: sessions, automations, knowledge, activity", () => openPanel("console")),
     iconBtn("studio", "Studio: characters and scenes", () => openPanel("studio")),
@@ -287,7 +291,17 @@ const top = h(
 const capYou = h("div", { class: "cap-you" });
 const capWho = h("div", { class: "cap-who" });
 const capText = h("div", { class: "cap-text", "aria-live": "polite" });
-const captions = h("div", { class: "captions" }, capYou, capWho, capText);
+/** The companion's side of the window: answers to tap, the numbers, a breath, an exercise (web/src/ollie). */
+const care: Care = new Care({
+  speak: (t) => sayAsAda(t),
+  busy: () => app.speaker.busy && !app.speaker.muted,
+  say: (t) => say(t),
+  stopped: (all) => app.link.send({ type: "care-stop", all }),
+  pauseListening: (p) => app.listener?.setPaused(p),
+});
+(window as any).__adaCare = care;
+const captions = h("div", { class: "captions" }, capYou, capWho, capText, care.row);
+document.body.append(care.stage);
 const cortex = h("div", { class: `cortex ${store.get("cortex", true) ? "" : "hidden"}`, "aria-label": "Cortex activity" });
 cortexBtn.classList.toggle("on", store.get("cortex", true));
 const approvals = h("div", { class: "approvals" });
@@ -515,7 +529,8 @@ function caption(who: string, text: string) {
 }
 function fadeCaptions(after = 4500) {
   clearTimeout(capTimer);
-  capTimer = window.setTimeout(() => captions.classList.add("fade"), after);
+  // while there is something to tap, the question stays
+  capTimer = window.setTimeout(() => (care.row.childElementCount ? undefined : captions.classList.add("fade")), after);
 }
 
 /* ---------------- conversation ---------------- */
@@ -523,6 +538,12 @@ function fadeCaptions(after = 4500) {
 function say(text: string) {
   if (!app.entered) enter();
   app.speaker.stop();
+  care.clearRow();
+  // "stop" in the middle of an exercise puts it down; anything else said over one does too, and is then answered
+  if (care.running) {
+    care.stop();
+    if (Care.isStop(text)) return;
+  }
   capYou.textContent = `“${text}”`;
   captions.classList.remove("fade");
   capWho.textContent = "";
@@ -553,13 +574,14 @@ app.link.on("speaking", (e) => {
   const c2 = app.char(e.characterId);
   const v = voiceCfg();
   // spoken replies are short: code, tables and long lists stay on screen
-  const gate = v.short ? new SpeechGate({ ...SPEAK_DEFAULTS, lang: v.language }) : null;
+  // (what the companion says is said in full, and at the pace the moment needs)
+  const gate = v.short && !e.full ? new SpeechGate({ ...SPEAK_DEFAULTS, lang: v.language }) : null;
   buffers.set(e.characterId, {
     text: "",
     gate,
     sentences: new SentenceBuffer((s) => {
       const say = gate ? gate.push(s) : s.replace(/\[\[[^\]]*\]\]/g, " ");
-      if (say && c2) app.speaker.say(c2.id, say, c2.voice);
+      if (say && c2) app.speaker.say(c2.id, say, e.pace && e.pace !== 1 ? { ...c2.voice, rate: (c2.voice.rate || 1) * e.pace } : c2.voice);
     }),
   });
 });
@@ -695,6 +717,7 @@ function warmLook() {
 /** Stop everything: the running turn, any countdown, every screen action. */
 function stopAll() {
   app.speaker.stop();
+  care.stop();
   app.link.send({ type: "stop-all" });
   runlog.step("Stopped", "by you");
   runlog.finish();
@@ -812,6 +835,13 @@ app.link.on("link", (e) => {
   else void app.refresh();
 });
 
+// what comes with a reply from the companion
+app.link.on("care", (e) => {
+  if (app.meeting.on && !e.safety) return;
+  care.show(e as any);
+  wake.lastTalk = Date.now();
+});
+
 // a short line from ADA herself ("Say yes again", the round-up, a repeat)
 app.link.on("say", (e) => {
   const c = app.char(e.characterId) ?? app.cast()[0];
@@ -915,34 +945,48 @@ function noteHeard(text: string, sent: string | null, other = false) {
 /** The request being timed: from sending it to her first words and her voice (for Troubleshoot). */
 let timing: { at: number; entry: any } | null = null;
 
+/** Her better ears: where they stand, and the line to them. */
+app.link.on("ears", (e: any) => {
+  const before = app.ears.state;
+  app.ears = { state: e.state, text: e.text, pct: e.pct, size: e.size };
+  if (e.state === "ready" && before === "downloading") toast("My hearing just got better: the new recogniser is ready.", "mem");
+  if (e.state === "failed" && before !== "failed" && e.text) trace("voice", e.text, "err");
+  if ((e.state === "ready") !== (before === "ready") || e.state === "ready") void app.listener?.earsChanged(app.serverStt());
+});
+app.link.on("heard", (e: any) => app.listener?.heard(e));
+
+/** Something was said and written down: is it for her, and what does it ask? */
+function hearFinal(t: string) {
+  if (!t) return;
+  if (dictation.on) return dictation.hear(t);
+  if (!app.listener.handsFree) app.listener.stop();
+  // the rest of a command said in two breaths ("open chrome, then ..." pause "... new tab")
+  const held = /^(?:\w+[,.]?\s+)?(?:stop|cancel|never ?mind|forget it)[.!]*$/i.test(t.trim()) ? (pending.take(), "") : pending.take();
+  const heard = held ? `${held} ${t.replace(/^(?:ada|ayda|aida)[,.\s]+/i, "")}` : wake.filter(t);
+  noteHeard(t, heard);
+  if (heard === null) return;
+  // "stop", "cancel", "never mind": drop everything she's doing, straight away
+  if (/^(?:stop|cancel|never ?mind|forget it|that's enough|enough|stop it|stop that|hold on|wait stop|abort)[.!]*$/i.test(heard.trim())) {
+    app.speaker.stop();
+    app.link.send({ type: "interrupt" });
+    if (care.open) care.stop();
+    (window as any).adaDesktop?.stopAll?.();
+    capYou.textContent = "Stopped.";
+    return;
+  }
+  // ends mid-thought ("press tab, then", "open chrome and"): wait a moment for the rest
+  if (pending.hold(heard)) return;
+  if (dictation.start(heard)) return;
+  void voiceSetting(heard).then((done) => done || say(heard));
+}
+
 let listenWas = false;
 app.listener = new Listener({
   onInterim: (t) => {
     capYou.textContent = t ? `“${t}”` : "";
     captions.classList.remove("fade");
   },
-  onFinal: (t) => {
-    if (!t) return;
-    if (dictation.on) return dictation.hear(t);
-    if (!app.listener.handsFree) app.listener.stop();
-    // the rest of a command said in two breaths ("open chrome, then ..." pause "... new tab")
-    const held = /^(?:\w+[,.]?\s+)?(?:stop|cancel|never ?mind|forget it)[.!]*$/i.test(t.trim()) ? (pending.take(), "") : pending.take();
-    const heard = held ? `${held} ${t.replace(/^(?:ada|ayda|aida)[,.\s]+/i, "")}` : wake.filter(t);
-    noteHeard(t, heard);
-    if (heard === null) return;
-    // "stop", "cancel", "never mind": drop everything she's doing, straight away
-    if (/^(?:stop|cancel|never ?mind|forget it|that's enough|enough|stop it|stop that|hold on|wait stop|abort)[.!]*$/i.test(heard.trim())) {
-      app.speaker.stop();
-      app.link.send({ type: "interrupt" });
-      (window as any).adaDesktop?.stopAll?.();
-      capYou.textContent = "Stopped.";
-      return;
-    }
-    // ends mid-thought ("press tab, then", "open chrome and"): wait a moment for the rest
-    if (pending.hold(heard)) return;
-    if (dictation.start(heard)) return;
-    void voiceSetting(heard).then((done) => done || say(heard));
-  },
+  onFinal: (t) => hearFinal(t),
   onSpeechStart: () => {
     // barge-in: you start talking, ADA stops
     if (app.speaker.busy) {
@@ -958,7 +1002,8 @@ app.listener = new Listener({
     if (live !== listenWas) {
       listenWas = live;
       keepAwake();
-      if (live) cues.start();
+      if (app.listener.quietly) void 0;
+      else if (live) cues.start();
       else cues.stop();
     }
     if (voiceCfg().duck.enabled) app.link.send({ type: "duck", who: "listen", on: live && !app.listener.handsFree });
@@ -970,6 +1015,27 @@ app.listener = new Listener({
     toast(m);
     trace("voice", m, "err");
   },
+  // you spoke while she was talking: "stop", or her name, is for her; anything else may be her own voice coming back
+  onOver: (t) => {
+    const her = app.speaker.saying.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ");
+    const bare = t.trim().toLowerCase().replace(/[^\p{L}\p{N} ']/gu, " ").replace(/\s+/g, " ").trim();
+    const stop = /^(?:(?:ok|okay|ada|hey ada|please|no) )*(?:stop(?: it| that| talking| please)?|wait|hold on|cancel|enough|that's enough|be quiet|quiet|shush|never mind|pause)(?: ada| please)?$/.test(bare);
+    const named = wake.named(t);
+    if (!stop && !named) return false;
+    const words = bare.split(" ");
+    const mine = words.filter((w) => her.includes(w)).length / words.length;
+    if (mine > (stop ? 0.99 : 0.6)) return false;
+    app.speaker.stop();
+    app.link.send({ type: "interrupt" });
+    app.listener.setPaused(false);
+    if (stop) {
+      noteHeard(t, t);
+      if (care.open) care.stop();
+      (window as any).adaDesktop?.stopAll?.();
+      capYou.textContent = "Stopped.";
+    } else hearFinal(t);
+    return true;
+  },
   onOther: (t) => {
     // someone else, or the TV: noted for "What I heard", and nothing more
     noteHeard(t, null, true);
@@ -977,6 +1043,24 @@ app.listener = new Listener({
     trace("voice", `not your voice: ${t}`);
   },
 });
+
+app.listener.ears = {
+  ready: () => app.ears.state === "ready" && app.link.connected,
+  coming: () => app.ears.state === "starting",
+  open: (slow) => app.link.send({ type: "mic", on: true, slow }),
+  close: () => app.link.send({ type: "mic", on: false }),
+  sound: (pcm) => app.link.sound(int16(pcm)),
+  reset: (clock) => app.link.send({ type: "mic", reset: true, clock }),
+  tune: (slow) => app.link.send({ type: "mic", slow }),
+  hear: async (pcm) => {
+    const r = await fetch("/api/ears/hear", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: int16(pcm) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  },
+};
+// people pause longer when they talk about themselves, and when they dictate
+setInterval(() => app.listener.setSlow(care.open || dictation.on), 400);
 
 /** Meeting notes: while they run, the ordinary listening rests and ADA is reached by her name through the same microphone. */
 app.meeting = new MeetingNotes({
@@ -1039,6 +1123,10 @@ const wake = {
     return store.get("wakeWord", !!(window as any).adaDesktop);
   },
   lastTalk: 0,
+  /** does it start with her name? */
+  named(t: string): boolean {
+    return new RegExp(`^\\s*(?:(?:hey|ok|okay|no|wait)[\\s,]+)?(?:${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "i").test(t);
+  },
   names(): string[] {
     const names = app.cast().map((c) => c.name.toLowerCase());
     // how speech recognition tends to spell "Ada"
@@ -1047,7 +1135,7 @@ const wake = {
   /** The request without the name, or null when it wasn't meant for ADA. */
   filter(t: string): string | null {
     if (!this.on || !app.listener.handsFree) return t;
-    const followUp = Date.now() - this.lastTalk < 9000 || app.speaker.busy || !!document.querySelector(".approval");
+    const followUp = Date.now() - this.lastTalk < 9000 || app.speaker.busy || care.open || !!document.querySelector(".approval");
     // her name first, after at most two words ("okay so Ada, …", "um, Ada …")
     const re = new RegExp(`^\\s*(?:[^\\s,.!?]+[,.!?]?\\s+){0,2}?(${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[\\s,.!?:]*`, "i");
     // the name at the end works too: "open Chrome, Ada"

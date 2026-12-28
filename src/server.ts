@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { CharacterStore } from "./characters.js";
-import { ConfigStore } from "./config.js";
+import { ConfigStore, DEFAULT_CONFIG } from "./config.js";
 import { Cortex } from "./cortex/index.js";
 import { matchCommand } from "./cortex/user-commands.js";
 import { getEvents } from "./hands/calendar.js";
@@ -21,6 +21,7 @@ import { isSlug, log, newId } from "./util/misc.js";
 import { synthesize, transcribe } from "./voice/index.js";
 import { fixFilenames, namesFor, promptFrom } from "./voice/hints.js";
 import { langInfo } from "./voice/i18n.js";
+import { Ears, EARS_LANGS, EARS_SIZE } from "./voice/ears.js";
 import { Ducker } from "./hands/duck.js";
 import { detectAgents } from "./hands/agents.js";
 import { HELP, findHelp } from "./cortex/help.js";
@@ -62,12 +63,20 @@ import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes
 
 export const VERSION = "1.10.0";
 
-/** Copy the data folder (everything but earlier snapshots) to snapshots/<timestamp>. */
+/** 16-bit sound as it came over the wire, as numbers from -1 to 1. */
+function floats(b: Buffer): Float32Array {
+  const n = b.length >> 1;
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = b.readInt16LE(i * 2) / 32768;
+  return out;
+}
+
+/** Copy the data folder (everything but earlier snapshots and downloaded models) to snapshots/<timestamp>. */
 export function snapshot(dataDir: string): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const dest = join(dataDir, "snapshots", stamp);
   mkdirSync(dest, { recursive: true });
-  for (const name of readdirSync(dataDir)) if (name !== "snapshots") cpSync(join(dataDir, name), join(dest, name), { recursive: true });
+  for (const name of readdirSync(dataDir)) if (name !== "snapshots" && name !== "models") cpSync(join(dataDir, name), join(dest, name), { recursive: true });
   return dest;
 }
 
@@ -155,6 +164,29 @@ export function startServer(o: ServerOptions) {
     const c = config.get();
     if (!c.voice.filenameHints || !c.hands.enabled) return [];
     return namesFor([...c.platform.agents.projectRoots, ...c.hands.folders]);
+  };
+  /** Names worth expecting when someone speaks: her own first, then the people, words and things you've told her about. */
+  const spokenNames = (): string[] => {
+    const c = config.get();
+    return [
+      ...characters.all().map((x) => x.name),
+      ...c.hands.contacts.flatMap((p) => [p.name.split(" ")[0], ...p.aliases]),
+      ...c.voice.words.map((w) => w.write),
+      ...companion.journal.all.medicines.map((m) => m.name),
+      // the everyday apps are words it knows; the ones you added may not be
+      ...Object.keys(c.hands.apps ?? {}).filter((a) => !DEFAULT_CONFIG.hands.apps[a]),
+    ].filter((x) => x && x.length > 1);
+  };
+  const ears = new Ears({
+    dir: join(o.dataDir, "models"),
+    vad: join(o.rootDir, "assets", "voice", "silero_vad.onnx"),
+    onStatus: (s) => broadcastAll({ type: "ears", ...s, size: EARS_SIZE }),
+  });
+  /** Can the better recogniser take this language, and is it wanted? */
+  const earsWanted = () => config.get().voice.ears && EARS_LANGS.has(config.get().voice.language) && !process.env.ADA_SMOKE;
+  const startEars = (download: boolean) => {
+    if (earsWanted()) void ears.start(download).catch((e) => log.warn("ears:", (e as Error).message));
+    else if (ears.status.state !== "off") ears.stop();
   };
   const webDir = join(o.rootDir, "dist", "web");
   const sockets = new Map<WebSocket, { sceneId: string }>();
@@ -1062,6 +1094,8 @@ export function startServer(o: ServerOptions) {
       if (method === "PUT") {
         config.update(await json(req));
         cortex.refresh();
+        // switched off, or on, or setup has just said what will be fetched
+        if (earsWanted() ? ears.status.state === "off" || (ears.status.state === "missing" && earsBySelf()) : ears.status.state !== "off") startEars(earsBySelf());
         syncPlatform();
         if (!config.get().platform.automation) automation.stop();
         return send(res, 200, { config: config.redacted(), brain: cortex.brain().label });
@@ -1151,6 +1185,28 @@ export function startServer(o: ServerOptions) {
       return send(res, 200, { text: fixWords(fixFilenames(raw, names), c.voice.words) });
     }
 
+    if (area === "ears") {
+      if (method === "GET") return send(res, 200, { ...ears.status, size: EARS_SIZE, installed: ears.installed, wanted: config.get().voice.ears });
+      if (method === "POST" && id === "hear") {
+        // one clip, 16 kHz, 16-bit: the microphone button, a meeting, a voice note
+        if (!ears.ready) return send(res, 409, { error: "her better ears aren't ready yet" });
+        const buf = await readBody(req, 4_000_000);
+        const r = await ears.hear(floats(buf), spokenNames());
+        return send(res, 200, r);
+      }
+      if (method === "POST" && id === "get") {
+        config.update({ voice: { ears: true } as any });
+        startEars(true);
+        return send(res, 200, ears.status);
+      }
+      if (method === "POST" && id === "cancel") return ears.cancel(), send(res, 200, ears.status);
+      if (method === "DELETE") {
+        ears.remove();
+        config.update({ voice: { ears: false } as any });
+        return send(res, 200, ears.status);
+      }
+    }
+
     return send(res, 404, { error: "not found" });
   }
 
@@ -1237,7 +1293,12 @@ export function startServer(o: ServerOptions) {
     sockets.set(ws, meta);
     // a window that opens mid-setup sees where it is
     if (setupStatus.state !== "idle" && setupStatus.state !== "off") ws.send(JSON.stringify({ type: "setup", ...setupStatus }));
-    ws.on("message", (raw) => {
+    ws.send(JSON.stringify({ type: "ears", ...ears.status, size: EARS_SIZE }));
+    // this window's microphone, while it is open: its sound comes as binary frames and never leaves the computer
+    let mic: ReturnType<Ears["listen"]> | null = null;
+    const closeMic = () => (mic?.close(), (mic = null));
+    ws.on("message", (raw, binary) => {
+      if (binary) return void mic?.push(floats(raw as Buffer));
       let m: any;
       try {
         m = JSON.parse(String(raw));
@@ -1259,11 +1320,19 @@ export function startServer(o: ServerOptions) {
         case "greet":
           if (typeof m.characterId === "string") void cortex.greet(meta.sceneId, m.characterId, emit);
           break;
+        case "mic":
+          if (m.on === true) {
+            closeMic();
+            mic = ears.listen((h) => ws.readyState === 1 && ws.send(JSON.stringify({ ...h, type: "heard", what: h.type })), spokenNames(), m.slow === true);
+          } else if (m.on === false) closeMic();
+          else if (m.reset === true) mic?.reset(Number.isFinite(m.clock) ? m.clock : undefined);
+          else if (typeof m.slow === "boolean") mic?.tune(spokenNames(), m.slow);
+          break;
         case "interrupt":
           cortex.interrupt(meta.sceneId);
           break;
         case "care-stop":
-          cortex.careStop();
+          cortex.careStop(m.all === true);
           break;
         case "stop-all":
           cortex.stopAll("Stopped.");
@@ -1295,6 +1364,7 @@ export function startServer(o: ServerOptions) {
     });
     ws.on("close", () => {
       sockets.delete(ws);
+      closeMic();
       bridge.drop(ws);
     });
   });
@@ -1326,6 +1396,9 @@ export function startServer(o: ServerOptions) {
     cortex.refresh();
     broadcastAll({ type: "brain-ready", model: st.model });
   }
+  // her better ears: the desktop app gets them by itself (the Store edition once setup has said so); anywhere else, on a click
+  const earsBySelf = () => !!o.desktop && (process.env.ADA_STORE !== "1" || config.get().setupDone);
+  setTimeout(() => startEars(earsBySelf()), o.desktop ? 1200 : 0).unref?.();
   if (o.desktop) setTimeout(() => void setUpLocalBrain().catch((e) => log.warn("local brain setup failed", e.message)), 2500);
 
   /* ---------------- troubleshoot: checks, repairs, and healing by itself ---------------- */
@@ -1398,6 +1471,7 @@ export function startServer(o: ServerOptions) {
   });
 
   const shutdown = () => {
+    ears.stop();
     void ducker.restore().catch(() => {});
     cortex.agentJobs.stopAll();
     phone.stop();

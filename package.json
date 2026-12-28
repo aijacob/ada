@@ -79,5 +79,8 @@
   "overrides": {
     "sharp": "^0.35.6",
     "onnxruntime-node": "^1.31.1"
+  },
+  "optionalDependencies": {
+    "sherpa-onnx-node": "^2.0.4"
   }
 }

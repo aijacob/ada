@@ -56,6 +56,7 @@ import type { WorldAsk } from "../world/ask.js";
 import { newsText, type NewsAsk } from "../world/news.js";
 import { readWebpage, webSearch } from "../hands/web.js";
 import { factAsk } from "./facts.js";
+import { insists, mythIn, shortClaim } from "./myths.js";
 import { saying, selectionAsk } from "./sayings.js";
 import { runReminders, whenSaid } from "../platform/reminders.js";
 import { routineLike } from "./habits.js";
@@ -484,7 +485,10 @@ export class Cortex {
       }
 
       // Questions with one right answer (the time in Tokyo, 15% of 240): worked out, never left to a model.
-      const fact = pass || !first ? null : factAsk(routing.text);
+      // And what many people believe that isn't so: put right at once when that is all that was said.
+      const so = pass || !first ? null : mythIn(routing.text);
+      if (so) this.setRight = { at: Date.now(), text: so };
+      const fact = pass || !first ? null : factAsk(routing.text) ?? (so && shortClaim(routing.text) ? so : null);
       if (fact && first) {
         emit({ type: "route", turnId, speakers: [first], reason: "worked out" });
         this.tell(sceneId, first, turnId, fact, s, emit);
@@ -940,6 +944,9 @@ export class Cortex {
       }
     }
     if (a.headless) system += `\n\nYou are working in the background (${a.headless}); the user is not watching. Use tools as needed, then reply in plain prose for their inbox: what you did and what you found. No expression tags.`;
+    // she doesn't agree just to be agreeable
+    const so = mythIn(a.utterance) ?? (this.setRight && Date.now() - this.setRight.at < 10 * 60_000 && insists(a.utterance) ? this.setRight.text : null);
+    if (so) extra.push(`What they said rests on something widely believed that isn't so. The truth: ${so} Say that in your first sentence, kindly and plainly, before anything else, and keep to it if they disagree.`);
     if (reflexResults.length)
       extra.push(`You already did this for the user's latest message. Tell them the result naturally and briefly (summarise lists, don't read paths aloud unless asked):\n${reflexResults.map((r) => `[${r.name}] ${truncate(r.result, 2500)}`).join("\n")}`);
     // what an earlier chat said about this, and the skill that fits
@@ -1775,6 +1782,8 @@ export class Cortex {
     return this.running.size > 0;
   }
 
+  /** the last thing she put right, in case you hold on to it */
+  private setRight: { at: number; text: string } | null = null;
   /** Jobs the team is on, newest first. */
   readonly jobs: Job[] = [];
 

@@ -254,6 +254,7 @@ export class Companion {
       if (notes.length) lines.push(noteLines(notes));
     }
     if (p.personal && !brain.small) lines.push(`You have talked ${this.reader.bond() === "old" ? "many times over weeks: talk like someone who knows them well, without listing what you know" : this.reader.bond() === "known" ? "several times: easy and familiar" : "only a little so far: friendly, no assumed closeness"}.`);
+    if (/\b(?:you'?re|you are) (?:the only (?:one|person)|all i (?:have|need))\b|\b(?:i )?(?:don'?t|do not) (?:really )?need (?:anyone|anybody|people|friends)(?: else)?\b|\bonly (?:talk|talking) to you\b|\brather talk to you than\b/i.test(text)) lines.push("They say you are the only one, or that they need nobody else. Be glad they talk to you, and don't agree with that part: say plainly that you're a program, that you want them to have people too, and ask about one person they used to like talking to.");
     if (p.personal && !this.sensitive(text)) this.notice(text);
     const due = p.personal || earlier.length < 2 ? this.due() : null;
     if (due) {

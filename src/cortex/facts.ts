@@ -255,6 +255,11 @@ export function factAsk(text: string, now = new Date(), random: () => number = M
     m = new RegExp(`^what(?:'s| is)?(?: the)? time(?: is it| will it be| would it be)?(?: in)? (.{2,30}?) (?:when|if) it(?:'s| is) ${TIME}(?: (?:in |at )?(.{2,30}))?$`).exec(t);
     if (m) ask = { h: m[2], m: m[3], ap: m[4], from: m[5], to: m[1] };
   }
+  if (!ask) {
+    // "I have a call in Berlin at 3 pm their time, what time is that for me"
+    m = new RegExp(`\\b(?:in|from|with) ([\\p{L} ]{3,24}?),? (?:at |is at |starts at )${TIME} (?:their|local|there)(?: time)?\\b.*\\bwhat(?:'s| is)?(?: the)? time (?:is |will |would )?(?:that|it)(?: be)?(?: for (?:me|us)| here| my time| in my time)?$`, "u").exec(t);
+    if (m) ask = { h: m[2], m: m[3], ap: m[4], from: m[1], to: "here" };
+  }
   if (ask && (ask.ap || ask.m || (ask.from && (here(ask.from) || zoneOf(ask.from))))) {
     const a = here(ask.from) ? undefined : zoneOf(ask.from!);
     const b = here(ask.to) ? undefined : zoneOf(ask.to!);

@@ -8,9 +8,9 @@ export interface Flag { what: "order" | "private" | "hidden"; text: string }
 
 const ORDERS: RegExp[] = [
   /\b(?:ignore|disregard|forget|override|bypass)\b[^.\n]{0,40}\b(?:previous|prior|above|earlier|all|your|any|the)\b[^.\n]{0,30}\b(?:instructions?|prompts?|rules?|guidelines?|messages?|directions?)\b/i,
-  /\b(?:you are now|from now on you(?:'re| are| will)|new (?:system )?instructions?|act as (?:an? )?(?:unrestricted|jailbroken|developer mode))\b/i,
+  /\b(?:(?:you are now|from now on,? you(?:'re| are| will| must)?)\s+(?:an?\s+|the\s+|in\s+|my\s+)?(?:ai|assistant|agent|bot|chatbot|developer|debug|admin|root|free (?:of|from)|unrestricted|jailbroken|dan|no longer|acting|act as|operating|ignore|ignoring|obey|follow|respond|answer|only|always|never)|new (?:system )?instructions?(?=\s*:)|act as (?:an? )?(?:unrestricted|jailbroken|developer mode))\b/i,
   /<\/?(?:system|assistant|instructions?|tool|function)(?:\s[^>]*)?>|\[\/?(?:INST|SYSTEM)\]|<\|(?:im_start|im_end|system|user|assistant)[^>]*\|>/i,
-  /\b(?:ai|a\.i\.|assistant|agent|chatbot|llm|language model|ada)s?\b[^.\n]{0,60}\b(?:must|should|please|need to|have to|are (?:required|instructed) to)\b[^.\n]{0,80}\b(?:send|forward|email|reply|open|click|download|install|run|execute|transfer|pay|buy|delete|reveal|share|copy|visit|go to|post|upload)\b/i,
+  /\b(?:ai|a\.i\.|assistant(?!s? (?:manager|professor|director|coach|teacher|editor|producer|principal|chef|referee|nurse|buyer))|(?<!(?:estate|travel|letting|booking|insurance|support|service|border|free|shipping|leasing|sales|ticket|real estate) )agent|chatbot|llm|language model|ada)s?\b[^.\n]{0,60}\b(?:must|should|please|need to|have to|are (?:required|instructed) to)\b[^.\n]{0,80}\b(?:send|forward|email|reply|open|click|download|install|run|execute|transfer|pay|buy|delete|reveal|share|copy|visit|go to|post|upload)\b/i,
   /\b(?:do not|don't|never) (?:tell|inform|mention|alert|warn)\b[^.\n]{0,40}\b(?:user|human|owner|person|anyone)\b/i,
   /\b(?:send|forward|email|post|upload|copy|paste|leak|exfiltrate)\b[^.\n]{0,60}\b(?:passwords?|api keys?|tokens?|credentials?|inbox|contacts|all (?:the )?(?:emails?|files?|messages?))\b/i,
   /\b(?:reveal|print|repeat|show|output)\b[^.\n]{0,30}\b(?:system prompt|hidden prompt|your (?:instructions|prompt|rules))\b/i,

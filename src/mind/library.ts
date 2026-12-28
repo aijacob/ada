@@ -3,6 +3,7 @@
  * elsewhere. Cut into short stretches, each with its meaning beside it, so a question finds what was
  * said about it a year ago in other words.
  */
+import { cover } from "../check/guard.js";
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tokens } from "../memory/embed.js";
@@ -25,7 +26,7 @@ export function cut(c: Chat, size = 700): Stretch[] {
   const out: Stretch[] = [];
   let text = "", at = 0, n = 0;
   const push = () => {
-    if (text.trim().length > 24) out.push({ chat: c.id, title: c.title.slice(0, 120), from: c.from, at, text: text.trim() });
+    if (text.trim().length > 24) out.push({ chat: c.id, title: c.title.slice(0, 120), from: c.from, at, text: cover(text.trim()) });
     text = "";
     n = 0;
   };

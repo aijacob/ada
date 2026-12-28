@@ -6,8 +6,9 @@ import { KOKORO_VOICES, kokoro } from "./kokoro";
 import { teachNameControl } from "./wakename";
 import { lookBody } from "./lookpanel";
 import { cameraBody } from "./camerapanel";
-import { dayPanel, daySettings, homePhoneSettings } from "./daypanels";
+import { dayPanel, daySettings, follow, homePhoneSettings } from "./daypanels";
 import { voiceIdControl } from "./voiceid";
+import { discordSettings } from "./discordpanel";
 
 /* ---------------- drawer shell ---------------- */
 
@@ -443,6 +444,9 @@ const ACTIONS: Record<string, { label: string; args: string[] }> = {
   lists: { label: "Use a list", args: ["action", "list", "items", "query"] },
   smart_home: { label: "Smart home", args: ["command"] },
   my_day: { label: "Ask about my day", args: ["ask"] },
+  birthdays: { label: "Birthdays", args: ["action", "who", "date"] },
+  tell_joke: { label: "Tell a joke", args: ["kind"] },
+  my_server: { label: "My Discord server", args: [] },
   set_reminder: { label: "Set a reminder", args: ["text", "in_minutes", "time"] },
 };
 
@@ -508,9 +512,9 @@ function commands() {
 function settings(tab = "brains") {
   shell(
     "Settings",
-    [["brains", "Brains"], ["voice", "Voice"], ["hands", "Hands"], ["apps", "Apps"], ["contacts", "Contacts"], ["day", "Day"], ["home", "Home & phone"], ["platform", "Platform"], ["troubleshoot", "Troubleshoot"], ["about", "About"]],
+    [["brains", "Brains"], ["voice", "Voice"], ["hands", "Hands"], ["apps", "Apps"], ["contacts", "Contacts"], ["day", "Day"], ["home", "Home & phone"], ["discord", "Discord"], ["platform", "Platform"], ["troubleshoot", "Troubleshoot"], ["about", "About"]],
     tab,
-    (t, body) => ({ brains: brainsTab, voice: voiceTab, hands: handsTab, apps: appsTab, contacts: contactsTab, day: daySettings, home: homePhoneSettings, platform: platformTab, troubleshoot: troubleshootTab, about: aboutTab } as any)[t](body),
+    (t, body) => ({ brains: brainsTab, voice: voiceTab, hands: handsTab, apps: appsTab, contacts: contactsTab, day: daySettings, home: homePhoneSettings, discord: (b: HTMLElement) => void discordSettings(b).then((f) => follow(f ?? null)), platform: platformTab, troubleshoot: troubleshootTab, about: aboutTab } as any)[t](body),
   );
 }
 

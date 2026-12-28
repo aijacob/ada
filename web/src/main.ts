@@ -980,7 +980,7 @@ app.listener = new Listener({
 /** Meeting notes: while they run, the ordinary listening rests and ADA is reached by her name through the same microphone. */
 app.meeting = new MeetingNotes({
   transcribe: (pcm) => app.listener.transcribePcm(pcm),
-  busy: () => app.speaker.busy,
+  busy: () => app.speaker.busy && !app.speaker.muted,
   mine: (t) => {
     const re = new RegExp(`^\\s*(?:(?:hey|ok|okay|so|um)[,\\s]+)?(?:${wake.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[\\s,.!?:]+(?=\\S)`, "i");
     const m = re.exec(t);

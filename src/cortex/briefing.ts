@@ -11,14 +11,16 @@ export interface BriefParts {
   events?: { title: string; start: number; allDay: boolean; location?: string }[] | null;
   reminders?: { at: number; text: string }[];
   todos?: string[];
+  /** "It's mum's birthday today." */
+  birthdays?: string;
   /** null: no mail account */
   unread?: number | null;
   inbox?: number;
   news?: string[];
 }
 
-export type BriefPart = "weather" | "calendar" | "reminders" | "todos" | "mail" | "news";
-export const BRIEF_PARTS: BriefPart[] = ["weather", "calendar", "reminders", "todos", "mail", "news"];
+export type BriefPart = "weather" | "calendar" | "birthdays" | "reminders" | "todos" | "mail" | "news";
+export const BRIEF_PARTS: BriefPart[] = ["weather", "calendar", "birthdays", "reminders", "todos", "mail", "news"];
 
 /** "Good morning", "brief me", "what's my day like?" */
 export function briefAsk(text: string): boolean {
@@ -37,6 +39,11 @@ export function composeBrief(p: BriefParts): string {
   const said: string[] = [`Good ${h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"}${p.name ? `, ${p.name}` : ""}.`];
   const shown: string[] = [];
   let knew = 0;
+  if (p.birthdays) {
+    said.push(p.birthdays);
+    shown.push(p.birthdays);
+    knew++;
+  }
   if (p.weather) {
     said.push(p.weather);
     shown.push(p.weather);

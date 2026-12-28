@@ -30,6 +30,8 @@ export function dayPanel(tab = openTab) {
   });
 }
 let redraw: { what: string; go: () => void } | null = null;
+/** What a panel elsewhere wants to hear about while it's open. */
+export const follow = (f: { what: string; go: () => void } | null) => void (redraw = f);
 /** Something changed on the server ("lists", "watches", "phone"): what's open follows. */
 export function dayChanged(what: string) {
   if (redraw?.what === what) redraw.go();
@@ -46,6 +48,15 @@ async function todayTab(body: HTMLElement) {
     .get("brief")
     .then((r) => brief.replaceChildren(...String(r.text).split("\n\n").map((p: string) => h("p", null, p))))
     .catch(() => brief.replaceChildren(h("p", { class: "muted" }, "The briefing couldn't be put together just now.")));
+
+  const people = h("div", { class: "feed" });
+  const bWho = h("input", { class: "in", placeholder: "Who", "aria-label": "Whose birthday", maxLength: 60 });
+  const bDay = h("input", { class: "in", placeholder: "14 March", "aria-label": "Which day", maxLength: 30 });
+  const drawPeople = (r: any) => people.replaceChildren(...r.people.slice(0, 12).map((p: any) => h("div", { class: "it todo" }, h("span", { class: "grow" }, p.who), h("small", null, `${p.date}, ${p.days === 0 ? "today" : p.days === 1 ? "tomorrow" : `in ${p.days} days`}`), h("button", { class: "ib", type: "button", title: "Remove", "aria-label": `Forget ${p.who}'s birthday`, onclick: () => void attempt(async () => drawPeople(await api.del(`birthdays/${p.id}`))) }, icon("trash")))));
+  const loadPeople = () => attempt(async () => drawPeople(await api.get("birthdays")));
+  body.append(sec("Birthdays", "She tells you the day before, and on the day. Or say “Mum's birthday is 3 May”.", h("form", { class: "rowx add-item", onsubmit: (e: Event) => { e.preventDefault(); void attempt(async () => { drawPeople(await api.post("birthdays", { who: bWho.value, date: bDay.value })); bWho.value = bDay.value = ""; }); } }, bWho, bDay, h("button", { class: "b small", type: "submit" }, "Add")), people));
+  redraw = { what: "birthdays", go: () => void loadPeople() };
+  void loadPeople();
 
   const box = h("div");
   body.append(sec("Your day so far", null, box));
@@ -195,7 +206,7 @@ async function meetingsTab(body: HTMLElement) {
                   h("div", { class: "meta" }, `${day(m.started)} ${time(m.started)}${m.ended ? ` · ${long(m.ended - m.started)}` : ""} · ${m.words} words`),
                   m.notes ? h("p", null, m.notes.summary) : h("p", null, "The words are here, but it was never ended."),
                   m.notes?.decisions.length ? h("div", { class: "points" }, h("b", null, "Decisions"), h("ul", null, ...m.notes.decisions.map((d: string) => h("li", null, d)))) : null,
-                  m.notes?.actions.length ? h("div", { class: "points" }, h("b", null, "Follow-ups"), h("ul", null, ...m.notes.actions.map((a: any) => h("li", null, `${a.who ? `${a.who}: ` : ""}${a.what}${a.due ? ` (${a.due})` : ""}`)))) : null,
+                  m.notes?.actions.length ? h("div", { class: "points" }, h("b", null, "Follow-ups"), h("ul", null, ...m.notes.actions.map((a: any) => h("li", null, `${a.who ? `${a.who}: ` : ""}${a.what}${a.due && !a.what.toLowerCase().includes(a.due.toLowerCase()) ? ` (${a.due})` : ""}`)))) : null,
                 ),
                 h(
                   "div",
@@ -225,7 +236,7 @@ async function meetingsTab(body: HTMLElement) {
 
 /* ---------------- settings: day ---------------- */
 
-const PARTS: [string, string][] = [["weather", "Weather"], ["calendar", "Calendar"], ["reminders", "Reminders"], ["todos", "To-do list"], ["mail", "Unread mail"], ["news", "Headlines"]];
+const PARTS: [string, string][] = [["weather", "Weather"], ["calendar", "Calendar"], ["birthdays", "Birthdays"], ["reminders", "Reminders"], ["todos", "To-do list"], ["mail", "Unread mail"], ["news", "Headlines"]];
 
 export function daySettings(body: HTMLElement) {
   const d = clone(app.config.day);

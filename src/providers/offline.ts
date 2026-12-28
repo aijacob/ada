@@ -49,6 +49,9 @@ export function speakResult(name: string, result: string): string {
     case "get_news":
     case "my_day":
     case "watch_page":
+    case "birthdays":
+    case "my_server":
+    case "tell_joke":
     case "smart_home":
       return result.split("\n\n")[0];
     default:

@@ -73,7 +73,7 @@ export class MeetingNotes {
     this.side.textContent = this.others ? "Your microphone and the computer's sound. Tell the others you're taking notes." : "Only your microphone: I can't hear the computer's sound here. Tell the others you're taking notes.";
     this.tick();
     this.timer = window.setInterval(() => (this.tick(), void this.flush()), 1000);
-    this.host.say(this.others ? "I'm taking notes. Let the others know." : "I'm taking notes from your microphone. I can't hear the computer's sound, so the others are only noted if they're in the room. Let them know.");
+    this.host.say(this.others ? "I'm taking notes. Let the others know." : "I'm taking notes from the microphone only. Let the others know.");
   }
 
   private tick() {

@@ -6,6 +6,8 @@ import type { Knowledge } from "./knowledge.js";
 import type { McpHub } from "./mcp.js";
 import type { Skill } from "./skills.js";
 import type { Habits } from "../cortex/habits.js";
+import type { DiscordServer } from "../discord/server.js";
+import type { Birthdays } from "./birthdays.js";
 import type { Lists } from "./lists.js";
 import type { Phone } from "./phone.js";
 import type { Timeline } from "./timeline.js";
@@ -25,6 +27,8 @@ export interface Platform {
   watcher: Watcher;
   phone: Phone;
   habits: Habits;
+  birthdays: Birthdays;
+  discord: DiscordServer;
   /** Send an event to every open window (approvals from background work, notices). */
   broadcastAll: (e: unknown) => void;
 }

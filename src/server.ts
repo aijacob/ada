@@ -30,8 +30,11 @@ import { Archive } from "./platform/archive.js";
 import { AuditLog } from "./platform/audit.js";
 import { Automation, describeSchedule } from "./platform/automation.js";
 import { Inbox } from "./platform/inbox.js";
+import { Birthdays } from "./platform/birthdays.js";
+import { badWord, daysUntil, normDiscord, parseDate, sayDate } from "./discord/rules.js";
+import { DiscordServer } from "./discord/server.js";
 import { Lists, listName, runList } from "./platform/lists.js";
-import { Meetings } from "./platform/meetings.js";
+import { Meetings, followUp } from "./platform/meetings.js";
 import { Phone, safeName, type PhoneOut } from "./platform/phone.js";
 import { Timeline } from "./platform/timeline.js";
 import { Watcher, describeWatch } from "./platform/watch.js";
@@ -180,6 +183,16 @@ export function startServer(o: ServerOptions) {
   // ---- every day: lists, the timeline, page watching, habits, meetings, the phone ----
   const lists = new Lists(o.dataDir, () => broadcastAll({ type: "changed", what: "lists" }));
   const habits = new Habits(o.dataDir);
+  const birthdays = new Birthdays(o.dataDir, () => broadcastAll({ type: "changed", what: "birthdays" }));
+  const discord = new DiscordServer(o.dataDir, {
+    settings: () => config.get().discord,
+    changed: () => broadcastAll({ type: "changed", what: "discord" }),
+    tell: (title, body) => {
+      inbox.add({ source: "discord", title: body.slice(0, 150), body });
+      toPhone(title, body);
+      audit.record({ kind: "automation", actor: "ada", name: "discord", args: {}, result: body, ok: true });
+    },
+  });
   const meetings = new Meetings(o.dataDir);
   const timeline = new Timeline(o.dataDir, { settings: () => config.get().day.timeline, look: frontApp, idle: idleSeconds });
   const watcher = new Watcher(o.dataDir, {
@@ -271,7 +284,7 @@ export function startServer(o: ServerOptions) {
             jobs.push(out.ask(e.id, e.title, e.detail).catch((err: Error) => void log.warn("phone:", err.message)));
           } else if (e.type === "approval-closed") phoneAsked.delete(e.id);
           else if (e.type === "tool") {
-            if (/\n\n/.test(e.result) && ["lists", "briefing", "get_news", "my_day", "watch_page"].includes(e.name)) detail = e.result.slice(e.result.indexOf("\n\n") + 2);
+            if (/\n\n/.test(e.result) && ["lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"].includes(e.name)) detail = e.result.slice(e.result.indexOf("\n\n") + 2);
             for (const url of e.images ?? []) {
               const shot = shotBytes(url.split("/").pop() ?? "");
               if (shot) (sent = true), jobs.push(out.photo(shot.buf).catch((err: Error) => void log.warn("phone:", err.message)));
@@ -290,7 +303,7 @@ export function startServer(o: ServerOptions) {
       if (!sent) await out.text("Done.");
     },
   });
-  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, broadcastAll: (e) => broadcastAll(e) });
+  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, broadcastAll: (e) => broadcastAll(e) });
 
   // the morning briefing, by herself: once a day, the first time you're there, when it's switched on
   const dayState = new JsonFile<{ briefed: string }>(join(o.dataDir, "day.json"), { briefed: "" });
@@ -298,6 +311,15 @@ export function startServer(o: ServerOptions) {
     const d = config.get().day;
     const now = new Date();
     const today = now.toDateString();
+    // a birthday today or tomorrow: a word about it, once (the briefing says it too, when that's on)
+    if (now.getHours() >= 8 && sockets.size && (!o.desktop || idleSeconds() < 90) && !(d.autoBrief && dayState.value.briefed !== today && now.getHours() < 12)) {
+      const b = birthdays.due(now);
+      if (b) {
+        inbox.add({ source: "birthday", title: b });
+        broadcastAll({ type: "notice", characterId: "ada", title: "Birthday", text: b, speak: true });
+        toPhone("Birthday", b);
+      }
+    }
     if (!d.autoBrief || dayState.value.briefed === today || now.getHours() < 5 || now.getHours() > 11 || !sockets.size || (o.desktop && idleSeconds() > 90)) return;
     dayState.value.briefed = today;
     dayState.touch();
@@ -314,6 +336,7 @@ export function startServer(o: ServerOptions) {
     else timeline.stop();
     watcher.start();
     phone.sync();
+    discord.sync();
     privacy.hide = config.get().hideSecrets;
   };
   syncPlatform();
@@ -649,6 +672,40 @@ export function startServer(o: ServerOptions) {
       }
     }
 
+    if (area === "birthdays") {
+      const all = () => ({ people: birthdays.list.map((p) => ({ ...p, days: daysUntil(p), date: sayDate(p) })) });
+      if (method === "GET") return send(res, 200, all());
+      if (method === "POST") {
+        const b = await json(req);
+        const d = parseDate(String(b?.date ?? ""));
+        const who = String(b?.who ?? "").trim();
+        if (!who || !d) return send(res, 400, { error: who ? "write the day like “14 March”" : "whose birthday?" });
+        birthdays.set(who, d);
+        return send(res, 200, all());
+      }
+      if (method === "DELETE" && id) return birthdays.remove(id) ? send(res, 200, all()) : send(res, 404, { error: "not found" });
+    }
+
+    if (area === "discord") {
+      if (method === "GET") return send(res, 200, discord.status());
+      if (method === "POST" && id === "picker") {
+        const b = await json(req);
+        try {
+          await discord.postPicker(String(b?.channel ?? ""), String(b?.title ?? ""), String(b?.text ?? ""), Array.isArray(b?.roles) ? b.roles.map(String) : []);
+          return send(res, 200, discord.status());
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+      }
+      if (method === "DELETE" && id === "picker" && parts[2]) return await discord.dropPicker(parts[2]), send(res, 200, discord.status());
+      if (method === "POST" && id === "words") {
+        // try a sentence against the list before it's in force
+        const b = await json(req);
+        const w = normDiscord({ words: b }).words;
+        return send(res, 200, { hit: badWord(String(b?.text ?? "").slice(0, 2000), w.list, w.common) });
+      }
+    }
+
     if (area === "home" && id === "check" && method === "POST") {
       const h = config.get().smartHome;
       if (!h.url || !h.token) return send(res, 200, { ok: false, detail: "Enter the address and the token, then save." });
@@ -710,7 +767,7 @@ export function startServer(o: ServerOptions) {
         if (!m) return send(res, 200, { meeting: null });
         audit.record({ kind: "tool", actor: "user", name: "meeting notes", args: { title: m.title }, result: m.file, ok: true });
         const mine = (m.notes?.actions ?? []).filter((a) => /^(?:me|i)$/i.test(a.who));
-        const todo = mine.map((a) => `${a.what}${a.due ? ` (${a.due})` : ""}`);
+        const todo = mine.map(followUp);
         const about = `The notes are ready: ${m.title}. They're in Documents, ADA Meetings.`;
         const all = (e: unknown) => broadcastAll(e);
         if (todo.length) cortex.offer(all as any, "ada", `${about} ${todo.length === 1 ? "One follow-up is yours" : `${todo.length} follow-ups are yours`}: shall I put ${todo.length === 1 ? "it" : "them"} on your to-do list?`, () => (lists.add(todo, undefined, "meeting"), "They're on your list."), () => "Okay, they're in the notes.");
@@ -1285,10 +1342,11 @@ export function startServer(o: ServerOptions) {
     void ducker.restore().catch(() => {});
     cortex.agentJobs.stopAll();
     phone.stop();
+    discord.stop();
     timeline.stop();
     watcher.stop();
     clearInterval(morning);
-    for (const f of [lists, habits, timeline, watcher, dayState]) f.flush();
+    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState]) f.flush();
     memory.flush();
     usage.log.flush();
     inbox.flush();
@@ -1298,7 +1356,7 @@ export function startServer(o: ServerOptions) {
     mcp.stopAll();
     server.close();
   };
-  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, meetings, shutdown, get url() {
+  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, meetings, shutdown, get url() {
     const addr = server.address();
     return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
   } };

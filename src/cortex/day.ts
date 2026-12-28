@@ -1,4 +1,6 @@
 import { homeAsk } from "../hands/home.js";
+import { birthdayAsk } from "../platform/birthdays.js";
+import { cheerAsk } from "./cheer.js";
 import { newsAsk } from "../hands/news.js";
 import { undoAsk } from "../hands/undo.js";
 import { doneAsk, listAsk, type Lists } from "../platform/lists.js";
@@ -24,6 +26,8 @@ export interface DayContext {
   fromPhone: boolean;
   /** a phone is paired */
   phone: boolean;
+  /** she looks after a Discord server */
+  discord: boolean;
 }
 
 export interface Step {
@@ -42,6 +46,18 @@ export function dayReflex(text: string, c: DayContext): Step | null {
   if (l) return { name: "lists", args: { ...l } };
   const done = doneAsk(text);
   if (done && c.lists.find(done, undefined, 0.8)) return { name: "lists", args: { action: "done", query: done } };
+
+  const b = birthdayAsk(text);
+  if (b) return { name: "birthdays", args: { ...b } };
+  const cheer = cheerAsk(text);
+  if (cheer) return { name: "tell_joke", args: { kind: cheer === "joke" ? "joke" : "motivation" } };
+
+  if (c.discord) {
+    const s = strip(text).replace(/’/g, "'");
+    if (/^(?:how(?:'s| is)|what(?:'s| is) (?:happening|going on) (?:in|on)|what happened (?:in|on)|check(?: on)?) (?:my|our|the) (?:discord(?: server)?|server|community)(?: (?:doing|today|going|right now))*$/i.test(s)) return { name: "my_server", args: {} };
+    const p = /^(?:post|announce|say|write|send)(?: this| a message)? (?:in|on|to) (?:my |our |the )?(?:discord(?: server)?|server)(?:(?:,)? (?:in|channel)(?: the)? #?([\w-]+)(?: channel)?)?\s*[:,]?\s+(?:saying |that )?(.{2,1800})$/is.exec(s) ?? null;
+    if (p) return { name: "post_to_server", args: { channel: p[1] ?? "", text: p[2].charAt(0).toUpperCase() + p[2].slice(1) } };
+  }
 
   const news = newsAsk(text);
   if (news) return { name: "get_news", args: { ...news } };

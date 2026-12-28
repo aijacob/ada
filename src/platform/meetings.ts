@@ -74,15 +74,17 @@ export const transcriptText = (lines: Line[]) => paragraphs(lines).map((l) => `[
 /** Follow-ups that can be heard in the words themselves, for when no brain is connected. */
 export function plainNotes(lines: Line[]): Notes {
   const actions: Notes["actions"] = [];
+  const decisions: string[] = [];
   for (const l of paragraphs(lines))
     for (const s of l.text.split(/(?<=[.!?])\s+/)) {
       const t = s.trim();
       if (t.length < 12 || t.length > 220 || /\?$/.test(t)) continue;
+      if (/\bwe(?:'ve| have)? (?:all )?(?:agreed|decided|settled)\b/i.test(t)) decisions.push(t.replace(/[.!]+$/, ""));
       const m = /\b(?:i'll|i will|i'm going to|let me) (.{6,})/i.exec(t);
       if (m && !/^(?:be|see|say|just|think|explain|show you|share my screen)\b/i.test(m[1])) actions.push({ who: l.who === "me" ? "Me" : "Them", what: m[1].replace(/[.!]+$/, "").replace(/^\w/, (c) => c.toUpperCase()), due: /\bby (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|the end of (?:the )?(?:day|week|month)|next week)\b/i.exec(t)?.[0].slice(3) ?? "" });
     }
   const mins = Math.max(1, Math.round((lines[lines.length - 1]?.at ?? 0) / 60_000));
-  return { title: "Meeting", summary: `${mins} minute${mins === 1 ? "" : "s"}, written down word for word below. Connect a brain in Settings to get a written summary too.`, decisions: [], actions: actions.slice(0, 12) };
+  return { title: "Meeting", summary: `${mins} minute${mins === 1 ? "" : "s"}, written down word for word. Connect a brain in Settings to get a written summary too.`, decisions: decisions.slice(0, 12), actions: actions.slice(0, 12) };
 }
 
 const list = (v: unknown) => (Array.isArray(v) ? v : []);
@@ -121,6 +123,9 @@ export async function writeUp(lines: Line[], ask: (system: string, user: string,
   return clean(extractJson(answer), plain) ?? plain;
 }
 
+/** A follow-up in one line; the date only when the words don't have it already. */
+export const followUp = (a: Notes["actions"][number]) => `${a.what}${a.due && !a.what.toLowerCase().includes(a.due.toLowerCase()) ? ` (${a.due})` : ""}`;
+
 export function document(m: Meeting): string {
   const n = m.notes ?? plainNotes(m.lines);
   const when = new Date(m.started).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -133,7 +138,7 @@ export function document(m: Meeting): string {
     n.summary,
     "",
     ...(n.decisions.length ? ["## Decisions", ...n.decisions.map((d) => `- ${d}`), ""] : []),
-    ...(n.actions.length ? ["## Follow-ups", ...n.actions.map((a) => `- ${a.who ? `**${a.who}:** ` : ""}${a.what}${a.due ? ` (${a.due})` : ""}`), ""] : []),
+    ...(n.actions.length ? ["## Follow-ups", ...n.actions.map((a) => `- ${a.who ? `**${a.who}:** ` : ""}${followUp(a)}`), ""] : []),
     "## Transcript",
     ...paragraphs(m.lines).map((l) => `**${stamp(l.at)} ${l.who === "me" ? "Me" : "Them"}:** ${l.text}`),
     "",

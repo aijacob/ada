@@ -42,6 +42,8 @@ import { meetingAsk } from "../platform/meetings.js";
 import { answerDay, dayAsk } from "../platform/timeline.js";
 import { describeWatch } from "../platform/watch.js";
 import { composeBrief, type BriefParts } from "./briefing.js";
+import { joke, lift } from "./cheer.js";
+import { runBirthday } from "../platform/birthdays.js";
 import { dayReflex, type Step } from "./day.js";
 import { routineLike } from "./habits.js";
 import { readFile } from "node:fs/promises";
@@ -883,7 +885,8 @@ export class Cortex {
     if (p.skills().length) names.push("use_skill");
     if (!headless) names.push("delegate", "start_loop");
     if (!headless && p.automation) names.push("set_reminder", "schedule_task");
-    names.push("lists", "get_news", "briefing");
+    names.push("lists", "get_news", "briefing", "birthdays");
+    if (cfg.discord.on) names.push("my_server", ...(headless ? [] : ["post_to_server"]));
     if (!headless) names.push("watch_page", "undo_last");
     if (cfg.day.timeline.on) names.push("my_day");
     if (homeReady(cfg.smartHome)) names.push("smart_home");
@@ -997,7 +1000,7 @@ export class Cortex {
     if (home) void things(cfg.smartHome).catch(() => {});
     const last = p.audit.list({ limit: 12 }).find((a) => ["tool", "command"].includes(a.kind));
     const freshFile = !!last && FILE_TOOLS.has(last.name) && last.ok && Date.now() - lastUndoable() < 10 * 60_000;
-    return dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: home ? knownNames() : [], freshFile, fromPhone: from === "phone", phone: p.phone.ready });
+    return dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: home ? knownNames() : [], freshFile, fromPhone: from === "phone", phone: p.phone.ready, discord: cfg.discord.on });
   }
 
   /** Run one tool by name, whichever half of ADA it belongs to. */
@@ -1057,6 +1060,7 @@ export class Cortex {
     const parts: BriefParts = {
       name,
       weather,
+      birthdays: on.has("birthdays") ? p?.birthdays.line() : undefined,
       events: events?.map((e) => ({ title: e.title, start: new Date(e.start).getTime(), allDay: !!e.allDay, location: e.location })),
       reminders: on.has("reminders") ? (p?.automation?.tasks ?? []).filter((t) => t.enabled && t.action.kind === "say" && t.nextRun && t.nextRun <= dayEnd).map((t) => ({ at: t.nextRun, text: t.name.replace(/^Reminder: /, "") })) : [],
       todos: on.has("todos") ? (p?.lists.open(TODO) ?? []).map((i) => i.text) : [],
@@ -1102,6 +1106,27 @@ export class Cortex {
         }
         const q = dayAsk(String(args.ask ?? "")) ?? dayAsk("what did I do today")!;
         return answerDay(p.timeline, q);
+      }
+      case "birthdays":
+        return runBirthday(p.birthdays, args);
+      case "tell_joke": {
+        if (args.kind === "motivation") return lift();
+        const j = joke();
+        return `${j.ask} ${j.answer}`;
+      }
+      case "my_server":
+        return p.discord.summary();
+      case "post_to_server": {
+        if (!p.discord.ready) return p.discord.summary();
+        const text = String(args.text ?? "").trim();
+        if (!text) return "What should it say?";
+        const ch = p.discord.findChannel(String(args.channel ?? ""));
+        if (!ch) return args.channel ? `I can't find a channel called ${truncate(String(args.channel), 40)}.` : "Which channel? The server has no main one set.";
+        const title = String(args.title ?? "").trim();
+        // other people will read this: always shown first, whatever the settings say
+        if (!(await this.requestApproval(o.emit, o.me.id, o.signal, `Post in #${ch.name} on Discord`, `${title ? `${title}\n\n` : ""}${text}`))) return "Okay, I didn't post it.";
+        await p.discord.announce(ch.id, text, title);
+        return `Posted in #${ch.name}.`;
       }
       case "undo_last":
         return await undoLast();
@@ -1413,7 +1438,7 @@ export class Cortex {
 }
 
 /** Everyday tools whose details are shown on the screen in full. */
-const DETAIL = new Set(["lists", "briefing", "get_news", "my_day", "watch_page"]);
+const DETAIL = new Set(["lists", "briefing", "get_news", "my_day", "watch_page", "birthdays", "my_server"]);
 
 const pickMem = (m: MemoryItem) => ({ id: m.id, text: m.text, kind: m.kind, scope: m.scope, importance: m.importance });
 

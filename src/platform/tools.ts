@@ -67,6 +67,30 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
     description: "A round-up of the user's day: weather, calendar, reminders, to-dos, unread mail and headlines, whichever are set up.",
     parameters: { type: "object", properties: {} },
   },
+  birthdays: {
+    name: "birthdays",
+    description: "Birthdays of people the user knows: keep one, say when one is, list who is next, or forget one.",
+    parameters: {
+      type: "object",
+      properties: { action: { type: "string", enum: ["set", "when", "next", "forget"] }, who: { type: "string" }, date: { type: "string", description: "For set: '14 March' or '1996-03-14'." } },
+      required: ["action"],
+    },
+  },
+  tell_joke: {
+    name: "tell_joke",
+    description: "A joke, or a line of motivation.",
+    parameters: { type: "object", properties: { kind: { type: "string", enum: ["joke", "motivation"] } } },
+  },
+  my_server: {
+    name: "my_server",
+    description: "How the user's own Discord server is doing: members, messages, who joined and left, strikes and timeouts, the most active people.",
+    parameters: { type: "object", properties: {} },
+  },
+  post_to_server: {
+    name: "post_to_server",
+    description: "Post a message in a channel of the user's own Discord server. The user always sees the exact text first and has to agree.",
+    parameters: { type: "object", properties: { channel: { type: "string", description: "The channel's name; leave out for the main one." }, title: { type: "string", description: "Only for an announcement with a heading." }, text: { type: "string" } }, required: ["text"] },
+  },
   get_news: {
     name: "get_news",
     description: "The latest headlines from the user's news feeds, or about one topic, with links.",

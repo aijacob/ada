@@ -166,7 +166,8 @@ const lead = /^(?:(?:hey |ok |okay )?(?:ada|aida)[,\s]+)?(?:please\s+|can you\s+
 /** A list request said in plain words, or null when it isn't one. */
 export function listAsk(text: string): ListAsk | null {
   const t = text.trim().replace(lead, "").replace(/[.!?]+$/, "").replace(/\s+(?:please|for me|thanks|thank you)$/i, "").replace(/\s+/g, " ");
-  let m = new RegExp(`^(?:add|put|write|stick)\\s+(.{1,280}?)\\s+(?:to|on|onto|in|into)\\s+(?:my|our|the)\\s+${LIST}$`, "i").exec(t);
+  // ("ad", "at" and "had" are how "add" is often heard; the end of the sentence says it's a list)
+  let m = new RegExp(`^(?:add|adds|ad|at|had|and|put|write|stick)\\s+(.{1,280}?)\\s+(?:to|on|onto|in|into)\\s+(?:my|our|the)\\s+${LIST}$`, "i").exec(t);
   // "the price list", "the mailing list": those are documents, not one of your lists
   if (m && !/\b(price|mailing|e-?mail|guest|contact|play|white|black)$/i.test(m[2] ?? "")) {
     const list = listName(m[2]);

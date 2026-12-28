@@ -29,9 +29,14 @@ test("“start with my computer” stays the way you set it", () => {
   assert.equal(prefs().startAtLogin, false, "switched off stays off");
 });
 
+test("quitting quits: the window doesn't just hide", () => {
+  assert.match(main, /app\.on\("before-quit", \(\) => \(quitting = true\)\)/);
+  assert.match(main, /if \(!quitting\) \{\s*e\.preventDefault\(\);\s*win\.hide\(\)/, "closing the window still only hides it");
+});
+
 test("the computer's sound is only for meeting notes, and only for ADA's own page", () => {
   const handler = /setDisplayMediaRequestHandler\(async \(request, callback\) => \{[\s\S]*?\n {2}\}\);/.exec(main)[0];
-  assert.match(handler, /if \(!ours\(page\) \|\| !soundAsked\(\)\) return callback\(\{\}\)/);
+  assert.match(handler, /if \(!ours\(page\) \|\| !soundAsked\(\)\) return refuse\(\)/);
   assert.match(handler, /soundUntil = 0/, "one use for each time it's asked for");
   assert.match(main, /permission === "display-capture"\) return cb\(ours\(wc\.getURL\(\)\) && soundAsked\(\)\)/);
   assert.match(readFileSync(new URL("../desktop/package.json", import.meta.url), "utf8"), /NSAudioCaptureUsageDescription/);

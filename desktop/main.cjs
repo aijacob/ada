@@ -80,6 +80,9 @@ const ours = (url) => {
   }
 };
 let quitting = false;
+// Quitting from anywhere (Cmd+Q, the installer, the computer shutting down) really quits. Without this
+// the window only hid itself, while everything behind it had already stopped.
+app.on("before-quit", () => (quitting = true));
 let compact = false;
 let saved = null;
 
@@ -646,11 +649,19 @@ app.whenReady().then(async () => {
   });
   session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
     const page = request.frame?.url ?? "";
-    if (!ours(page) || !soundAsked()) return callback({});
+    const refuse = () => {
+      try {
+        callback({});
+      } catch {
+        /* that is how a refusal reaches the page */
+      }
+    };
+    if (!ours(page) || !soundAsked()) return refuse();
     soundUntil = 0;
     const [first] = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
     log(`meeting notes: the computer's sound ${first ? "on" : "not available"}`);
-    callback(first ? { video: first, audio: "loopback" } : {});
+    if (first) callback({ video: first, audio: "loopback" });
+    else refuse();
   });
   session.defaultSession.setPermissionRequestHandler(async (wc, permission, cb, details) => {
     if (permission === "display-capture") return cb(ours(wc.getURL()) && soundAsked());

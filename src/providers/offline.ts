@@ -49,6 +49,7 @@ export function speakResult(name: string, result: string): string {
     case "lists":
     case "briefing":
     case "get_news":
+    case "world":
     case "my_day":
     case "watch_page":
     case "birthdays":

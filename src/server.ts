@@ -22,6 +22,9 @@ import { synthesize, transcribe } from "./voice/index.js";
 import { fixFilenames, namesFor, promptFrom } from "./voice/hints.js";
 import { langInfo } from "./voice/i18n.js";
 import { Ears, EARS_LANGS, EARS_SIZE } from "./voice/ears.js";
+import { World } from "./world/index.js";
+import { cameraPicture } from "./world/cameras.js";
+import { storiesByPlace } from "./world/news.js";
 import { Ducker } from "./hands/duck.js";
 import { detectAgents } from "./hands/agents.js";
 import { HELP, findHelp } from "./cortex/help.js";
@@ -346,7 +349,18 @@ export function startServer(o: ServerOptions) {
     name: () => named,
     onChange: () => broadcastAll({ type: "changed", what: "care" }),
   });
-  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, companion, broadcastAll: (e) => broadcastAll(e) });
+  // the world outside: quakes, storms, the space station, public cameras (from Marsad)
+  const world = new World(o.dataDir, {
+    home: () => config.get().home.city,
+    tell: (text, title) => {
+      inbox.add({ source: "world", title, body: text });
+      broadcastAll({ type: "notice", characterId: "ada", title, text, speak: true });
+      toPhone(title, text);
+    },
+  });
+  const worldClock = setInterval(() => void world.tick().catch(() => {}), 2 * 60_000);
+  worldClock.unref?.();
+  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skills, automation, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, broadcastAll: (e) => broadcastAll(e) });
   // medicine times and the daily "how are you?": looked at once a minute
   let lastMinute = "";
   const careClock = setInterval(() => {
@@ -1185,6 +1199,21 @@ export function startServer(o: ServerOptions) {
       return send(res, 200, { text: fixWords(fixFilenames(raw, names), c.voice.words) });
     }
 
+    if (area === "world") {
+      if (method === "GET" && !id) {
+        const { items, missing } = await world.events();
+        return send(res, 200, { events: items, missing, watched: world.watched, home: config.get().home.city });
+      }
+      if (method === "GET" && id === "news") return send(res, 200, { stories: await storiesByPlace() });
+      if (method === "GET" && id === "station") return send(res, 200, { path: await world.path() });
+      if (method === "GET" && id === "camera" && parts[2]) {
+        const pic = await cameraPicture(parts[2]);
+        res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff", ...(pic.modified ? { "x-taken": String(pic.modified) } : {}) });
+        return res.end(Buffer.from(pic.bytes));
+      }
+      if (method === "DELETE" && id === "watch" && parts[2]) return world.unwatch(parts[2]), send(res, 200, { watched: world.watched });
+    }
+
     if (area === "ears") {
       if (method === "GET") return send(res, 200, { ...ears.status, size: EARS_SIZE, installed: ears.installed, wanted: config.get().voice.ears });
       if (method === "POST" && id === "hear") {
@@ -1480,7 +1509,8 @@ export function startServer(o: ServerOptions) {
     watcher.stop();
     clearInterval(morning);
     clearInterval(careClock);
-    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal]) f.flush();
+    clearInterval(worldClock);
+    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal, world]) f.flush();
     memory.flush();
     usage.log.flush();
     inbox.flush();
@@ -1490,7 +1520,7 @@ export function startServer(o: ServerOptions) {
     mcp.stopAll();
     server.close();
   };
-  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, companion, meetings, shutdown, get url() {
+  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, meetings, shutdown, get url() {
     const addr = server.address();
     return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
   } };

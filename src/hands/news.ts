@@ -86,11 +86,3 @@ export function sayNews(items: Headline[], o: { topic?: string; failed?: number 
   const clean = (h: Headline) => h.title.replace(new RegExp(`\\s+[-|]\\s+${h.source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "").replace(/[.\s]+$/, "");
   return `${o.topic ? `The latest on ${o.topic}` : "The headlines"}: ${items.slice(0, 4).map(clean).join(". ")}.\n\n${items.map((h) => `- ${clean(h)} (${h.source}) ${h.link}`.trim()).join("\n")}`;
 }
-
-/** "What's the news?", "headlines", "any news about Dubai?" */
-export function newsAsk(text: string): { topic?: string } | null {
-  const t = text.toLowerCase().trim().replace(/^(?:(?:hey |ok |okay )?(?:ada|aida)[,\s]+)?(?:please |can you |could you )*/, "").replace(/[.!?]+$/, "").replace(/\s+/g, " ");
-  if (/^(?:what(?:'s| is)(?: in)? the (?:latest )?news|(?:read|give|tell|show)(?: me)? (?:the )?(?:latest )?(?:news|headlines)|(?:the |today's |latest )?(?:news|headlines)|any news|what are (?:the|today's) headlines|what(?:'s| is) happening in the world)(?: today| this morning| right now)?$/.test(t)) return {};
-  const m = /^(?:what(?:'s| is) the (?:latest )?news|(?:read|give|tell|show)(?: me)? (?:the )?(?:latest )?(?:news|headlines)|(?:latest )?news|any news|headlines) (?:about|on|from|in) (.{2,60})$/.exec(t);
-  return m ? { topic: m[1].replace(/ (?:today|this morning|right now)$/, "") } : null;
-}

@@ -1,13 +1,14 @@
 import { homeAsk } from "../hands/home.js";
 import { birthdayAsk } from "../platform/birthdays.js";
 import { cheerAsk } from "./cheer.js";
-import { newsAsk } from "../hands/news.js";
+import { newsAsk } from "../world/news.js";
 import { undoAsk } from "../hands/undo.js";
 import { doneAsk, listAsk, type Lists } from "../platform/lists.js";
 import { dayAsk } from "../platform/timeline.js";
 import { watchAsk } from "../platform/watch.js";
 import { briefAsk } from "./briefing.js";
 import { healthAsk } from "../ollie/health.js";
+import { worldAsk } from "../world/ask.js";
 
 /**
  * Everyday requests that need no brain: lists, the briefing, the news, your day, page watching, the
@@ -67,6 +68,8 @@ export function dayReflex(text: string, c: DayContext): Step | null {
 
   const w = watchAsk(text);
   if (w) return { name: "watch_page", args: { ...w } };
+  const world = worldAsk(text);
+  if (world) return { name: "world", args: { ...world } };
 
   if (c.timeline) {
     const t = strip(text).toLowerCase();

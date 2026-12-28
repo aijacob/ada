@@ -62,6 +62,7 @@
   "dependencies": {
     "imapflow": "^2.14.0",
     "nodemailer": "^11.2.0",
+    "satellite.js": "7.1.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {

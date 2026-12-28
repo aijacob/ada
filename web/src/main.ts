@@ -19,6 +19,7 @@ import { alike } from "../../src/voice/whose";
 import { Stage } from "./figure/stage";
 import { fuzzyName, learnedNames } from "./app/wakename";
 import { Care } from "./ollie/care";
+import { WorldView } from "./world/view";
 import { normLook, type Look } from "./figure/look";
 import { AgentWeb, abilityOf } from "./app/agentweb";
 import { Overview, VoiceLine } from "./app/overview";
@@ -276,6 +277,7 @@ const top = h(
     cortexBtn,
     muteBtn,
     inboxBtn,
+    iconBtn("world", "The world now: quakes, storms, the space station", () => (world.open ? world.close() : void world.show())),
     iconBtn("you", "You: talk, mood, journal, health", () => openPanel("care")),
     iconBtn("day", "My day: your briefing, lists, watched pages, meetings", () => openPanel("day")),
     iconBtn("console", "Console: sessions, automations, knowledge, activity", () => openPanel("console")),
@@ -291,6 +293,17 @@ const top = h(
 const capYou = h("div", { class: "cap-you" });
 const capWho = h("div", { class: "cap-who" });
 const capText = h("div", { class: "cap-text", "aria-live": "polite" });
+/** The world beside her: the globe, what is happening on it, public cameras (web/src/world, from Marsad). */
+const world = new WorldView({
+  get: (p) => api.get(p),
+  del: (p) => api.del(p),
+  inset: (px) => {
+    app.stage?.setInset(px);
+    window.dispatchEvent(new Event("ada-layout"));
+  },
+  accent: () => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#9b5cff",
+  say: (t) => sayAsAda(t),
+});
 /** The companion's side of the window: answers to tap, the numbers, a breath, an exercise (web/src/ollie). */
 const care: Care = new Care({
   speak: (t) => sayAsAda(t),
@@ -301,7 +314,7 @@ const care: Care = new Care({
 });
 (window as any).__adaCare = care;
 const captions = h("div", { class: "captions" }, capYou, capWho, capText, care.row);
-document.body.append(care.stage);
+document.body.append(care.stage, world.el);
 const cortex = h("div", { class: `cortex ${store.get("cortex", true) ? "" : "hidden"}`, "aria-label": "Cortex activity" });
 cortexBtn.classList.toggle("on", store.get("cortex", true));
 const approvals = h("div", { class: "approvals" });
@@ -842,6 +855,11 @@ app.link.on("care", (e) => {
   wake.lastTalk = Date.now();
 });
 
+app.link.on("world", (e) => {
+  closePanel();
+  world.handle(e as any);
+});
+
 // a short line from ADA herself ("Say yes again", the round-up, a repeat)
 app.link.on("say", (e) => {
   const c = app.char(e.characterId) ?? app.cast()[0];
@@ -1259,6 +1277,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (web.closeCard()) return;
     if (panelOpen()) closePanel();
+    else if (world.open) world.close();
     else {
       app.speaker.stop();
       app.link.send({ type: "interrupt" });

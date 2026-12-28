@@ -554,3 +554,53 @@ body.compact .care-stage .numbers, body.compact .care-stage .steps { left: 8px; 
 .care-add input:nth-of-type(3) { grid-column: 1 / -1; }
 .care-add button { justify-self: start; }
 @media (max-width: 460px) { .care-grid, .care-add { grid-template-columns: 1fr; } }
+
+/* ---------- the world beside her (web/src/world) ---------- */
+.world { position: fixed; top: 58px; right: 0; bottom: 0; width: 52vw; z-index: 3; display: flex; flex-direction: column; animation: world-in 0.6s ease both; }
+.world[hidden] { display: none; }
+@keyframes world-in { from { opacity: 0; } }
+.world > header { position: absolute; top: 6px; left: 20px; right: 20px; display: flex; align-items: center; justify-content: space-between; z-index: 2; }
+.world h2 { margin: 0; font-size: 17px; font-weight: 500; }
+.world-globe { position: absolute; inset: 0 0 172px; overflow: hidden; }
+.world-globe canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.world-globe canvas:active { cursor: grabbing; }
+.world-label { position: absolute; top: 0; left: 0; padding: 3px 9px; border-radius: 8px; background: rgba(9, 4, 18, 0.78); border: 1px solid var(--line); font-size: 12.5px; pointer-events: none; opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
+.world-label.ship { border-color: rgba(125, 240, 255, 0.45); color: #c9f8ff; }
+.world-tabs { position: absolute; bottom: 178px; left: 20px; right: 20px; display: flex; gap: 6px; flex-wrap: wrap; z-index: 2; }
+.world .chip { padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); color: var(--ink-2); font-size: 12.5px; }
+.world .chip.on { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 75%, transparent); background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.world-side { position: absolute; left: 20px; right: 20px; bottom: 16px; height: 152px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 6px 14px; }
+.world-side:has(article) { grid-template-columns: minmax(200px, 0.8fr) minmax(0, 1fr); }
+.world-side:not(:has(article)) .world-card { display: none; }
+.world-card { overflow: auto; }
+.world-card article { padding: 10px 12px; border-radius: 12px; background: var(--glass-strong); border: 1px solid var(--line); font-size: 13px; }
+.world-card h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.world-card p { margin: 0 0 4px; color: var(--ink-2); }
+.world-card a { color: var(--ink); }
+.world-list { overflow: auto; border-radius: 12px; background: var(--glass); border: 1px solid var(--line); padding: 4px; }
+.world-list p { margin: 10px; }
+.world-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 6px 9px; border: 0; border-radius: 9px; background: none; text-align: left; }
+.world-item:hover, .world-item:focus-visible { background: rgba(255, 255, 255, 0.06); }
+.world-item i { flex: none; width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; }
+.world-item i.s3 { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16); }
+.world-item b { display: block; font-size: 13px; font-weight: 500; }
+.world-item small { color: var(--ink-2); font-size: 12px; }
+.world-note { grid-column: 1 / -1; color: var(--ink-3); font-size: 11.5px; }
+.world-watch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 9px 6px; }
+.world.over { left: 0; width: auto; z-index: 6; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+body.world-on .overview, body.world-on .web { opacity: 0; pointer-events: none !important; }
+.world-cams { position: fixed; right: 24px; top: 74px; width: min(620px, calc(100vw - 32px)); padding: 10px; border-radius: 16px; background: var(--glass-strong); border: 1px solid var(--line); z-index: 13; display: none; }
+.world-cams.in { display: block; }
+.world-cams figure { margin: 0; }
+.world-cams img { display: block; width: 100%; max-height: 62vh; object-fit: contain; min-height: 200px; border-radius: 10px; background: #05020c; }
+.world-cams figcaption { display: flex; justify-content: space-between; gap: 14px; padding: 9px 4px 4px; font-size: 13.5px; }
+.world-cams figcaption b { display: block; font-weight: 500; }
+.world-cams figcaption small { color: var(--ink-2); font-size: 12px; }
+.world-cam-bar { display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 12.5px; color: var(--ink-2); }
+.world-cam-bar .ib:last-child { margin-left: auto; }
+@media (min-width: 1000px) {
+  body.world-on .captions, body.world-on .voiceline, body.world-on .approvals, body.world-on .dock { left: 24vw; }
+  body.world-on .captions, body.world-on .dock, body.world-on .approvals { width: min(600px, 44vw); }
+  body.world-on .cap-text { font-size: 20px; }
+}
+.world-find { flex: 1 1 170px; max-width: 260px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); color: var(--ink); font-size: 12.5px; }

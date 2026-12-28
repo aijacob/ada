@@ -25,6 +25,7 @@ export function closePanel() {
   document.body.classList.remove("panel-open");
   app.stage.setInset(0);
   window.dispatchEvent(new Event("ada-layout"));
+  window.dispatchEvent(new Event("ada-panel-closed"));
   current = null;
   onClose?.();
   onClose = null;

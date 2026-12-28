@@ -245,7 +245,7 @@ async function meetingsTab(body: HTMLElement) {
 
 /* ---------------- settings: day ---------------- */
 
-const PARTS: [string, string][] = [["weather", "Weather"], ["calendar", "Calendar"], ["birthdays", "Birthdays"], ["reminders", "Reminders"], ["todos", "To-do list"], ["mail", "Unread mail"], ["news", "Headlines"]];
+const PARTS: [string, string][] = [["weather", "Weather"], ["world", "Anything serious on Earth, near you or very big"], ["calendar", "Calendar"], ["birthdays", "Birthdays"], ["reminders", "Reminders"], ["todos", "To-do list"], ["mail", "Unread mail"], ["news", "Headlines"]];
 
 export function daySettings(body: HTMLElement) {
   const d = clone(app.config.day);

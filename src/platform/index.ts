@@ -1,3 +1,4 @@
+import type { World } from "../world/index.js";
 import type { Archive } from "./archive.js";
 import type { AuditLog } from "./audit.js";
 import type { Automation } from "./automation.js";
@@ -31,6 +32,7 @@ export interface Platform {
   birthdays: Birthdays;
   discord: DiscordServer;
   companion: Companion;
+  world: World;
   /** Send an event to every open window (approvals from background work, notices). */
   broadcastAll: (e: unknown) => void;
 }

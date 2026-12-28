@@ -35,8 +35,10 @@ async function getJson(url: string): Promise<any> {
   return res.json();
 }
 
-interface Found {
+export interface Found {
   name: string;
+  /** PCLI is a whole country, ADM1 a state, PPL a town */
+  feature_code?: string;
   country?: string;
   country_code?: string;
   admin1?: string;
@@ -60,18 +62,30 @@ export function pickPlace(found: Found[], where = ""): { at: Found; place: strin
   return { at, place: twin && at.country ? `${at.name}, ${at.country}` : at.name };
 }
 
+const places = new Map<string, { at: Found; place: string }>();
+/** Where a place is, by its name ("Kochi, India"). Only the name is sent. */
+export async function findPlace(asked: string): Promise<{ at: Found; place: string }> {
+  const q = asked.trim().slice(0, 80);
+  const key = q.toLowerCase();
+  const had = places.get(key);
+  if (had) return had;
+  // the service searches by the first name; the rest picks between places
+  const [name, ...rest] = q.split(",").map((s) => s.trim());
+  const found = (await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=8&language=en`)).results ?? [];
+  const picked = pickPlace(found, rest.join(" "));
+  if (!picked) throw new Error(`I couldn't find a place called ${q}`);
+  if (places.size > 200) places.clear();
+  places.set(key, picked);
+  return picked;
+}
+
 export async function weatherFor(asked: string): Promise<Weather> {
   const q = asked.trim().slice(0, 80);
   if (!q) throw new Error("tell me which city (or set yours in Look › Overview)");
   const key = q.toLowerCase();
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < KEEP) return hit.w;
-  // "Kochi, India": the service searches by the first name, the rest picks between places
-  const [name, ...rest] = q.split(",").map((s) => s.trim());
-  const found = (await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=8&language=en`)).results ?? [];
-  const picked = pickPlace(found, rest.join(" "));
-  if (!picked) throw new Error(`I couldn't find a place called ${q}`);
-  const { at, place } = picked;
+  const { at, place } = await findPlace(q);
   const w = await getJson(
     `https://api.open-meteo.com/v1/forecast?latitude=${at.latitude}&longitude=${at.longitude}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=2`,
   );

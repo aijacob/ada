@@ -91,6 +91,21 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
       required: ["action"],
     },
   },
+  world: {
+    name: "world",
+    description: "What is happening on Earth, live from USGS, NOAA, GDACS and NASA, on a globe: earthquakes, tsunami warnings, storms, fires, volcanoes, floods. Also: watch a place and speak up when something happens there, the space station (where it is, when it can be seen), planes overhead, public traffic cameras.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["events", "globe", "station", "passes", "planes", "cameras", "watch", "unwatch", "watching", "close"], description: "events: what happened; globe: show a place; passes: when the space station can be seen" },
+        kinds: { type: "array", items: { type: "string", enum: ["earthquake", "tsunami", "storm", "wildfire", "volcano", "flood", "drought"] }, description: "leave out for anything serious" },
+        place: { type: "string", description: "a city or country; empty for where the user lives" },
+        hours: { type: "number", description: "how far back, in hours" },
+        biggest: { type: "boolean" },
+      },
+      required: ["action"],
+    },
+  },
   medicine_info: {
     name: "medicine_info",
     description: "The official label of a medicine: what it is for, who should check with a doctor first, what not to mix it with. Shown with its source. Never work out a dose for anyone.",
@@ -123,8 +138,18 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
   },
   get_news: {
     name: "get_news",
-    description: "The latest headlines from the user's news feeds, or about one topic, with links.",
-    parameters: { type: "object", properties: { topic: { type: "string", description: "Leave out for the general headlines." } } },
+    description: "World news, live: the headlines, about a topic, from a country's own front page, in a section or a language; or the day's main world events, on this day in history, the next rocket launches; or more about a story just read out.",
+    parameters: {
+      type: "object",
+      properties: {
+        topic: { type: "string", description: "Leave everything out for the general headlines." },
+        country: { type: "string", description: "e.g. india" },
+        section: { type: "string", enum: ["WORLD", "BUSINESS", "TECHNOLOGY", "SPORTS", "SCIENCE", "HEALTH", "ENTERTAINMENT"] },
+        language: { type: "string", description: "e.g. malayalam" },
+        what: { type: "string", enum: ["events", "this_day", "launches", "more"] },
+        n: { type: "number", description: "with more: which story, 1 for the first" },
+      },
+    },
   },
   my_day: {
     name: "my_day",

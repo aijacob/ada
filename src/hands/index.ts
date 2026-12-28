@@ -1,3 +1,5 @@
+import { closest } from "../voice/names.js";
+import { bringFront, machine, MACHINE_ASKS, matchWindows, windows, type MachineArgs } from "./machine.js";
 import { sayWeather, weatherFor } from "./weather.js";
 import { arch, cpus, freemem, hostname, platform, release, totalmem, uptime } from "node:os";
 import type { AdaConfig } from "../config.js";
@@ -212,6 +214,22 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
     description: "Control music and volume: play_pause, next, previous, volume_up, volume_down, mute.",
     parameters: { type: "object", properties: { action: { type: "string", enum: ["play_pause", "next", "previous", "volume_up", "volume_down", "mute"] } }, required: ["action"] },
   },
+  pc_control: {
+    name: "pc_control",
+    description:
+      "Control the computer itself: volume or brightness to a level, mute, put a window left, right or on the other screen, maximise, minimise or close it, close an app, dark or light mode, Wi-Fi and Bluetooth, lock, sleep, screen off, restart, shut down, empty the bin; or read the battery, free space, network, volume.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["volume", "mute", "unmute", "brightness", "window", "close_app", "dark_mode", "light_mode", "wifi_on", "wifi_off", "bluetooth_on", "bluetooth_off", "lock", "sleep", "screen_off", "shut_down", "restart", "sign_out", "cancel_shutdown", "empty_bin", "battery", "storage", "network", "volume_level", "brightness_level"] },
+        level: { type: "number", description: "volume or brightness: 0 to 100" },
+        change: { type: "number", description: "volume or brightness: a change instead, like 10 or -10" },
+        how: { type: "string", enum: ["left", "right", "top", "bottom", "center", "maximize", "minimize", "restore", "close", "other_screen"], description: "window: what to do with it" },
+        name: { type: "string", description: "the app or window; leave out for the one in front" },
+      },
+      required: ["action"],
+    },
+  },
   point_at: {
     name: "point_at",
     description:
@@ -287,7 +305,7 @@ export const DESKTOP_TOOLS = new Set(["take_screenshot", "look_at_screen", "insp
 const RISKY_LABEL = /\b(send|post|publish|submit|reply|forward|delete|remove|discard|erase|empty|unsubscribe|share|confirm|sign out|log ?out|uninstall|pay|buy|purchase|check ?out|order|subscribe|donate|transfer|format|wipe|reset)\b/i;
 
 /** What guide mode never does: anything that clicks, types or changes things. */
-export const GUIDE_BLOCKED = new Set(["click", "click_on", "type_text", "press_keys", "scroll", "drag", "create_file", "create_folder", "move_file", "delete_file", "send_email", "send_whatsapp", "draft_email", "open_app", "open_url", "run_command", "media_control"]);
+export const GUIDE_BLOCKED = new Set(["click", "click_on", "type_text", "press_keys", "scroll", "drag", "create_file", "create_folder", "move_file", "delete_file", "send_email", "send_whatsapp", "draft_email", "open_app", "open_url", "run_command", "media_control", "pc_control"]);
 
 export const HAND_NAMES = Object.keys(HAND_TOOLS);
 
@@ -302,6 +320,8 @@ function account(cfg: AdaConfig, id?: string) {
   if (!list.length) throw new Error("no email account is connected yet (Settings → Hands → Email)");
   return list.find((m) => m.id === id || m.label.toLowerCase() === String(id ?? "").toLowerCase()) ?? list[0];
 }
+
+const num = (x: unknown) => (x === undefined || x === null || x === "" || !Number.isFinite(Number(x)) ? undefined : Number(x));
 
 export async function runHand(name: string, args: Record<string, any>, ctx: HandContext): Promise<string> {
   const cfg = ctx.config;
@@ -359,7 +379,8 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
       case "open_app": {
         const want = String(args.name ?? "").toLowerCase().trim();
         const apps = cfg.hands.apps;
-        const key = apps[want] ? want : Object.keys(apps).find((k) => k.includes(want) || want.includes(k));
+        // by name, then by how it sounds: "Spotty fly" and "Whats up" are heard now and then
+        const key = apps[want] ? want : Object.keys(apps).find((k) => k.includes(want) || (k.length > 2 && want.includes(k))) ?? (want.length > 3 ? closest(want, Object.keys(apps), (k) => k, 0.8) : null);
         if (!key) {
           // not in the list: look it up among the installed apps, and always ask before launching it
           const found = access === "folders" ? null : await findInstalledApp(want);
@@ -518,8 +539,17 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         return await desk.click(args.x, args.y, args.button === "right" ? "right" : "left", !!args.double);
       case "click_on":
         return await desk.clickOn(String(args.name ?? ""));
-      case "show_numbers":
-        return await desk.showNumbers();
+      case "show_numbers": {
+        const r = await desk.showNumbers();
+        return args.ask && !/^(couldn|no )/i.test(r) ? "Which number?" : r;
+      }
+      case "pc_control": {
+        const a = args as MachineArgs;
+        const asks = MACHINE_ASKS[a.action];
+        const pilot = cfg.hands.pilot;
+        if (asks && !pilot?.dryRun && !(await ctx.approve(asks[0], asks[1], a.action === "empty_bin" ? "risky" : "normal"))) return "Okay, I left it.";
+        return await machine({ action: a.action, how: a.how, name: a.name ? String(a.name).slice(0, 80) : undefined, level: num(a.level), change: num(a.change) }, !!pilot?.dryRun);
+      }
       case "hide_numbers":
         return desk.hideNumbers();
       case "click_number": {
@@ -537,8 +567,21 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const list = await desk.listWindows();
         return list.length ? `Open now:\n${list.map((w) => `- ${w}`).join("\n")}` : "No windows are open.";
       }
-      case "switch_to_window":
-        return await desk.focusWindow(String(args.title ?? ""));
+      case "switch_to_window": {
+        const want = String(args.title ?? "").trim();
+        if (!want) return "Which window?";
+        const list = await windows().catch(() => []);
+        const [hit] = matchWindows(want, list);
+        if (hit) {
+          await desk.stepAside();
+          await bringFront(hit);
+          return `Switched to ${want}.`;
+        }
+        // not open yet: open it, if it's an app you have
+        const app = Object.keys(cfg.hands.apps).find((k) => k === want.toLowerCase());
+        if (app) return await runHand("open_app", { name: app }, ctx);
+        return await desk.focusWindow(want);
+      }
       case "clipboard": {
         if (args.action === "set") {
           await desk.setClipboard(String(args.text ?? ""));

@@ -71,7 +71,9 @@ export interface ToolContext {
 
 export function toolsFor(me: Character, onStage: Character[], memoryEnabled: boolean, handsEnabled = true): ToolDef[] {
   // whoever can tell the time can tell the weather (characters saved before it existed too)
-  const names = me.tools.includes("get_time") && !me.tools.includes("get_weather") ? [...me.tools, "get_weather"] : me.tools;
+  const names = me.tools.includes("get_time") && !me.tools.includes("get_weather") ? [...me.tools, "get_weather"] : [...me.tools];
+  // and whoever can turn the music up can turn the computer's volume to 40
+  if (names.includes("media_control") && !names.includes("pc_control")) names.push("pc_control");
   return names
     .filter((t) => (t in HAND_TOOLS ? handsEnabled : true))
     .filter((t) => (t === "handoff" || t === "consult" ? onStage.length > 1 : true))

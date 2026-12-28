@@ -24,6 +24,8 @@ export interface Task {
   action: { kind: "prompt"; text: string } | { kind: "workflow"; steps: WorkflowStep[] } | { kind: "say"; text: string };
   /** where the result goes */
   deliver: "inbox" | "speak" | "both";
+  /** a timer or an alarm rings as well as speaking */
+  ring?: "timer" | "alarm";
   createdAt: number;
   lastRun: number;
   nextRun: number;
@@ -50,7 +52,7 @@ export interface Loop {
 export interface Runner {
   prompt(characterId: string, text: string, label: string): Promise<string>;
   workflow(characterId: string, steps: WorkflowStep[], label: string): Promise<string>;
-  deliver(x: { title: string; body: string; characterId: string; source: string; speak: boolean; inbox: boolean }): void;
+  deliver(x: { title: string; body: string; characterId: string; source: string; speak: boolean; inbox: boolean; ring?: "timer" | "alarm" }): void;
   audit(name: string, args: unknown, result: string, ok: boolean): void;
 }
 
@@ -140,6 +142,7 @@ export class Automation {
 
   stop() {
     if (this.timer) clearInterval(this.timer);
+    if (this.next) clearTimeout(this.next);
     this.timer = null;
   }
 
@@ -167,6 +170,7 @@ export class Automation {
       schedule,
       action,
       deliver: ["inbox", "speak", "both"].includes(x.deliver) ? x.deliver : "inbox",
+      ...(x.ring === "timer" || x.ring === "alarm" ? { ring: x.ring } : {}),
       createdAt: existing?.createdAt ?? now,
       lastRun: existing?.lastRun ?? 0,
       nextRun: nextRun(schedule, now, 0),
@@ -176,6 +180,7 @@ export class Automation {
     if (existing) Object.assign(existing, t);
     else this.tasks.push(t);
     this.file.touch();
+    this.soon();
     return existing ?? t;
   }
 
@@ -252,7 +257,7 @@ export class Automation {
     if (!t.nextRun && t.schedule.kind === "once") t.enabled = false;
     this.file.touch();
     this.runner.audit(label, { schedule: t.schedule }, result, ok);
-    this.runner.deliver({ title: t.name, body: result, characterId: t.characterId, source: "task", speak: t.deliver !== "inbox", inbox: t.deliver !== "speak" });
+    this.runner.deliver({ title: t.name, body: result, characterId: t.characterId, source: "task", speak: t.deliver !== "inbox", inbox: t.deliver !== "speak", ...(t.ring ? { ring: t.ring } : {}) });
     return result;
   }
 
@@ -296,7 +301,20 @@ export class Automation {
       log.warn("automation:", (e as Error).message);
     } finally {
       this.busy = false;
+      this.soon();
     }
+  }
+
+  private next: NodeJS.Timeout | null = null;
+  /** The clock looks every 15 seconds; whatever is due before the next look gets a timer of its own, to the second. */
+  private soon() {
+    if (!this.timer) return;
+    const now = Date.now();
+    const due = Math.min(...this.tasks.filter((t) => t.enabled && t.nextRun > now && t.nextRun < now + 16_000).map((t) => t.nextRun));
+    if (!Number.isFinite(due)) return;
+    if (this.next) clearTimeout(this.next);
+    this.next = setTimeout(() => void this.tick(), due - now + 20);
+    this.next.unref?.();
   }
 
   flush() {

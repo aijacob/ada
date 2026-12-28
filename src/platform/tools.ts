@@ -44,8 +44,23 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
         in_minutes: { type: "number", description: "Minutes from now. Use this or time." },
         time: { type: "string", description: "HH:MM (24h): today, or tomorrow if that time has passed." },
         date: { type: "string", description: "YYYY-MM-DD, with time, for another day." },
+        alarm: { type: "boolean", description: "True for an alarm: it rings." },
       },
       required: ["text"],
+    },
+  },
+  reminders: {
+    name: "reminders",
+    description: "The reminders, timers and alarms already set: list them, say how long is left on a timer, or cancel one.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "timer", "cancel"] },
+        kind: { type: "string", enum: ["timer", "alarm", "reminder"] },
+        query: { type: "string", description: "For cancel: words from the reminder." },
+        all: { type: "boolean" },
+      },
+      required: ["action"],
     },
   },
   lists: {

@@ -458,7 +458,7 @@ function normMail(m: any): MailAccount | null {
 const ACTIONS = new Set([
   "say", "wait", "mood", "look", "find_files", "list_folder", "read_file", "open_file", "open_app", "open_url", "web_search",
   "read_webpage", "calendar", "check_email", "read_email", "send_email", "send_whatsapp", "system_info", "get_time", "get_weather",
-  "briefing", "get_news", "lists", "smart_home", "my_day", "set_reminder", "birthdays", "tell_joke", "my_server",
+  "briefing", "get_news", "lists", "smart_home", "my_day", "set_reminder", "birthdays", "tell_joke", "my_server", "pc_control",
 ]);
 
 function normContact(x: any): Contact | null {

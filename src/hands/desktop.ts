@@ -182,7 +182,7 @@ export function beginRun() {
 export const isStopped = () => !!state.stopped;
 
 /** Before every action: honour a stop, and in drive mode notice if the user moved the mouse. */
-function guard() {
+export function guard() {
   if (state.stopped) throw new Error(`${state.stopped} Say "carry on" when you want me to continue.`);
   const p = state.pilot;
   if (p.mode === "drive" && p.stopOnInput !== "off" && state.expect && state.hooks.pointer) {
@@ -206,7 +206,7 @@ const OS = process.platform;
 
 // ---------------------------------------------------------------- process helpers
 
-function exec(cmd: string, args: string[], o: { env?: Record<string, string>; input?: string; timeout?: number } = {}): Promise<string> {
+export function exec(cmd: string, args: string[], o: { env?: Record<string, string>; input?: string; timeout?: number } = {}): Promise<string> {
   return new Promise((ok, fail) => {
     let out = "";
     let err = "";
@@ -383,7 +383,7 @@ function psSlow(msg: string) {
 }
 
 /** PowerShell through the warm host, falling back to a fresh process if the host misbehaves. */
-const ps = async (script: string, env: Record<string, string> = {}, timeout?: number): Promise<string> => {
+export const ps = async (script: string, env: Record<string, string> = {}, timeout?: number): Promise<string> => {
   if (psHost.broken < 3) {
     try {
       return await psHost.run(script, env, timeout ?? 20000);
@@ -453,6 +453,7 @@ public static class AdaU {
     }, IntPtr.Zero);
     return string.Join("\\n", lines);
   }
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, UIntPtr e);
@@ -613,9 +614,9 @@ async function readScreen(withItems: boolean): Promise<string> {
 }
 
 /** Run AppleScript or JavaScript for Automation with arguments passed as argv. */
-const osa = (lines: string[], argv: string[] = [], js = false) => exec("osascript", [...(js ? ["-l", "JavaScript"] : []), ...lines.flatMap((l) => ["-e", l]), ...argv]);
+export const osa = (lines: string[], argv: string[] = [], js = false) => exec("osascript", [...(js ? ["-l", "JavaScript"] : []), ...lines.flatMap((l) => ["-e", l]), ...argv]);
 
-const has = async (bin: string) => {
+export const has = async (bin: string) => {
   try {
     await exec(OS === "win32" ? "where" : "which", [bin], { timeout: 4000 });
     return true;
@@ -891,7 +892,7 @@ async function movePointer(x: number, y: number) {
 }
 
 /** Dry run: fly the companion to the target and say what would happen. */
-function dry(what: string, at?: [number, number]): string {
+export function dry(what: string, at?: [number, number]): string {
   orb("guide", at, what);
   return `(Dry run) I would ${what}. Nothing was clicked or typed.`;
 }
@@ -1803,6 +1804,64 @@ export async function setClipboard(text: string): Promise<void> {
   else if (OS === "darwin") await exec("pbcopy", [], { input: text });
   else if (await has("wl-copy")) await exec("wl-copy", [], { input: text });
   else await exec("xclip", ["-selection", "clipboard"], { input: text });
+}
+
+/** In a terminal, Ctrl+C stops what's running: never press it there. */
+const TERMINAL = /^(?:windowsterminal|cmd|powershell|pwsh|conhost|wt|terminal|iterm2|alacritty|kitty|wezterm(?:-gui)?|gnome-terminal.*|konsole|xterm|mintty|putty)\t/i;
+
+/** The words selected in the app in front. The clipboard is put back the way it was. "" when nothing is selected. */
+export async function selection(): Promise<string> {
+  await aside();
+  if (OS === "linux") return (await exec("xclip", ["-selection", "primary", "-o"]).catch(() => exec("wl-paste", ["-p", "-n"]).catch(() => ""))).trim();
+  const front = OS === "win32" ? await ps("[AdaU]::Front()").catch(() => "") : await osa(['tell application "System Events" to name of first application process whose frontmost is true']).then((n) => `${n}\t`).catch(() => "");
+  if (TERMINAL.test(front) || (await focusedIsPassword())) return "";
+  if (OS === "win32")
+    return (
+      await ps(`Add-Type -AssemblyName System.Windows.Forms
+$old = $null; try { $old = Get-Clipboard -Raw } catch {}
+$n = [AdaU]::GetClipboardSequenceNumber(); $t = ''
+[System.Windows.Forms.SendKeys]::SendWait('^c')
+for ($i = 0; $i -lt 12; $i++) {
+  Start-Sleep -Milliseconds 50
+  if ([AdaU]::GetClipboardSequenceNumber() -ne $n) { Start-Sleep -Milliseconds 40; try { $t = Get-Clipboard -Raw } catch {}; if ($old) { Set-Clipboard -Value $old }; break }
+}
+$t`)
+    ).trim();
+  const old = await exec("pbpaste", []).catch(() => "");
+  const mark = `ada-${Date.now()}`;
+  await exec("pbcopy", [], { input: mark });
+  await osa(['tell application "System Events" to keystroke "c" using command down']);
+  await new Promise((r) => setTimeout(r, 250));
+  const got = await exec("pbpaste", []).catch(() => "");
+  await exec("pbcopy", [], { input: old });
+  return got === mark ? "" : got.trim();
+}
+
+/** Put words where the cursor (or the selection) is, by pasting: line breaks stay line breaks. */
+export async function pasteText(text: string): Promise<string> {
+  if (state.pilot.dryRun) return dry(`paste ${text.length} characters`);
+  guard();
+  if (await focusedIsPassword()) throw new Error("the box in front is a password field");
+  if (OS === "win32")
+    await ps(
+      `Add-Type -AssemblyName System.Windows.Forms
+$old = $null; try { $old = Get-Clipboard -Raw } catch {}
+Set-Clipboard -Value $env:ADA_TEXT
+Start-Sleep -Milliseconds 80
+[System.Windows.Forms.SendKeys]::SendWait('^v')
+Start-Sleep -Milliseconds 300
+if ($old) { Set-Clipboard -Value $old }`,
+      { ADA_TEXT: text.replace(/\r?\n/g, "\r\n") },
+    );
+  else {
+    const old = await getClipboard().catch(() => "");
+    await setClipboard(text);
+    if (OS === "darwin") await osa(['tell application "System Events" to keystroke "v" using command down']);
+    else await exec("xdotool", ["key", "ctrl+v"]);
+    await new Promise((r) => setTimeout(r, 300));
+    if (old) await setClipboard(old).catch(() => {});
+  }
+  return "Pasted.";
 }
 
 export async function media(action: string): Promise<string> {

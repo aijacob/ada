@@ -43,6 +43,8 @@ export function speakResult(name: string, result: string): string {
     case "open_app":
     case "open_url":
       return /^Opened/.test(result) ? "[[gesture:nod]] Done. It's open." : result;
+    case "press_keys":
+      return /^Pressed/.test(result) ? "Done." : result.split("\n")[0];
     // these say their first paragraph; the rest is for the screen
     case "lists":
     case "briefing":

@@ -206,7 +206,7 @@ export function startServer(o: ServerOptions) {
       workflow: (id, steps, label) => cortex.runWorkflow(id, steps, label),
       deliver: (x) => {
         if (x.inbox) inbox.add({ source: x.source, title: x.title, body: x.body, characterId: x.characterId });
-        broadcastAll({ type: "notice", characterId: x.characterId, title: x.title, text: x.body, speak: x.speak });
+        broadcastAll({ type: "notice", characterId: x.characterId, title: x.title, text: x.body, speak: x.speak, ...(x.ring ? { ring: x.ring } : {}) });
         if (x.speak || x.inbox) toPhone(x.title, x.body);
       },
       audit: (name, args, result, ok) => audit.record({ kind: "automation", actor: "scheduler", name, args, result, ok }),

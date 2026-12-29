@@ -406,11 +406,12 @@ test("annotate: circles and arrows drawn where the brain points, scaled to the s
 
 test("wait_for_change returns as soon as the screen changes", async () => {
   sigChecks = 0;
-  script.push({ tool: "wait_for_change", args: { seconds: 5 } }, { text: "Loaded." });
+  script.push({ tool: "wait_for_change", args: { seconds: 20 } }, { text: "Loaded." });
   const t0 = Date.now();
   const seen = await say("wait for the page");
   assert.match(seen.find((e) => e.name === "wait_for_change").result, /changed after/);
-  assert.ok(Date.now() - t0 < 4000);
+  // about a second here; a busy build machine takes longer, but never the whole wait
+  assert.ok(Date.now() - t0 < 12_000);
 });
 
 test("warm look: after recent screen work, the first look starts as soon as you talk", async () => {

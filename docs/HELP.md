@@ -217,9 +217,9 @@ Settings › Voice › Language: English, Deutsch or العربية. ADA listens
 When ADA's full window isn't in front, she and her cat live along the bottom of the screen. Clicks go through everywhere except on the two of them.
 Point at her and she looks at you; click her, or pick her up and put her down anywhere, also on another screen. Stroke the cat. Move the mouse quickly along the floor and the cat hunts it. Double-click ADA to open her window.
 When nobody needs her she has her own corner: a beanbag, where she plays on her games console, reads, draws, listens to music, has a coffee, or strokes the cat. Drag it along the floor, or change its colour with a right-click.
-Say "wave", "dance", "twirl", "jump", "sit down", "take a nap", "come here", "go for a walk", "play with your cat", "blow me a kiss", "cheer me up". Ask for a face: "make a scared face", "look smug", "wink at me".
+Say "wave", "dance", "twirl", "jump", "sit down", "take a nap", "come here", "go for a walk", "play with your cat", "blow me a kiss", "cheer me up". Ask for a face: "make a scared face", "look smug", "wink at me". Or for her hands: "give me a thumbs up", "show me a peace sign", "okay sign", "count on your fingers", "wiggle your fingers".
 Give her something to do: "play your game", "read your book", "check your phone", "play the ukulele", "put your headphones on", "have a coffee", "put that away", or right-click, "Give her something".
-When she talks, her mouth makes the sounds she is saying: her own voice tells her exactly when each one comes. Her hands talk along, and rest when she pauses. The way she stands, waves, laughs, walks and dances was recorded from real people.
+When she talks, her mouth makes the sounds she is saying: her own voice tells her exactly when each one comes. Her hands talk along, and rest when she pauses. The way she stands, waves, laughs, walks and dances was recorded from real people, and every finger bends by itself.
 Right-click for her size, how much she walks, the cat, and Hide. The tray menu has "ADA on the desktop" to bring her back.
 Your own drawings: right-click, "Use my own sprite pack", and choose a folder of PNG frames. Shimeji-style packs (shime1.png and on) work as they are, or name the frames stand, walk1, walk2, sit, sleep, drag.
 

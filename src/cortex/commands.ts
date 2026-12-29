@@ -55,6 +55,11 @@ const GESTURE: [RegExp, string, string][] = [
   [/^(?:please )?(?:pet|stroke|play with) (?:the |your )?cat\b/, "cat", "Come here, you."],
   [/^(?:please )?shrug\b/, "shrug", "Like this."],
   [/^(?:please )?(?:salute)\b/, "salute", "Yes, chief."],
+  [/^(?:please )?(?:(?:give me|show me|do) (?:a |the )?)?thumbs? up$/, "thumbs", "All good."],
+  [/^(?:please )?(?:(?:give me|show me|make|do) (?:a |the )?)?(?:peace|victory)(?: sign)?$/, "peace", "Peace."],
+  [/^(?:please )?(?:(?:give me|show me|make|do) (?:an |the )?)?(?:okay|ok) sign$/, "okay", "Perfect."],
+  [/^(?:please )?(?:wiggle|move) your fingers$/, "wiggle", "All ten of them."],
+  [/^(?:please )?count (?:to three|on your fingers)$/, "count", "One, two, three."],
 ];
 
 /** "Make a scared face", "look smug", "wink at me": the word, her face for it, and what she says. */

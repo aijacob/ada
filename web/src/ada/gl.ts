@@ -3,6 +3,8 @@
  * squares that bends with the bones under it. One drawing pass, a few thousand points, so she
  * costs the computer next to nothing.
  */
+import type { HandMeta } from "./fingers";
+
 export type M = [number, number, number, number, number, number];
 export const ONE: M = [1, 0, 0, 1, 0, 0];
 /** p after q */
@@ -31,7 +33,7 @@ export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Her painted expressions on one net: see mask.ts. */
 export interface MaskMeta { names: string[]; size: [number, number]; tris: number; extra: Record<string, [number, number, number, number]>; iris: number; up: number[]; low: number[]; eyes: Record<"L" | "R", [number[], number[]]>; oval: number[]; turn: [number[], number[]] }
-export interface Sheet { size: [number, number]; parts: Record<string, [number, number, number, number, number, number, number, string]>; /** her face: the net all her expressions share */ face: MaskMeta }
+export interface Sheet { size: [number, number]; parts: Record<string, [number, number, number, number, number, number, number, string]>; /** her face: the net all her expressions share */ face: MaskMeta; /** her hand: joints and what they turn about */ hand: HandMeta }
 
 /** Which bones a point listens to, and how much. */
 export type Weigh = (x: number, y: number) => [number, number][];
@@ -150,7 +152,7 @@ export class Painter {
   private soft: { w: number; h: number; t: WebGLTexture[]; f: WebGLFramebuffer[] } | null = null;
   private vbo!: WebGLBuffer;
   constructor(readonly canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: "low-power", depth: false, stencil: false });
+    const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: "low-power", depth: false, stencil: false });
     if (!gl) throw new Error("this window can't draw her (no WebGL)");
     this.gl = gl;
     const sh = (type: number, src: string) => {

@@ -101,10 +101,11 @@ While her full window is away, ADA and her cat live just above your taskbar. The
 - **A place of her own.** A beanbag in the corner, for when nobody needs her. She plays on her games console, reads, draws, works on her laptop, plays the ukulele, listens to music, has a coffee, or strokes the cat. Drag the beanbag along the floor, change its colour, or give her something to do.
 - **A real face.** Fifteen painted expressions on one net of 468 points, so one melts into the next instead of replacing it: brows, lids and mouth each go their own way. Lids come down over real eyes with their lashes on, and the eyes jump and rest the way eyes do. Her voice model tells her how long it holds each sound, so lips close on *m*, *b* and *p* when you hear them, and sad words don't come out of a grin.
 - **She moves like a person,** because people showed her how. Standing about, waving, laughing, shrugging, dancing, walking, and what her hands do while she talks come from recordings of real people. Her hands follow her voice and rest when it pauses.
+- **Hands with fingers.** Sixteen joints in each, bent and lit fresh for every picture. She points, counts, makes a peace sign, gives you a thumbs up, taps her phone, types, presses the buttons of her games console and strums the ukulele, and her fingers trail a little when her arm swings.
 - **She looks after you.** A glass of water, a proper break, eyes off the screen, bed. She counts the time you're really at the computer, waits while you're in a call or have something full screen, and shows it herself: "Stretch with me" and she does.
 - **She follows you.** With the camera on she keeps her eyes on you and comes over to your side of the screen.
 - **Play with them.** Point at her and she looks at you; pick her up and put her down anywhere, also on another screen; stroke the cat; move the mouse quickly along the floor and the cat hunts it. Double-click ADA for her window, right-click for the rest.
-- **Say it**: "wave", "dance", "go to your beanbag", "play your game", "read your book", "play the ukulele", "take a nap", "come here", "play with your cat", "make a scared face", "wink at me".
+- **Say it**: "wave", "dance", "go to your beanbag", "play your game", "read your book", "play the ukulele", "take a nap", "come here", "play with your cat", "make a scared face", "wink at me", "give me a thumbs up", "wiggle your fingers".
 - **Or use your own drawings**: a folder of PNG frames, Shimeji-style packs included.
 
 <p align="center"><img src="docs/screenshots/moving.webp" width="560" alt="ADA in motion: she waves, talks with her hands, walks along the taskbar and dances"></p>
@@ -542,7 +543,7 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 ```bash
 npm run dev:web     # Vite with hot reload on :5173 (start the server with npm run dev)
-npm test            # 300 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
+npm test            # 301 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
                     # companion side, the learning network, skills, helpers, the world, the home,
                     # full server e2e, and everything that talks to the outside (tool servers,
                     # Home Assistant, Telegram, Discord) against a stand-in of its own
@@ -589,7 +590,7 @@ The mark is the orb ADA is born from: a spiral of violet and gold around a white
 
 ## License
 
-MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. Hands, faces and what a camera sees are read by [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its models (Apache-2.0); things in pictures by [RF-DETR](https://huggingface.co/onnx-community/rfdetr_small-ONNX) and [SigLIP 2](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX) (Apache-2.0) through [transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0), with names drawn in part from [LVIS](https://www.lvisdataset.org) (CC BY 4.0); described and read by [Qwen3-VL](https://ollama.com/library/qwen3-vl) (Apache-2.0) when you fetch it. How ADA moves was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), a database created with funding from NSF EIA-0196217, in Bruce Hahne's BVH conversion; both are free to use for anything.
+MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. The shape of the desktop ADA's hands comes from the same place. Hands, faces and what a camera sees are read by [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its models (Apache-2.0); things in pictures by [RF-DETR](https://huggingface.co/onnx-community/rfdetr_small-ONNX) and [SigLIP 2](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX) (Apache-2.0) through [transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0), with names drawn in part from [LVIS](https://www.lvisdataset.org) (CC BY 4.0); described and read by [Qwen3-VL](https://ollama.com/library/qwen3-vl) (Apache-2.0) when you fetch it. How ADA moves was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), a database created with funding from NSF EIA-0196217, in Bruce Hahne's BVH conversion; both are free to use for anything.
 
 **Not under the MIT license:** the folders `src/ollie` and `web/src/ollie` (someone to talk to) are © Athul Iyju Jacob, all rights reserved: you may read them and run them inside ADA, not use them elsewhere ([terms](src/ollie/LICENSE)). The painted ADA and her cat (`web/public/ada`), the ADA name and the logo belong to the author too.
 

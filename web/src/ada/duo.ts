@@ -6,7 +6,7 @@
 import { clamp, mix, Painter, Spring, step, type Sheet, type Soft } from "./gl";
 import { CAT_BOX, SIDE, type Look } from "./face";
 import { ACTS, FACES, feel, LIVELY, MOODS, parts, type Face, type Puff } from "./acts";
-import { blend, drift, Moves, Standing, Talking, type Moment } from "./moves";
+import { blend, drift, Moves, Standing, Talking, type Moment, type Way } from "./moves";
 import { CYCLE, Her, STAND, TALL, type Pose } from "./her";
 import { Cat } from "./cat";
 import { drink, NUDGES, PASTIMES, pastime, type Pastime, type Where } from "./things";
@@ -57,12 +57,12 @@ const POKE = ["Boop!", "Hey!", "That tickles.", "Yes?", "What's up?"];
 const MANY = ["Okay, okay!", "I'm getting dizzy...", "Stop, haha!"];
 const BACK = ["Oh, hello!", "Hi there!", "Need me?"];
 /** where her hands rest while she stands about: mostly at her sides, sometimes like this */
-const HANDS: (Partial<Pose> | null)[] = [
+const ARMS: (Partial<Pose> | null)[] = [
   null,
-  { s1: 45, e1: -93, h1: -12 },
+  { s1: 45, e1: -93, h1: -12, r1: 10 },
   null,
   { s1: 15, e1: -98, f1: 1, s2: 17, e2: -91, f2: 1 },
-  { s2: 45, e2: -93, h2: -12 },
+  { s2: 45, e2: -93, h2: -12, r2: 10 },
 ];
 const MEOW = ["Meow.", "Mrrp?", "Mew!"];
 
@@ -93,7 +93,7 @@ export class Duo {
   private falling = false;
   private speed = 0;
   private goal: { x: number; then?: () => void; run?: boolean } | null = null;
-  private act: { name: string; at: number; long: number; puffs: number; yaw0: number; real?: string; mirrored?: boolean; then?: () => void } | null = null;
+  private act: { name: string; at: number; long: number; puffs: number; yaw0: number; real?: string; mirrored?: boolean; way: Way; then?: () => void } | null = null;
   private rest: Rest = "stand";
   private restUntil = 0;
   private nap = false;
@@ -151,7 +151,7 @@ export class Duo {
     const faces = new Image(), net = await (await fetch(o.base + "face.bin")).arrayBuffer();
     faces.src = o.base + "faces.webp";
     await faces.decode();
-    const moves = new Moves(await (await fetch(o.base + "moves.json")).json(), await (await fetch(o.base + "moves.bin")).arrayBuffer());
+    const hand = await (await fetch(o.base + "hand.bin")).arrayBuffer(), moves = new Moves(await (await fetch(o.base + "moves.json")).json(), await (await fetch(o.base + "moves.bin")).arrayBuffer());
     let bag: HTMLImageElement | null = null;
     if (o.bag) {
       bag = new Image();
@@ -163,17 +163,17 @@ export class Duo {
     const things = new Image();
     things.src = o.base + "things.webp";
     const held = await things.decode().then(() => things, () => null);
-    return new Duo(o, sheet, art, faces, net, moves, bag, held);
+    return new Duo(o, sheet, art, faces, net, hand, moves, bag, held);
   }
 
-  private constructor(private o: DuoOptions, sheet: Sheet, art: HTMLImageElement, faces: HTMLImageElement, net: ArrayBuffer, private moves: Moves, bag: HTMLImageElement | null, private things: HTMLImageElement | null) {
+  private constructor(private o: DuoOptions, sheet: Sheet, art: HTMLImageElement, faces: HTMLImageElement, net: ArrayBuffer, hand: ArrayBuffer, private moves: Moves, bag: HTMLImageElement | null, private things: HTMLImageElement | null) {
     this.p = new Painter(this.canvas);
     const k = 1.5, fw = Math.ceil(SIDE.box[2] * k) + 8;
     const f = (this.faceCanvas = document.createElement("canvas"));
     f.width = fw + 4 + Math.ceil(CAT_BOX[2] * k);
     f.height = Math.ceil(Math.max(SIDE.box[3], CAT_BOX[3]) * k) + 8;
     const g = f.getContext("2d")!;
-    this.her = new Her(sheet, art, net, moves, g, k);
+    this.her = new Her(sheet, art, net, hand, moves, g, k);
     this.standing = new Standing(moves);
     this.talking = new Talking(moves);
     this.cat = new Cat(sheet, g, k, fw + 4);
@@ -290,7 +290,7 @@ export class Duo {
     this.rest = "stand";
     this.goal = null;
     const real = a.real && pick(a.real);
-    this.act = { name, at: this.now, long: real ? this.moves.long(real) : a.long, puffs: 0, yaw0: this.her.yaw.x, real, mirrored: Math.random() < 0.4, then };
+    this.act = { name, at: this.now, long: real ? this.moves.long(real) : a.long, puffs: 0, yaw0: this.her.yaw.x, real, mirrored: Math.random() < 0.4, way: {}, then };
     if (name === "hairflip") setTimeout(() => (this.her.ruffle = 2.4), 560);
     return true;
   }
@@ -663,6 +663,8 @@ export class Duo {
     const t = this.now, H = this.H, her = this.her, still = this.o.still?.() ?? false;
     her.holds = "";
     her.grip = null;
+    her.hands = [null, null];
+    her.way = "easy";
     // the ledge moves with the window, and so does she
     const ledge = r.ledge, onLedge = this.rest === "edge" && ledge;
     if (this.held?.moved && this.held.who === "her") {
@@ -741,10 +743,14 @@ export class Duo {
         } else {
           // she comes to it from how she stands, and goes back to that
           const w = long ? step(0, 0.3, el) * (1 - step(long - 0.42, long, el)) : step(0, 0.3, el);
-          if (act.real) (pose = blend(stand(), this.moves.at(act.real, el, act.mirrored), w)), (recorded = true);
+          if (act.real) (pose = blend(stand(), this.moves.at(act.real, el, act.mirrored), w, act.way)), (recorded = true);
           else {
             const base = stand();
-            pose = blend(base, { ...base, ...(a.pose?.(el, u) ?? {}) }, w);
+            pose = blend(base, { ...base, ...(a.pose?.(el, u) ?? {}) }, w, act.way);
+          }
+          if (a.hands && w > 0.2) {
+            const [one, two] = typeof a.hands === "function" ? a.hands(el, u) : a.hands;
+            her.hands = act.real && act.mirrored ? [two, one] : [one, two];
           }
           stiff = a.stiff ?? 95;
           yaw = a.yaw ?? pose.yaw ?? 0;
@@ -765,7 +771,8 @@ export class Duo {
         const heard = her.talk ? clamp(her.look.mouth.o * 1.9 + her.look.mouth.up * 0.3) : 0.6, lively = LIVELY[t < this.mood.until ? this.mood.face : "smile"] ?? 0.7;
         this.voice += (heard - this.voice) * (1 - Math.exp(-dt / 0.13));
         const hands = this.talking.go(dt, this.voice, lively), base = stand();
-        pose = blend(base, { ...hands.pose, hip: mix(base.hip ?? 0, hands.pose.hip ?? 0, 0.5), low: base.low }, hands.w);
+        her.way = this.talking.way;
+        pose = blend(base, { ...hands.pose, hip: mix(base.hip ?? 0, hands.pose.hip ?? 0, 0.5), low: base.low }, hands.w, (this.turned = hands.w < 0.02 ? {} : this.turned));
         // her head marks what matters
         pose.nod = (pose.nod ?? 0) + this.voice * 0.55 * lively;
         pose.shrug = (pose.shrug ?? 0) + this.voice * 0.1;
@@ -820,13 +827,14 @@ export class Duo {
       return { pose: { floor: 1, reach: petting ? 0.62 + Math.sin(t * 3.2) * 0.13 : 0, tilt: petting ? 7 : 2 + sway * 2, lean: sway * 0.8 }, yaw: this.sideDir * 92, stiff: 55 };
     }
     // standing, looking about, her weight now on one leg and now on the other
-    if (t > this.stanceUntil) (this.stance = Math.floor(Math.random() * HANDS.length)), (this.stanceUntil = t + rnd(7, 16)), (this.stanceAt = t);
+    if (t > this.stanceUntil) (this.stance = Math.floor(Math.random() * ARMS.length)), (this.stanceUntil = t + rnd(7, 16)), (this.stanceAt = t);
     const st = stand(), held = this.withFront(t, { hip: st.hip, lean: (st.lean ?? 0) * 0.6, tilt: st.tilt, look: st.look, wide: st.wide, k1: st.k1, k2: st.k2, low: st.low, s2: 6, e2: -10 }, 0);
     if (this.her.holds) return { pose: { ...held, hip: st.hip }, yaw: 0, stiff: 60 };
-    const hands = HANDS[this.stance], w = hands ? step(0, 0.9, t - this.stanceAt) * (1 - step(this.stanceUntil - 0.7, this.stanceUntil, t)) : 0;
+    const hands = ARMS[this.stance], w = hands ? step(0, 0.9, t - this.stanceAt) * (1 - step(this.stanceUntil - 0.7, this.stanceUntil, t)) : 0;
     return { pose: hands ? blend(st, { ...st, u1: 0, l1: 0, u2: 0, l2: 0, ...hands }, w) : st, yaw: this.gazeYaw + (this.gazeYaw ? 0 : (st.yaw ?? 0)), stiff: 60, recorded: true };
   }
   private stanceAt = 0;
+  private turned: Way = {};
 
   /** What is in her hands, or on her ears. */
   get busyWith() {
@@ -894,6 +902,7 @@ export class Duo {
     this.her.holds = p.art[0];
     const f = p.front!(el, 0);
     this.her.grip = f.grip;
+    this.her.hands = f.grip.hands ?? p.fingers?.(el) ?? ["hold", "hold"];
     if (a.kind !== "water") return { pose: { ...this.her.hold(f.grip), ...f.pose }, yaw: 0, stiff: 60 };
     // first held up to you, then she has some herself
     const out = 1 - step(4.2, 4.9, el % 12) + step(11.3, 12, el % 12), sip = drink(clamp((el % 12) - 5.4, 0, 6)), bob = Math.sin(el * 2.1) * 3, h = this.her.hold(sip.grip);
@@ -912,6 +921,7 @@ export class Duo {
     const u = this.busy(t) ?? pastime("easy")!;
     her.holds = this.usingArt;
     this.moments(t, u);
+    if (u.art.length) her.hands = u.side?.(t) ?? ["hold", "hold"];
     const pose = u.bag(t);
     if (u.id === "lap" && this.petOn && this.up > 0.9) {
       // the cat has come up, and gets stroked
@@ -933,6 +943,7 @@ export class Duo {
     }
     const f = u.front?.(t, lap);
     if (!f) return base;
+    this.her.hands = f.grip.hands ?? u.fingers?.(t) ?? ["hold", "hold"];
     this.her.grip = f.grip;
     return { ...base, ...this.her.hold(f.grip), ...f.pose, hip: base.hip ?? 0 };
   }

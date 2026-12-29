@@ -4,6 +4,7 @@
  * for her from the side (she sits in the beanbag) and from the front (what you see is its back).
  */
 import type { Face } from "./acts";
+import { moved, type HandLike } from "./fingers";
 import type { Pose } from "./her";
 import { mix, step } from "./gl";
 
@@ -13,7 +14,7 @@ export const THINGS_SIZE: [number, number] = [1024, 843];
 
 export type Where = "bag" | "floor" | "edge" | "stand";
 /** How she holds it from the front: the middle of the thing, and where each wrist goes (all on her chest, in painting pixels). */
-export interface Grip { at: [number, number]; w1: [number, number]; w2: [number, number]; h1?: number; h2?: number; tilt?: number; size?: number; flip?: boolean; /** drawn over her hands instead of under them */ over?: boolean }
+export interface Grip { at: [number, number]; w1: [number, number]; w2: [number, number]; h1?: number; h2?: number; /** forearms rolled and wrists bent, when it isn't the usual way */ r1?: number; b1?: number; r2?: number; b2?: number; /** what her fingers do */ hands?: [HandLike, HandLike]; /** fingers behind it, thumbs in front */ wrap?: boolean; tilt?: number; size?: number; flip?: boolean; /** drawn over her hands instead of under them */ over?: boolean }
 export interface Pastime {
   id: string;
   label: string;
@@ -24,6 +25,10 @@ export interface Pastime {
   where: Where[];
   /** lying in the bag */
   bag: (t: number) => Partial<Pose>;
+  /** what her fingers do with it: the right hand, the left */
+  fingers?: (t: number) => [HandLike, HandLike];
+  /** the same in the beanbag, where you see the back of her right hand */
+  side?: (t: number) => [HandLike, HandLike];
   /** seen from the front: t seconds, and how far down her lap is (0 standing, 1 sitting) */
   front?: (t: number, lap: number) => { grip: Grip; pose?: Partial<Pose> };
   face?: (t: number) => Face;
@@ -49,52 +54,70 @@ const drinkBag = (t: number): Partial<Pose> => {
 };
 const drinking = (t: number): Face => (sips(t) > 0.5 ? { open: 0.2, mouth: { o: 0.08, r: 0.9 } } : { lips: { content: 0.8, smile: 0.2 } });
 
+/** Hands on either side of a thing she looks at: you see its back, and her fingers lying on it. */
+const SIDES: Partial<Grip> = { r1: 60, r2: 60, b1: 52, b2: 52 };
+/** 0 to 1 and back, quickly, now and then: a key, a button, a string */
+const tap = (t: number, pace: number, k: number) => Math.max(0, S(t * pace + k) * S(t * pace * 0.37 + k * 2.3)) ** 2;
+/** Typing: every finger comes down in its own time. */
+const keys = (t: number, k: number): HandLike => moved("easy", [1, 26 * tap(t, 9.1, k), 12], [2, 26 * tap(t, 7.7, k + 1.4), 10], [3, 24 * tap(t, 8.3, k + 2.9), 8], [4, 20 * tap(t, 6.1, k + 4.2), 6], [0, 10 * tap(t, 3.1, k + 5), 0]);
+
 export const PASTIMES: Pastime[] = [
   {
     id: "console", label: "Games console", art: ["console"], often: 3.4, where: ["bag", "floor", "edge"], eyes: true,
+    fingers: (t) => [moved("easy", [0, 14 * tap(t, 8.3, 0) - 10, 22 * tap(t, 8.3, 0), 8 * S(t * 3.1)], [1, 14 + 16 * tap(t, 5.1, 2), 14], [2, 10, 10], [3, 8, 8], [4, 8, 6]), moved("easy", [0, 14 * tap(t, 9.7, 1) - 10, 22 * tap(t, 9.7, 1), 8 * S(t * 2.3)], [1, 14 + 16 * tap(t, 4.3, 5), 14], [2, 10, 10], [3, 8, 8], [4, 8, 6])],
+    side: (t) => [moved("hold", [0, 16 * tap(t, 8.3, 0), 18 * tap(t, 8.3, 0)], [1, 14 * tap(t, 5.1, 2), 0]), "hold"],
     // thumbs going, leaning into the corners
     bag: (t) => ({ bag: 1, s1: 50 + S(t * 1.1) * 2, e1: 62 + S(t * 7.3) * 1.5, h1: 8 + S(t * 9.1) * 4, s2: 45, e2: 66, tilt: 8 + S(t * 1.1) * 3, nod: 1 }),
-    front: (t, lap) => ({ grip: two([362 + S(t * 1.1) * 7, mix(700, 655, lap)], 122, 12, { h1: -6 + S(t * 8.3) * 4, h2: -6 + S(t * 9.7) * 4, tilt: S(t * 1.1) * 5 }), pose: { nod: 1.7, tilt: S(t * 1.1) * 3.2, lean: S(t * 1.1) * 1.6 } }),
+    front: (t, lap) => ({ grip: two([362 + S(t * 1.1) * 7, mix(700, 655, lap)], 132, 16, { ...SIDES, h1: -14 + S(t * 8.3) * 3, h2: -14 + S(t * 9.7) * 3, tilt: S(t * 1.1) * 5 }), pose: { nod: 1.7, tilt: S(t * 1.1) * 3.2, lean: S(t * 1.1) * 1.6 } }),
     face: (t) => (S(t * 0.37) > 0.55 ? { top: { angry: 0.45, smile: 0.55 }, lips: { confused: 0.55, surprised: 0.25, content: 0.2 } } : { top: { angry: 0.25, smile: 0.75 }, lips: { content: 0.6, confused: 0.4 } }),
     moment: [{ face: "grin", say: ["Yes! New high score!", "Got it!", "Level up!"], puff: "spark" }, { face: "worried", say: ["Nooo, so close.", "One more try."] }],
   },
   {
     id: "phone", label: "Phone", art: ["phone"], often: 3, where: ["bag", "floor", "edge", "stand"], eyes: true,
+    fingers: (t) => ["easy", moved("easy", [0, 16 * step(0.3, 0.9, S(t * 1.9)) - 10, 16 * step(0.3, 0.9, S(t * 1.9)), 6]) ],
+    side: (t) => [moved("hold", [0, 18 * step(0.3, 0.9, S(t * 1.9)), 14 * step(0.3, 0.9, S(t * 1.9))]), "hold"],
     bag: (t) => { const up = step(0.92, 0.99, S(t * 0.31)); return { bag: 1, s1: 52, e1: 62 + S(t * 5.2) * 1.2, h1: 6 + S(t * 6.1) * 3, s2: 46, e2: 66, tilt: 7 - up * 9 + S(t * 0.8), nod: 1 - up }; },
-    front: (t, lap) => ({ grip: two([362, mix(660, 640, lap)], 60, 58, { h1: 4 + S(t * 6.1) * 3, h2: 4 + S(t * 7.7) * 4 }), pose: { nod: 1.6, tilt: 3 + S(t * 0.5) * 1.6 } }),
+    front: (t, lap) => ({ grip: two([362, mix(660, 640, lap)], 84, 40, { ...SIDES, h1: -24, h2: -24 + S(t * 1.9) * 3 }), pose: { nod: 1.6, tilt: 3 + S(t * 0.5) * 1.6 } }),
     face: (t) => (S(t * 0.29) > 0.6 ? { as: "smile", blush: 0.2 } : { lips: "content" }),
     moment: [{ face: "laugh", say: ["Haha, this cat video!", "Hehe."] }, { face: "love", say: ["Aww, look at this one."], puff: "heart" }],
   },
   {
     id: "book", label: "Book", art: ["book", "book2", "book3"], often: 3.2, where: ["bag", "floor", "edge"], eyes: true,
+    fingers: (t) => { const page = Math.max(0, S(t * 0.42) - 0.93) * 14; return ["flat", moved("flat", [1, 26 * page, 20 * page], [2, 20 * page, 16 * page])]; },
     bag: (t) => { const page = Math.max(0, S(t * 0.42) - 0.93) * 14; return { bag: 1, s1: 56 - page * 8, e1: 58 + page * 12, h1: 4, s2: 50, e2: 64, tilt: 5 + S(t * 0.35) * 1.4, nod: 0.9 }; },
-    front: (t, lap) => { const page = Math.max(0, S(t * 0.42) - 0.93) * 14; return { grip: two([362, mix(690, 640, lap)], 108, 62, { h1: 10, h2: 10 + page * 26, tilt: S(t * 0.4) * 1.2 }), pose: { nod: 1.6, tilt: S(t * 0.33) * 2.4 } }; },
+    front: (t, lap) => { const page = Math.max(0, S(t * 0.42) - 0.93) * 14; return { grip: two([362, mix(690, 640, lap)], 136, 36, { ...SIDES, h1: -24, h2: -24 + page * 34, tilt: S(t * 0.4) * 1.2 }), pose: { nod: 1.6, tilt: S(t * 0.33) * 2.4 } }; },
     face: (t) => ({ gx: S(t * 1.25) * 0.4, gy: 0.75, open: 0.86, lips: S(t * 0.21) > 0.4 ? { content: 0.7, smile: 0.3 } : { content: 0.8, confused: 0.2 } }),
     moment: [{ face: "surprised", say: ["Ooh, plot twist."] }, { face: "tender", say: ["This is such a good chapter."] }],
   },
   {
     id: "tablet", label: "Drawing tablet", art: ["tablet"], often: 1.8, where: ["bag", "floor"], eyes: true,
+    fingers: (t) => ["flat", moved("flat", [1, 6 * S(t * 3.7), 5 * S(t * 4.9)])],
     bag: (t) => ({ bag: 1, s1: 46 + S(t * 2.3) * 2, e1: 64 + S(t * 3.7) * 4, h1: 8 + S(t * 4.9) * 6, s2: 44, e2: 66, tilt: 8 + S(t * 0.6) * 2, nod: 1 }),
-    front: (t) => ({ grip: { at: [352, 650], w1: [252, 694], w2: [mix(420, 452, S(t * 2.3) * 0.5 + 0.5), 676 + S(t * 3.7) * 12], h1: 14, h2: 24 + S(t * 4.9) * 8, tilt: -4 }, pose: { nod: 1.7, tilt: 4 + S(t * 0.6) * 2 } }),
+    front: (t) => ({ grip: { at: [352, 650], w1: [226, 676], w2: [492 + S(t * 2.3) * 5, 676 + S(t * 3.7) * 5], ...SIDES, h1: -14, h2: -20 + S(t * 4.9) * 4, tilt: -4 }, pose: { nod: 1.7, tilt: 4 + S(t * 0.6) * 2 } }),
     face: (t) => (S(t * 0.33) > 0.3 ? { open: 0.88, top: { angry: 0.2, smile: 0.8 }, lips: { skeptical: 0.6, confused: 0.4 } } : { lips: "content" }),
     moment: [{ face: "happy", say: ["I drew the cat!"], puff: "heart" }],
   },
   {
     id: "laptop", label: "Laptop", art: ["laptop"], often: 1.4, where: ["bag", "floor"], eyes: true,
-    bag: (t) => ({ bag: 1, s1: 26, e1: 34 + S(t * 8.3) * 2, h1: 2 + S(t * 11.1) * 7, s2: 18, e2: 38, tilt: 6 + S(t * 0.5), nod: 0.9 }),
+    fingers: (t) => [keys(t, 0), keys(t, 7)],
+    side: (t) => [keys(t, 0), keys(t, 7)],
+    bag: (t) => ({ bag: 1, s1: 30, e1: 10 + S(t * 8.3) * 1.2, h1: -12, b1: 14, s2: 26, e2: 8, h2: -10, b2: 14, tilt: 6 + S(t * 0.5), nod: 0.9 }),
     front: (t) => ({ grip: { at: [362, 628], w1: [286, 652 + S(t * 9.1) * 4], w2: [438, 652 + S(t * 10.7) * 4], h1: 4, h2: 4, over: true }, pose: { nod: 1.5, tilt: S(t * 0.5) * 2 } }),
     face: () => ({ open: 0.92, top: { angry: 0.18, smile: 0.82 }, lips: { content: 0.7, confused: 0.3 } }),
     moment: [{ face: "happy", say: ["And... send.", "It works!"], puff: "spark" }],
   },
   {
     id: "cube", label: "Puzzle cube", art: ["cube"], often: 1.4, where: ["bag", "floor", "edge", "stand"], eyes: true,
+    fingers: (t) => [moved("pinch", [1, 12 * S(t * 4.3), 0], [2, 10 * S(t * 4.3 + 1), 0]), moved("pinch", [1, -12 * S(t * 4.3), 0], [2, 10 * S(t * 4.3 + 2), 0])],
+    side: (t) => [moved("hold", [1, 14 * S(t * 4.3), 0], [2, 10 * S(t * 4.3 + 1), 0]), "hold"],
     bag: (t) => ({ bag: 1, s1: 48, e1: 66 + S(t * 3.1) * 4, h1: 6 + S(t * 4.3) * 14, s2: 42, e2: 70, tilt: 7 + S(t * 0.6) * 2, nod: 1 }),
-    front: (t, lap) => ({ grip: two([362, mix(668, 630, lap)], 62, 40, { h1: 14 + S(t * 4.3) * 12, h2: 14 - S(t * 4.3) * 12, tilt: S(t * 4.3) * 13 }), pose: { nod: 1.6, tilt: -4 + S(t * 0.6) * 2 } }),
+    front: (t, lap) => ({ grip: two([362, mix(668, 630, lap)], 92, 26, { ...SIDES, h1: -16 + S(t * 4.3) * 12, h2: -16 - S(t * 4.3) * 12, tilt: S(t * 4.3) * 13 }), pose: { nod: 1.6, tilt: -4 + S(t * 0.6) * 2 } }),
     face: (t) => (S(t * 0.4) > 0 ? { open: 0.85, top: { angry: 0.4, skeptical: 0.3, smile: 0.3 }, lips: { skeptical: 0.6, confused: 0.4 } } : { lips: "content" }),
     moment: [{ face: "grin", say: ["Solved it!"], puff: "spark" }, { face: "thinking", say: ["Hmm, one side left."] }],
   },
   {
     id: "uke", label: "Ukulele", art: ["uke"], often: 1.6, where: ["floor", "edge", "stand"], puff: "note",
+    fingers: (t) => { const chord = Math.floor(t / 1.96) % 4, down = S(t * 2 * Math.PI * 1.02); return [moved("loose", [0, 0, 0], [1, 14 - 22 * down, -6], [2, 10 - 18 * down, 0], [3, 6 - 12 * down, 0]), moved("grip", [1, chord === 1 ? -22 : 0, chord === 3 ? -24 : 0], [2, chord === 2 ? -26 : 2, 0], [3, chord === 0 ? -24 : 4, 0], [4, chord === 3 ? 0 : -34, -20])]; },
     bag: () => ({ bag: 1 }),
     front: (t, lap) => {
       const y = mix(712, 668, lap), beat = S(t * 2 * Math.PI * 1.5);
@@ -104,18 +127,22 @@ export const PASTIMES: Pastime[] = [
   },
   {
     id: "music", label: "Headphones", art: ["phones"], often: 2.2, where: ["bag", "floor", "edge", "stand"], puff: "note",
+    fingers: (t) => { const beat = S(t * 2 * Math.PI * 1.02); return [moved("loose", [1, 14 * Math.max(0, beat), 0], [2, 10 * Math.max(0, S(t * 6.4 - 0.5)), 0]), "loose"]; },
+    side: (t) => { const beat = S(t * 2 * Math.PI * 1.02); return [moved("loose", [1, 14 * Math.max(0, beat), 0], [2, 10 * Math.max(0, S(t * 6.4 - 0.5)), 0]), "loose"]; },
     bag: (t) => { const beat = S(t * 2 * Math.PI * 1.02); return { bag: 1, s1: 4, e1: 40 + beat * 6, h1: 8 + beat * 7, s2: -14, e2: 40, tilt: 1 + beat * 3.4, nod: 0.4 + beat * 0.7, tap: Math.max(0, beat) }; },
     face: (t) => (S(t * 0.3) > -0.2 ? { lids: "content", lips: "content" } : { lips: { content: 0.7, smile: 0.3 } }),
   },
   {
     id: "popcorn", label: "Popcorn", art: ["popcorn"], often: 1.4, where: ["bag", "floor", "edge"],
+    fingers: (t) => { const k = sips(t, 5); return ["hold", k > 0.15 && k < 0.9 ? "pinch" : { loose: 0.6, pinch: 0.4 }]; },
+    side: (t) => { const k = sips(t, 5); return [k > 0.15 && k < 0.9 ? "pinch" : { loose: 0.6, pinch: 0.4 }, "hold"]; },
     bag: (t) => { const k = sips(t, 5); return { bag: 1, s1: 6 + k * 48, e1: 58 + k * 56, h1: 4 - k * 8, s2: -4, e2: 52, tilt: k * 3, nod: 0.4 * k }; },
     front: (t, lap) => { const k = sips(t, 5), y = mix(700, 650, lap); return { grip: { at: [338, y], w1: [276, y + 44], w2: [mix(420, 398, k), mix(y - 24, 440, k)], h1: 16, h2: mix(26, 10, k) }, pose: { nod: k * 0.6 } }; },
     face: (t) => { const k = (t % 5) / 5; return k > 0.8 || k < 0.25 ? { lids: "grin", mouth: { o: 0.06 + 0.06 * S(t * 14), r: 0.5 } } : k > 0.55 ? { mouth: { o: 0.45 } } : { lips: "content" }; },
   },
-  { id: "mug", label: "Coffee", art: ["mug"], often: 1.6, where: ["bag", "floor", "edge", "stand"], bag: drinkBag, front: drinkFront(420), face: drinking },
-  { id: "drink", label: "Iced tea", art: ["drink"], often: 1.4, where: ["bag", "floor", "edge", "stand"], bag: drinkBag, front: drinkFront(456), face: drinking, moment: [{ face: "happy", say: ["Mmm, so good."] }] },
-  { id: "bowl", label: "Noodles", art: ["bowl"], often: 0.7, where: ["bag", "floor"], bag: (t) => { const k = sips(t, 6); return { bag: 1, s1: 36 + k * 14, e1: 64 + k * 26, h1: 2, s2: 30, e2: 58 + k * 16, tilt: 4 + k * 4, nod: 0.7 }; }, front: (t) => { const k = sips(t, 6); return { grip: two([362, 618 - k * 62], 78, 74, { h1: -6, h2: -6 }), pose: { nod: 0.8 + k * 0.6 } }; }, face: (t) => { const k = (t % 6) / 6; return k > 0.84 || k < 0.3 ? { lids: "grin", mouth: { o: 0.06 + 0.05 * S(t * 13), r: 0.6 } } : { lips: "content" }; } },
+  { id: "mug", fingers: () => ["loose", "hold"], label: "Coffee", art: ["mug"], often: 1.6, where: ["bag", "floor", "edge", "stand"], bag: drinkBag, front: drinkFront(420), face: drinking },
+  { id: "drink", fingers: () => ["loose", "hold"], label: "Iced tea", art: ["drink"], often: 1.4, where: ["bag", "floor", "edge", "stand"], bag: drinkBag, front: drinkFront(456), face: drinking, moment: [{ face: "happy", say: ["Mmm, so good."] }] },
+  { id: "bowl", fingers: (t) => ["easy", moved("pinch", [1, 8 * sips(t, 6), 0], [2, 10 * sips(t, 6), 0])], label: "Noodles", art: ["bowl"], often: 0.7, where: ["bag", "floor"], bag: (t) => { const k = sips(t, 6); return { bag: 1, s1: 36 + k * 14, e1: 64 + k * 26, h1: 2, s2: 30, e2: 58 + k * 16, tilt: 4 + k * 4, nod: 0.7 }; }, front: (t) => { const k = sips(t, 6); return { grip: two([362, 618 - k * 62], 92, 88, { r1: 96, r2: 60, b1: 18, b2: 30, h1: -34, h2: -30 }), pose: { nod: 0.8 + k * 0.6 } }; }, face: (t) => { const k = (t % 6) / 6; return k > 0.84 || k < 0.3 ? { lids: "grin", mouth: { o: 0.06 + 0.05 * S(t * 13), r: 0.6 } } : { lips: "content" }; } },
   { id: "easy", label: "Nothing", art: [], often: 2.2, where: ["bag"], bag: (t) => ({ bag: 1, s1: -8, e1: 42 + S(t * 0.8) * 2, h1: 6, s2: -20, e2: 46, tilt: -5 + S(t * 0.8) * 1.4, tap: Math.max(0, S(t * 1.7)) * 0.7 }), face: (t) => (S(t * 0.23) > 0.2 ? { as: "content" } : { lips: "content" }) },
   { id: "lap", label: "The cat", art: [], often: 2, where: ["bag"], bag: (t) => ({ bag: 1, s1: 20, e1: 26, h1: 10, s2: 2, e2: 40, tilt: 9 + S(t * 0.8), nod: 1.2 }), eyes: true, face: () => ({ lids: "grin", lips: { content: 0.7, smile: 0.3 } }) },
 ];
@@ -129,13 +156,13 @@ export const NUDGES: Record<string, { use: string; pose?: (t: number) => Partial
   water: { use: "glass", puff: "drop" },
   // arms up, over to one side, over to the other
   rest: { use: "", pose: (t) => { const u = (t % 7) / 7, up = step(0, 0.14, u) * (1 - step(0.8, 0.95, u)), over = S((u - 0.2) * Math.PI * 2) * step(0.18, 0.28, u) * (1 - step(0.7, 0.8, u)); return { s1: 168 * up, e1: 8 * up, s2: 168 * up, e2: 8 * up, lean: over * 15, tilt: over * 8, hip: -over * 16, up: 8 * up, sq: 0.02 * up }; }, face: "smile" },
-  eyes: { use: "", pose: (t) => ({ s1: 74, e1: 126, h1: 8, f1: 1, s2: 12, e2: -96, f2: 1, tilt: -4 + S(t * 0.6) * 3, look: 0.7, lean: 3 }), face: "curious" },
+  eyes: { use: "", pose: (t) => ({ s1: 88, e1: 120, r1: -90, h1: 12, f1: 1, s2: 12, e2: -96, f2: 1, tilt: -4 + S(t * 0.6) * 3, look: 0.7, lean: 3 }), face: "curious" },
   posture: { use: "", pose: (t) => { const k = 0.5 + 0.5 * S(t * 1.6); return { shrug: k, up: 5 * (1 - k), s1: 14, e1: -98, f1: 1, s2: 14, e2: -98, f2: 1, sq: 0.02 * (1 - k), nod: -0.4 }; }, face: "proud" },
   meal: { use: "bowl", face: "happy" },
   sleep: { use: "", pose: (t) => { const u = (t % 6) / 6, y = step(0.1, 0.28, u) * (1 - step(0.62, 0.8, u)); return { reach: y, tilt: 6 + 4 * y, nod: 0.6 - y }; }, face: "sleepy", puff: "z" },
 };
 /** The glass of water she holds out to you when it is time for one. */
-export const WATER: Pastime = { id: "glass", label: "Water", art: ["glass"], often: 0, where: ["stand", "floor", "edge", "bag"], bag: drinkBag, front: drinkFront(424), face: drinking };
+export const WATER: Pastime = { id: "glass", label: "Water", art: ["glass"], often: 0, fingers: () => ["loose", "hold"], where: ["stand", "floor", "edge", "bag"], bag: drinkBag, front: drinkFront(424), face: drinking };
 export const pastime = (id: string) => (id === "glass" ? WATER : PASTIMES.find((p) => p.id === id));
 
 /** how it lies in her near hand, seen from the side: along, down, turned, size */

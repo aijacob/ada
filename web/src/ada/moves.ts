@@ -4,14 +4,14 @@
  * Carnegie Mellon University, mocap.cs.cmu.edu, free to use), turned into the angles of her joints.
  */
 import { clamp, mix, step } from "./gl";
+import type { HandLike } from "./fingers";
 import type { Pose } from "./her";
 
 export interface MovesMeta {
-  fps: number;
   keys: (keyof Pose | "yaw")[];
   scale: number[];
-  /** where each recording starts, and how many moments it has */
-  clips: Record<string, [number, number]>;
+  /** where each recording starts, how many moments it has, and how many of them make a second */
+  clips: Record<string, [number, number, number]>;
   idle: string[];
   /** what hands do in a conversation, cut where they come to rest: recording, from, to, how lively */
   talk: [string, number, number, number][];
@@ -22,21 +22,25 @@ export interface Walk { x: number[]; y: number[]; pitch: number[]; bob: number[]
 export type Moment = Partial<Pose> & { yaw?: number };
 
 const OTHER: Record<string, string> = {};
-for (const k of ["s", "e", "h", "f", "u", "l", "k"]) (OTHER[k + 1] = k + 2), (OTHER[k + 2] = k + 1);
-const TURNS = new Set(["lean", "tilt", "look", "hip", "yaw"]);
+for (const k of ["s", "e", "h", "f", "u", "l", "k", "n", "r", "b", "z"]) (OTHER[k + 1] = k + 2), (OTHER[k + 2] = k + 1);
+const TURNS = new Set(["lean", "tilt", "look", "hip", "yaw", "sho", "pel", "n1", "n2"]);
 
 /** An elbow bends in front of her or out to the side, and the two meet where it is folded: always the shorter way round. */
 export const ROUND = new Set(["e1", "e2"]);
 export const near = (a: number, to: number) => to + ((((a - to + 180) % 360) + 360) % 360) - 180;
 
+/** Which way round each elbow went a moment ago, so that it doesn't change its mind half way. */
+export type Way = Record<string, number>;
+
 /** From one pose toward another. What a pose doesn't name is 0. */
-export function blend(a: Moment, b: Moment, w: number): Moment {
+export function blend(a: Moment, b: Moment, w: number, way?: Way): Moment {
+  if (way) for (const k of ROUND) way[k] = near(((b as any)[k] ?? 0) - ((a as any)[k] ?? 0), Math.abs(way[k] ?? 0) < 270 ? (way[k] ?? 0) : 0);
   if (w <= 0) return a;
   if (w >= 1) return b;
   const out: Record<string, number> = {};
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
     const x = (a as any)[k] ?? 0, y = (b as any)[k] ?? 0;
-    out[k] = mix(x, ROUND.has(k) ? near(y, x) : y, w);
+    out[k] = mix(x, ROUND.has(k) ? (way ? x + way[k] : near(y, x)) : y, w);
   }
   return out as Moment;
 }
@@ -47,11 +51,12 @@ export class Moves {
     this.data = new Int16Array(bin);
   }
   long(name: string) {
-    return (this.m.clips[name][1] - 1) / this.m.fps;
+    const [, n, fps] = this.m.clips[name];
+    return (n - 1) / fps;
   }
   /** Where the body is this many seconds into a recording. Mirrored: the other hand does it. */
   at(name: string, t: number, mirrored = false): Moment {
-    const { fps, keys, scale, clips } = this.m, [from, n] = clips[name], K = keys.length, D = this.data, f = clamp(t * fps, 0, n - 1.001), i = Math.floor(f), u = f - i, out: Record<string, number> = {};
+    const { keys, scale, clips } = this.m, [from, n, fps] = clips[name], K = keys.length, D = this.data, f = clamp(t * fps, 0, n - 1.001), i = Math.floor(f), u = f - i, out: Record<string, number> = {};
     const row = (j: number) => (from + clamp(j, 0, n - 1)) * K, a = row(i - 1), b = row(i), c = row(i + 1), d = row(i + 2);
     for (let k = 0; k < K; k++) {
       const key = keys[k], turn = ROUND.has(key) ? scale[k] : 0, q = D[b + k], by = (x: number, to: number) => (turn ? near(x / turn, to / turn) * turn : x), p = by(D[a + k], q), r = by(D[c + k], q), s = by(D[d + k], r);
@@ -76,12 +81,14 @@ export class Standing {
   private old: Moment | null = null;
   private melt = 1;
   private last: Moment = {};
+  private turned: Way = {};
   constructor(private m: Moves) {
     this.next();
   }
   private next() {
     const list = this.m.m.idle, name = list[Math.floor(Math.random() * list.length)], long = this.m.long(name), from = Math.random() * Math.max(0, long - 7);
     this.old = this.last;
+    this.turned = {};
     this.melt = 0;
     this.now = { name, t: from, mirrored: Math.random() < 0.5, end: Math.min(long, from + rnd(7, 18)) };
   }
@@ -90,7 +97,7 @@ export class Standing {
     if (this.now.t > this.now.end) this.next();
     this.melt = Math.min(1, this.melt + dt / 1.5);
     const p = this.m.at(this.now.name, this.now.t, this.now.mirrored);
-    return (this.last = this.old && this.melt < 1 ? blend(this.old, p, step(0, 1, this.melt)) : p);
+    return (this.last = this.old && this.melt < 1 ? blend(this.old, p, step(0, 1, this.melt), this.turned) : p);
   }
 }
 
@@ -106,6 +113,9 @@ export class Talking {
   private old: Moment | null = null;
   private melt = 1;
   private last: Moment = {};
+  private turned: Way = {};
+  /** what her fingers lean to in this phrase: mostly an open hand, now and then something exact, or a point to make */
+  way: HandLike = "easy";
   constructor(private m: Moves) {}
   start() {
     this.now = null;
@@ -129,15 +139,18 @@ export class Talking {
     this.melt = Math.min(1, this.melt + dt / 0.55);
     if (this.now) {
       const p = this.m.at(list[this.now.i][0], this.now.t, this.now.mirrored);
-      this.last = this.old && this.melt < 1 ? blend(this.old, p, step(0, 1, this.melt)) : p;
+      this.last = this.old && this.melt < 1 ? blend(this.old, p, step(0, 1, this.melt), this.turned) : p;
     }
     return { pose: this.last, w: this.weight };
   }
   private pick(lively: number) {
     const list = this.m.m.talk, fits = list.map((_, i) => i).filter((i) => (lively > 0.8 ? list[i][3] > 1.8 : lively < 0.6 ? list[i][3] < 3 : list[i][3] < 6) && i !== this.now?.i), i = fits[Math.floor(Math.random() * fits.length)];
+    const n = Math.random();
+    this.way = n < 0.5 ? "easy" : n < 0.74 ? { easy: 0.5, open: 0.5 } : n < 0.9 ? { pinch: 0.75, easy: 0.25 } : { point: 0.8, easy: 0.2 };
     // from wherever her hands still are
     const there = this.weight > 0.02;
     this.old = there ? this.last : null;
+    this.turned = {};
     this.melt = there ? 0 : 1;
     this.now = { i, t: list[i][1], mirrored: Math.random() < 0.5 };
   }

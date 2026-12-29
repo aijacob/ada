@@ -26,7 +26,7 @@ function herself(again: () => void) {
   const voice: any = app.config?.voice, desk: any = (window as any).adaDesktop ? (voice?.buddy ?? null) : null;
   const put = (p: object) => void api.put("config", { voice: { ...voice, buddy: { ...voice.buddy, ...p } } }).then((r: any) => ((app.config = r.config), again()), (e: Error) => toast(e.message));
   const faces: [string, string][] = [["smile", "Smile"], ["grin", "Grin"], ["happy", "Content"], ["playful", "Wink"], ["surprised", "Surprised"], ["laugh", "Laughing"], ["sad", "Sad"], ["cross", "Angry"], ["doubtful", "Skeptical"], ["sleepy", "Sleepy"], ["confused", "Confused"], ["excited", "Excited"], ["disgusted", "Disgusted"], ["scared", "Scared"], ["smug", "Smug"]];
-  const acts: [string, string][] = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["joy", "Celebrate"], ["hop", "Jump"], ["laugh", "Laugh"], ["kiss", "Kiss"], ["hug", "Hug"], ["hairflip", "Hair flip"], ["stretch", "Stretch"], ["idea", "Idea"], ["shrug", "Shrug"], ["salute", "Salute"], ["bow", "Bow"], ["hips", "Pose"], ["dizzy", "Dizzy"]];
+  const acts: [string, string][] = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["joy", "Celebrate"], ["hop", "Jump"], ["laugh", "Laugh"], ["kiss", "Kiss"], ["hug", "Hug"], ["hairflip", "Hair flip"], ["stretch", "Stretch"], ["idea", "Idea"], ["shrug", "Shrug"], ["salute", "Salute"], ["thumbs", "Thumbs up"], ["peace", "Peace"], ["okay", "Okay"], ["wiggle", "Wiggle her fingers"], ["count", "Count"], ["bow", "Bow"], ["hips", "Pose"], ["dizzy", "Dizzy"]];
   return h(
     "section",
     { class: "sec" },

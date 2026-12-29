@@ -191,7 +191,7 @@ async function importPack(parent) {
   return name;
 }
 
-const ACTS = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["joy", "Celebrate"], ["hop", "Jump"], ["kiss", "Blow a kiss"], ["hairflip", "Flip her hair"], ["laugh", "Laugh"], ["stretch", "Stretch"], ["hug", "Hug"], ["salute", "Salute"], ["bow", "Bow"]];
+const ACTS = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["joy", "Celebrate"], ["hop", "Jump"], ["kiss", "Blow a kiss"], ["hairflip", "Flip her hair"], ["laugh", "Laugh"], ["stretch", "Stretch"], ["hug", "Hug"], ["salute", "Salute"], ["thumbs", "Thumbs up"], ["peace", "Peace"], ["okay", "Okay"], ["wiggle", "Wiggle her fingers"], ["count", "Count"], ["bow", "Bow"]];
 
 const FACES = [["smile", "Smile"], ["grin", "Grin"], ["happy", "Content"], ["playful", "Wink"], ["surprised", "Surprised"], ["laugh", "Laughing"], ["sad", "Sad"], ["cross", "Angry"], ["doubtful", "Skeptical"], ["sleepy", "Sleepy"], ["confused", "Confused"], ["excited", "Excited"], ["disgusted", "Disgusted"], ["scared", "Scared"], ["smug", "Smug"]];
 

@@ -451,6 +451,9 @@ function onGesture(g: Gesture) {
   const lead = app.stage.get(app.cast()[0]?.id ?? "");
   const name = GESTURES.find((x) => x.id === g)!.name.split(",")[0];
   const did = (what: string) => (trace("camera", `${name}: ${what}`, "tool"), app.camera.flash(what));
+  // on the desktop she makes the sign back
+  const back = asking || busy ? "" : ({ up: "thumbs", peace: "peace", wave: "wave" } as Partial<Record<Gesture, string>>)[g];
+  if (back) setTimeout(() => (window as any).adaDesktop?.buddy?.("do", back), 60);
   if (does === "allow" || does === "deny") {
     // only an answer when something is being asked; otherwise a friendly nod
     if (asking) return did(does === "allow" ? "yes" : "no"), remoteAction(does);

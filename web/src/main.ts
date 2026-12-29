@@ -930,8 +930,9 @@ app.link.on("nudge", (e: any) => {
   nudgeId = e.id;
   const n = { id: e.id, kind: e.kind, text: e.text, buttons: e.buttons };
   (window as any).adaDesktop?.buddy?.("nudge", n);
-  // where she stands in this window she asks herself; otherwise a card does
-  if (!duo.nudge(n, (what) => (nudgeAnswer(what), nudgeGone(e.id)))) {
+  // where she stands in this window she asks herself, and so she does beside the small one; otherwise a card does
+  const beside = document.body.classList.contains("compact") && !!(window as any).adaDesktop && !!(voiceCfg() as any).buddy?.enabled;
+  if (!beside && !duo.nudge(n, (what) => (nudgeAnswer(what), nudgeGone(e.id)))) {
     const count = (secs: number, say: string) => {
       const line = nudgeCard?.querySelector(".pill-text span");
       if (!line) return;

@@ -39,6 +39,21 @@
       "buddy-preload.cjs",
       "buddy.html"
     ],
+    "compression": "maximum",
+    "electronLanguages": [
+      "en",
+      "en-US",
+      "en-GB",
+      "en_GB",
+      "ar",
+      "hi",
+      "ur",
+      "ta",
+      "ml",
+      "fr",
+      "de",
+      "es"
+    ],
     "extraResources": [
       {
         "from": "bundle",

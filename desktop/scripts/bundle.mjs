@@ -19,6 +19,11 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 // (the models have their own way in, below; while working on ADA they may be linked into dist)
 for (const d of ["dist", "characters", "scenes", "skills"]) cpSync(join(root, d), join(out, d), { recursive: true, filter: (f) => f !== join(root, "dist", "web", "models") });
+// the web build keeps its own copy of the model runtime (20 MB); the server answers for it with the one in ort/
+for (const f of readdirSync(join(out, "dist", "web", "assets")).filter((f) => /^ort-wasm.*\.wasm$/.test(f))) {
+  const one = join(out, "dist", "web", "ort", f.replace(/-[\w-]{8}\.wasm$/, ".wasm")), two = join(out, "dist", "web", "assets", f);
+  if (existsSync(one) && readFileSync(one).equals(readFileSync(two))) rmSync(two);
+}
 // how she tells speech from other sounds
 cpSync(join(root, "assets", "voice"), join(out, "assets", "voice"), { recursive: true });
 // the speech models ship inside the app, so listening and the natural voice work offline at once

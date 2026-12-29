@@ -1531,6 +1531,8 @@ export function startServer(o: ServerOptions) {
   function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL) {
     let p = decodeURIComponent(url.pathname);
     if (p === "/") p = "/index.html";
+    // the desktop app carries the model runtime once: the copy the web build made for itself is the one in /ort
+    if (/^\/assets\/ort-wasm[\w.-]*\.wasm$/.test(p) && !existsSync(join(webDir, p))) p = `/ort/${p.slice(8).replace(/-[\w-]{8}\.wasm$/, ".wasm")}`;
     const file = normalize(join(webDir, p));
     const safe = file.startsWith(resolve(webDir) + sep);
     const exists = safe && existsSync(file) && statSync(file).isFile();

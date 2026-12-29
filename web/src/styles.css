@@ -253,7 +253,7 @@ body.compact .runlog { left: 6px; right: 6px; top: 6px; width: auto; max-height:
 body.compact .runlog-steps li { font-size: 11px; padding: 3px 2px; }
 
 /* confirmation pill: goes ahead by itself after the countdown unless you cancel */
-.approval.pill { display: flex; align-items: center; gap: 10px; padding: 10px 12px 14px 16px; position: relative; overflow: hidden; }
+.approval.pill { display: flex; align-items: center; gap: 10px; padding: 10px 12px 14px 16px; position: relative; overflow: hidden; border-radius: 26px; }
 .approval.pill .pill-text { display: flex; flex-direction: column; gap: 2px; margin-right: auto; font-size: 14px; }
 .approval.pill .pill-text span { font-size: 12px; color: var(--muted); }
 .pill-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent-2); transform-origin: left; animation: pill-run linear forwards; }
@@ -270,6 +270,10 @@ body.compact .runlog-steps li { font-size: 11px; padding: 3px 2px; }
 .setup-bar > i { display: block; height: 100%; background: var(--accent, #7fd6ff); transition: width 0.4s; }
 .setup-card .row { display: flex; gap: 8px; margin-top: 4px; }
 body.compact .setup-card { display: none; }
+/* in the small window the words get a line of their own, the buttons go under them */
+body.compact .approval.pill { flex-wrap: wrap; border-radius: 16px; padding: 10px 12px 12px; gap: 8px; }
+body.compact .approval.pill .pill-text { flex: 1 0 100%; font-size: 13px; }
+body.compact .approval.pill .b { flex: 1; padding: 6px 10px; font-size: 12px; }
 
 /* headset button map */
 .remote-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; }

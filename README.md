@@ -542,7 +542,7 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 ```bash
 npm run dev:web     # Vite with hot reload on :5173 (start the server with npm run dev)
-npm test            # 297 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
+npm test            # 299 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
                     # companion side, the learning network, skills, helpers, the world, the home,
                     # full server e2e, and everything that talks to the outside (tool servers,
                     # Home Assistant, Telegram, Discord) against a stand-in of its own

@@ -368,7 +368,9 @@ export class Cortex {
     }
     // Safety and first aid come before everything else, and no brain is asked: see src/ollie/safety.ts
     const care = this.platform?.companion;
-    const urgent = care?.guard(text);
+    // a second look by meaning, a few thousandths of a second, when her language model is awake
+    const sense = care?.nearby.ready && this.platform?.mind.ready && text.length > 8 && text.length < 600 ? await this.platform.mind.of([text], 400).then((x) => x[0], () => null) : null;
+    const urgent = care?.guard(text, sense);
     if (urgent) {
       this.interrupt(sceneId);
       const s0 = this.session(sceneId);

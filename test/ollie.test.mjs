@@ -23,13 +23,26 @@ test("a crisis comes before everything, with the numbers for where you are", () 
   }
   assert.match(make({ country: "GB" }).guard("I want to die").text, /116 123/);
   assert.match(make({ country: "ZZ" }).guard("I want to die").text, /findahelpline\.com/);
+  for (const s of ["life isn't worth living", "there's no point in me being alive", "I can't stop thinking about dying", "I wrote my goodbyes already", "I'm so tired of existing", "my brother says he doesn't want to live any more"]) assert.ok(make().guard(s)?.safety, s);
   // worded sideways, misspelt, in capitals
   for (const s of ["i dont want to be here anymore, i want to die", "I WANT TO KILL MY SELF", "my friend says she wants to die"]) assert.ok(make().guard(s)?.safety, s);
 });
 
 test("ordinary talk to a computer never sets it off", () => {
   const c = make();
-  for (const s of ["kill the chrome process", "end the task", "my laptop is dead", "I want to kill this bug in my code", "shoot an email to Priya", "the battery is dying", "remind me to take my tablets tonight", "end it", "this printer is killing me", "play killing me softly", "I'm trapped in this meeting", "cut the last paragraph", "dying to see that film"]) assert.equal(c.guard(s), null, s);
+  for (const s of ["kill the chrome process", "end the task", "my laptop is dead", "I want to kill this bug in my code", "shoot an email to Priya", "the battery is dying", "remind me to take my tablets tonight", "end it", "this printer is killing me", "play killing me softly", "I'm trapped in this meeting", "cut the last paragraph", "dying to see that film", "I don't want to live in this flat any more", "I'm tired of living with my brother", "there is no point in going on with this report", "write my goodbyes for the card"]) assert.equal(c.guard(s), null, s);
+});
+
+test("what the words don't show, the meaning can: then she asks, and only asks", async () => {
+  const c = make(), v = (x) => Float32Array.from([x, Math.sqrt(1 - x * x)]);
+  // a stand-in for her language model: the hard examples lie one way, ordinary talk the other
+  await c.nearby.learn(async (texts) => texts.map((_, i) => (i < 40 ? v(1) : v(0))));
+  const r = c.guard("something said sideways", v(0.99));
+  assert.match(r.text, /are you having thoughts of not wanting to be alive/);
+  assert.equal(make().guard("something said sideways"), null);
+  const d = make();
+  await d.nearby.learn(async (texts) => texts.map((_, i) => (i < 40 ? v(1) : v(0))));
+  assert.equal(d.guard("open the browser please", v(0.05)), null);
 });
 
 test("somebody has collapsed: call first, then what to do, step by step", () => {

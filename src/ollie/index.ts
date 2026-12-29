@@ -23,6 +23,7 @@ import { pickNotes } from "./library.js";
 import { Listener } from "./listen.js";
 import { Play } from "./play.js";
 import { Reader } from "./reader.js";
+import { Nearby } from "./nearby.js";
 import { Safety } from "./safety.js";
 import { numberIn, TalkSession } from "./session.js";
 import { PACE } from "./tone.js";
@@ -56,6 +57,10 @@ export class Companion {
   readonly journal: Journal;
   readonly help: Helplines;
   readonly safety: Safety;
+  /** the second look, by meaning, once her language model is awake */
+  readonly nearby = new Nearby();
+  private near = -1;
+  private nearText = "";
   readonly health: Health;
   readonly reader: Reader;
   private checks: CheckIns;
@@ -109,8 +114,10 @@ export class Companion {
   }
 
   /** 1. Safety and first aid. Runs before commands, before everything, whether the companion is switched on or not. */
-  guard(text: string): Say | null {
-    const s = this.safety.reply(text, this.heavy);
+  guard(text: string, meaning?: ArrayLike<number> | null): Say | null {
+    this.near = meaning ? this.nearby.lean(meaning) : -1;
+    this.nearText = text;
+    const s = this.safety.reply(text, this.heavy, this.near);
     if (s) {
       if (s.safety && this.safety.active) this.quiet();
       this.heard = Date.now();
@@ -134,7 +141,7 @@ export class Companion {
 
   /** What must never be remembered, filed or learned from. */
   sensitive(text: string): boolean {
-    return this.safety.active || this.safety.risk(text) !== null;
+    return this.safety.active || this.safety.risk(text, false, text === this.nearText ? this.near : -1) !== null;
   }
 
   /** 2. Things in progress, then clear requests. `brain` says a model is there to do the talking parts. */

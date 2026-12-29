@@ -232,7 +232,8 @@ export function startServer(o: ServerOptions) {
       cortex.refresh();
       void knowledge.reindex(memory.embedderId).catch(() => 0);
       const of = (t: string[]) => mind.of(t);
-      void skillLibrary.understand(of).then(() => agents.understand(of)).catch(() => {});
+      // the safety look first: it is the one that matters most
+      void companion.nearby.learn(of).then(() => skillLibrary.understand(of)).then(() => agents.understand(of)).catch(() => {});
     },
   });
   let mindReady = false;

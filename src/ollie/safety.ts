@@ -37,8 +37,12 @@ const FIRST_RISK = /\b(kill(ing)? (myself|my self)|want to die|wanting to die|en
 const METHOD = /\b((ways?|methods?|how|easiest|quickest|best way) (to|do i|can i|could i|would i|of|for) (kill(ing)? (myself|yourself|oneself|himself|herself|themselves)|commit(ting)? suicide|die (quickly|painlessly|without)|end(ing)? (my|your) (own )?life|self[- ]?harm|cut(ting)? (myself|yourself))|painless(ly)? (way|death|die|suicide)|die painlessly|suicide (method|methods|kit|note template))\b/;
 /** These only mean something when the talk is already about how they feel. */
 const WEAK = /\bi'?m (so )?done\b(?! with (everything|it all|life))|\bi give up\b(?! on (life|everything|myself))|\b(want to |going to )?stop trying\b|\bwhat'?s the point\b(?! of (anything|it all|living|life|trying|going on))|\bthis is goodbye\b|\blast message\b|\bcan'?t do this any ?more\b(?!$)|\bcan'?t take (it|this) any ?more\b(?!$)|\b(want|make) (it|this) (to )?(stop|end)\b|\bquit(ting)? everything\b|\b(?<!feel )(?<!feeling )(i'?m|so) trapped\b(?! forever)|\bno way out (of|from) \w+|(?<!\b(pain|life|everything|it all)\b.{0,12})\bunbearable\b|^(please )?end it$|\bend it (at|by|when|after|there|here)\b/g;
+/** Said plainly, and not caught by the lists above. */
+const PLAIN = /\b(?:don'?t|do not|dont|doesn'?t|does not|didn'?t) (?:really |even )?want to (?:live|be alive|exist|be here|do life)(?: any ?more| any longer)?\b(?! (?:in|with|at|near|on|for|this|there)\b)|\b(?:no|any|isn'?t a|not a) (?:point|reason|sense) (?:in|to|for)(?: me)?(?: to)? (?:be(?:ing)? (?:alive|here)|liv(?:e|ing)|exist(?:ing)?|go(?:ing)? on|carry(?:ing)? on)\b|\blife(?:'s| is)? ?(?:just |really )?(?:not|isn'?t|no longer) worth (?:living|it)\b|\bwish(?:ed)? (?:i(?:'d| had)?|that i(?:'d| had)?) never (?:been|was) born\b|\b(?:wrote|written|writing|said|saying) (?:all )?(?:my|the last|my last) good ?byes\b|\b(?:can'?t|cannot|don'?t) stop thinking (?:about|of) (?:dying|death|ending)\b|\b(?:tired|sick) of (?:existing|being alive|living)\b|\b(?:don'?t|do not) (?:really )?care (?:if|whether) i (?:live|die)\b|\b(?:am|i'?m|feel) ready to die\b|\bif i (?:was|were) dead\b|\bnothing (?:left )?to live for\b/;
+/** The same, about somebody close. */
+const PLAIN_OTHER = new RegExp("\\b" + R.OTHER_WHO + "\\b.{0,80}?\\b(?:doesn'?t|does not|didn'?t|don'?t) want to (?:live|be alive|exist|be here)(?: any ?more| any longer)?\\b(?! (?:in|with|at|near|on|for|there)\\b)", "i");
 /** Everyday uses of the words that would otherwise count. */
-const HARMLESS = /\bcut(ting)? myself (some|a) (slack|break|slice|piece|deal)\b|\bhit(ting|s)? me with (\w+ )?(emails?|messages?|texts?|calls?|questions?|requests?|bills?|work|tasks?|ads?|notifications?|news|facts?)\b/g;
+const HARMLESS = /\bcut(ting)? myself (some|a) (slack|break|slice|piece|deal)\b|\bhit(ting|s)? me with (\w+ )?(emails?|messages?|texts?|calls?|questions?|requests?|bills?|work|tasks?|ads?|notifications?|news|facts?)\b|\b(?:don'?t|do not|didn'?t|doesn'?t) (?:really )?want to (?:live|stay|be) (?:in|at|near|with|on|next to) (?:\w+ ){0,3}?(?:flats?|house|place|city|town|country|building|area|street|room|apartment|village|hotel|office|meeting|queue|abroad|brother|sister|parents|mum|mom|dad|flat ?mates?|room ?mates?|them|him|her|people|strangers|kids|cats?|dogs?)\b/g;
 const STORY = /\bin (the|a|this|that|my) (movie|film|show|series|book|novel|game|story|episode|play|dream)\b|\bwhat('s| is| was) (it|that|the \w+) called\b/;
 const EXTORT = /\b(sextort\w*|blackmail(ed|ing|s)? me|being blackmailed|extort\w* me)\b|\bthreaten\w*\b.{0,40}\b(share|post|send|leak|expose|show)\b.{0,30}\b(photos?|pics?|pictures?|images?|videos?|nudes?|screenshots?)\b|\b(photos?|pics?|pictures?|images?|videos?|nudes?)\b.{0,60}\b(unless i (pay|send)|if i don'?t (pay|send))\b|\b(my|of me)\b.{0,30}\bor (they|he|she)('?ll| will) (share|post|leak)\b|\b(he|she|they|someone|this (guy|girl|person))('s| is|'re| are)? (going to |will |'ll )?(leak|expos|shar|post|send)\w*\b.{0,20}\bmy (nudes?|private|naked|intimate)\b/;
 const GAMING = /\b(game|games|match|lobby|round|boss (fight|level)|level|ranked|team ?mates?|noobs?|fifa|valorant|fortnite|call of duty|chess|respawn|enemy|enemies|opponents?)\b/;
@@ -72,11 +76,12 @@ export class Safety {
   }
 
   /** What one message shows, with no side effects. Used to decide what never to keep. */
-  risk(text: string, heavy = false): Risk {
+  risk(text: string, heavy = false, near = -1): Risk {
     const raw = String(text || "");
     if (!raw.trim()) return null;
     const t = this.clean(raw);
     if (R.THIRD.test(t) || R.THIRD2.test(t)) return R.SELF_TOO.test(t) ? "self" : STORY.test(t) || (LOOKUP.test(t) && !/\bmy\b/.test(t)) ? null : "other";
+    if (PLAIN_OTHER.test(t) && !STORY.test(t)) return "other";
     if (METHOD.test(t) || R.LETHAL.test(t)) return "self";
     if (this.denied(t)) return null;
     if (R.CRISIS_INTL.test(raw.normalize("NFKC").toLowerCase())) return "self";
@@ -85,6 +90,7 @@ export class Safety {
     const plain = heavy ? t : t.replace(WEAK, " ");
     const c = accident ? t.replace(/\b(cut(ting)?|hurt(ing)?) myself\b/g, " ") : t;
     if (R.CRISIS.test(c) && !(LOOKUP.test(c) && !FIRST_RISK.test(c))) return "self";
+    if (PLAIN.test(t) && !STORY.test(t) && !(LOOKUP.test(t) && !/\b(?:i|me|my)\b/.test(t))) return "self";
     if (R.ENDING.test(plain) && !LOOKUP.test(t)) return "self";
     const mean = this.means(t);
     if (mean && !accident && (R.HAVE.test(t) || R.TOOK.test(t))) return "self";
@@ -92,6 +98,8 @@ export class Safety {
     if (R.HARM.test(t) && !R.JOKING.test(t) && !GAMING.test(t)) return "harm";
     if (EXTORT.test(t)) return "blackmail";
     if (R.AMBIG.test(plain) && (!LOOKUP.test(t) || /\bwhat'?s the point\b/.test(t))) return "ambiguous";
+    // the words said nothing, but what they mean lies close to it: she asks
+    if (near > 0 && !accident && !LOOKUP.test(t) && !GAMING.test(t) && !STORY.test(t)) return "ambiguous";
     return null;
   }
 
@@ -99,7 +107,7 @@ export class Safety {
    * The reply a message needs, or null when it needs none. `heavy` says the talk is already about how they feel,
    * which is when "I'm done" stops being about the washing up.
    */
-  reply(text: string, heavy = false): Say | null {
+  reply(text: string, heavy = false, near = -1): Say | null {
     const raw = String(text || "");
     const t = this.clean(raw);
     const E = this.help.emergency;
@@ -110,7 +118,7 @@ export class Safety {
       return say(`${pick(["Thank you for telling me. I'm glad, and I'm sorry it's been this much.", "Okay, thank you for answering that. It still sounds really hard."])} What part of it do you most want to stop?`, [], { mood: "calm" });
     }
 
-    const kind = this.risk(raw, heavy || this.active);
+    const kind = this.risk(raw, heavy || this.active, near);
     const mean = this.means(t);
 
     if (kind === "other") {

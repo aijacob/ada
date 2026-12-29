@@ -14,6 +14,11 @@ export class Dance {
   get long() {
     return (this.f.rows.length - 1) / this.f.fps;
   }
+  /** How near a change of painting is at this second: 1 right on it, 0 a moment before and after. There she is seen edge-on, as in any turn. */
+  turning(t: number) {
+    const u = t * this.f.fps, d = Math.min(...this.f.cuts.map((c) => Math.abs(c - 0.5 - u))) / this.f.fps, x = Math.max(0, 1 - d / 0.13);
+    return x * x * (3 - 2 * x);
+  }
   /** Everything at this second; `mx` is how far she has stepped to the side, in painting pixels. */
   at(t: number): Partial<Pose> & { yaw: number; mx: number } {
     const { fps, keys, cuts, rows } = this.f, n = rows.length, u = Math.max(0, Math.min(n - 1.001, t * fps)), i = Math.floor(u), k = u - i, out: Record<string, number> = {};

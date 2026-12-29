@@ -89,6 +89,8 @@ export class Living {
   /** how she was a moment ago, and where a change that came in the middle of another started from */
   private last: Take | null = null;
   private held: Take | null = null;
+  /** which way round each arm goes from the one recording to the next: chosen once, so it never changes its mind half way */
+  private way: Record<string, number> = {};
   constructor(private takes: Takes) {}
   can(kind: string) {
     return this.takes.has(kind);
@@ -100,7 +102,7 @@ export class Living {
   }
   /** rate: how quickly time passes (hands hold still while the voice pauses) */
   step(kind: string, dt: number, rate = 1): Take {
-    const T = this.takes, FADE = kind === "talk" ? 0.45 : 0.8;
+    const T = this.takes, FADE = kind === "talk" ? 0.75 : 1;
     if (!this.cur || kind !== this.kind || this.cur.t > T.long(this.cur.name) - FADE) {
       const name = T.pick(kind, this.cur?.name)!, long = T.long(name);
       this.held = this.fade < 1 ? this.last : null;
@@ -108,6 +110,7 @@ export class Living {
       // talking starts somewhere in a recording: people don't begin a sentence the same way twice
       this.cur = { name, t: kind === "talk" && long > 5 ? Math.random() * (long - 4) : 0, mirrored: Math.random() < 0.5 };
       this.fade = this.prev || this.held ? 0 : 1;
+      this.way = {};
       this.kind = kind;
     }
     const cur = this.cur!, step = dt * rate;
@@ -116,7 +119,7 @@ export class Living {
     const now = T.at(cur.name, cur.t, cur.mirrored);
     if ((!this.prev && !this.held) || this.fade >= 1) return (this.prev = this.held = null), (this.last = now);
     if (this.prev) this.prev.t = Math.min(this.prev.t + step, T.long(this.prev.name));
-    const w = this.fade * this.fade * (3 - 2 * this.fade);
-    return (this.last = blend(this.held ?? T.at(this.prev!.name, this.prev!.t, this.prev!.mirrored), now, w) as Take);
+    const f = this.fade, w = f * f * f * (f * (f * 6 - 15) + 10);
+    return (this.last = blend(this.held ?? T.at(this.prev!.name, this.prev!.t, this.prev!.mirrored), now, Math.min(w, 0.9999), this.way) as Take);
   }
 }

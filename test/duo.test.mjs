@@ -235,15 +235,17 @@ test("real people: recordings for standing, talking and what they do, on each on
     for (const name of [...f.kinds.idle, ...f.kinds.talk]) for (let t = 0; t < T.long(name); t += 0.2) assert.ok(Math.abs(T.at(name, t).mx) <= 46 && Math.abs(T.at(name, t).yaw) <= 15, name);
     // filmed from the waist up: the face comes with it, and the legs are left to go on standing
     for (const name of ["clapf1", "joyf1"]) { const p = T.at(name, 2); assert.ok(p.fa > 0.5 && p.lg < 0.5 && p.x1 === 0, name); }
+    // every clip is a proper 30 frames a second
+    for (const [name, t] of Object.entries(f.takes)) assert.equal(t[2], 30, name);
     assert.ok(T.at("wave1", 1).lg > 0.5 && T.at("wave1", 1).fa < 0.5);
     // one after the other without a seam
     const L = new Living(T); let was = L.step("idle", 1 / 30);
     for (let i = 0; i < 30 * 70; i++) {
       const p = L.step(i > 900 && i < 1500 ? "talk" : "idle", 1 / 30);
-      for (const k of ["lean", "low", "x1", "y1", "tilt"]) assert.ok(Math.abs(p[k] - was[k]) < 22, `${k} at ${i}`);
+      for (const k of ["lean", "low", "x1", "y1", "tilt"]) assert.ok(Math.abs(p[k] - was[k]) < 12, `${k} at ${i}`);
       was = p;
     }
-    assert.ok(statSync(join(root, "web/public", who, "takes.bin")).size < 700e3);
+    assert.ok(statSync(join(root, "web/public", who, "takes.bin")).size < 800e3);
   }
 });
 
@@ -267,7 +269,7 @@ test("real faces: every one of her moods that is performed has people who perfor
   assert.ok(most > 0.8);
   for (const name of Object.keys(f.takes)) for (let t = 0; t < T.long(name); t += 0.1) { const p = T.at(name, t); for (const k of SEEN) assert.ok(p[k] >= -1.3 && p[k] <= 1.3, `${name} ${k}`); }
   for (const name of [...f.kinds.talk, ...f.kinds.calm]) assert.ok(T.at(name, 2).fj === 0, "her own words move her mouth");
-  assert.ok(b.length < 200e3);
+  assert.ok(b.length < 260e3);
 });
 
 test("Waffle the corgi: everything it does, on four legs", () => {

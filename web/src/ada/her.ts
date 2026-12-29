@@ -106,7 +106,7 @@ export class Her {
   private faceS;
   private loose: Record<string, Float32Array> = {};
   /** 0 faces you, 90 walks to the right, 180 turns her back */
-  yaw = new Spring(0, 120, 19);
+  yaw = new Spring(0, 78, 16);
   pose: Pose = { ...STAND };
   private vel: Record<string, number> = {};
   look: Look = newLook();
@@ -131,6 +131,8 @@ export class Her {
   wind: Wind = { gust: 0, dir: 1 };
   /** a hand (or the mouse) going through her hair */
   ruffle = 0;
+  /** seen edge-on for a moment, as she turns from one painting of her to the next (0 to 1) */
+  narrow = 0;
   talk: { track: Track; from: number; now: () => number } | null = null;
   view: "F" | "T" | "S" | "B" = "F";
   flip = 1;
@@ -257,6 +259,7 @@ export class Her {
     this.lock[2].to(pushed * 0.5, dt); this.lock[3].to(pushed * 0.92, dt);
     this.bounce.to(0, dt);
     this.ruffle *= Math.exp(-dt * 3.2);
+    this.narrow *= Math.exp(-dt * 16);
   }
 
   /** the soft movement of a head of hair: it swings, waves run down it, and the curls spring */
@@ -325,7 +328,7 @@ export class Her {
     }
     this.fingers(dt);
     const breath = Math.sin(this.t * 1.55) * 0.5 + 0.5;
-    const root = mul(move(x, floor), mul(grow(s * flip * thin * (1 - q.sq * 0.6), s * (1 + q.sq)), move(-(back ? MID.F : MID[view]), -FLOOR)));
+    const root = mul(move(x, floor), mul(grow(s * flip * thin * (1 - this.narrow * 0.5) * (1 - q.sq * 0.6), s * (1 + q.sq)), move(-(back ? MID.F : MID[view]), -FLOOR)));
     let head: M, chest: M, hand: [number, number], repaint = false;
     const nod = q.nod, chestY = -breath * 2.6;
     if (view === "F" || view === "T" || view === "B") {
@@ -741,9 +744,17 @@ export class Her {
     this.talk = null;
   }
   /** Her mouth goes toward this blend; while she talks, the sounds shape it instead, in the mood it has. */
+  /** how long she has been speaking, or silent: the first word doesn't snap her mouth open */
+  private spoke = { on: false, t: 9 };
+  private lipsVia: Float32Array | null = null;
   setLips(to: Mix, dt: number, tau = 0.075) {
-    const l = this.look, want = this.talk ? lipsOf(l.mouth, to, this.b.teeth, this.b.gapes) : to, k = 1 - Math.exp(-dt / (this.talk ? 0.018 : tau));
-    for (let i = 0; i < want.length; i++) l.lips[i] += (want[i] - l.lips[i]) * k;
+    const sp = this.spoke;
+    if (sp.on !== !!this.talk) (sp.on = !!this.talk), (sp.t = 0);
+    sp.t += dt;
+    const l = this.look, want = this.talk ? lipsOf(l.mouth, to, this.b.teeth, this.b.gapes) : to, k = 1 - Math.exp(-dt / (this.talk ? Math.max(0.022, 0.1 - sp.t * 0.35) : Math.max(tau, 0.14 - sp.t * 0.3)));
+    // lips don't start at full speed: what they are after is itself approached, so a new shape begins gently
+    const via = (this.lipsVia ??= Float32Array.from(l.lips)), k2 = this.talk ? 1 : 1 - Math.exp(-dt / 0.045);
+    for (let i = 0; i < want.length; i++) (via[i] += (want[i] - via[i]) * k2), (l.lips[i] += (via[i] - l.lips[i]) * k);
     if (!this.talk) for (const n of Object.keys(MOUTH) as (keyof Mouth)[]) l.mouth[n] += ((n === "o" ? OPEN_MOUTH.reduce((s, p) => s + to[PAINTED.indexOf(p)] * 0.4, 0) : MOUTH[n]) - l.mouth[n]) * k;
   }
 }

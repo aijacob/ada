@@ -814,7 +814,8 @@ export class Duo {
           recorded = true;
         } else {
           // she comes to it from how she stands, and goes back to that
-          const w = long ? step(0, 0.3, el) * (1 - step(long - 0.42, long, el)) : step(0, 0.3, el);
+          const into = long ? Math.min(0.5, long * 0.22) : 0.45, out = long ? Math.min(0.85, long * 0.3) : 0, soften = (x: number) => x * x * x * (x * (x * 6 - 15) + 10);
+          const w = soften(clamp(el / into)) * (long ? 1 - soften(clamp((el - (long - out)) / out)) : 1);
           const taken = act.take ? this.takes!.at(act.take, el, !!act.mirrored) : null;
           const played = !taken && SCORES[act.name] && this.acting.play(act.name, SCORES[act.name], el, !!act.mirrored, dt);
           if (taken) {
@@ -898,6 +899,7 @@ export class Duo {
     her.put(m, w, dt);
     her.hands = this.flourish(el);
     her.live(dt, clamp((this.step - was) / Math.max(dt, 0.001) / this.H, -1, 1) * 0.6);
+    her.narrow = d.turning(el) * w;
     const act = this.act!, beats = Math.floor(el / 2.4);
     if (beats > act.puffs) (act.puffs = beats), this.puff("note", this.x + this.step, this.y - this.H * 0.98);
   }
@@ -1140,6 +1142,8 @@ export class Duo {
     this.touched = was;
   }
 
+  /** the real face that lies over her own, and how much of it */
+  private realFace: { now: ReturnType<typeof shown> | null; w: number; mouth: number; lips: boolean; shutL: number; shutR: number; via?: { top: Float32Array; lidL: Float32Array; lidR: Float32Array } } = { now: null, w: 0, mouth: 0, lips: true, shutL: 0, shutR: 0 };
   private express(dt: number) {
     const t = this.now, her = this.her, l = her.look, m = this.mouse;
     // which face: an action's, then a mood, then what she is doing
@@ -1161,19 +1165,26 @@ export class Duo {
     const hk = 1 - Math.exp(-dt / 0.12), hw = perf ? (talking ? 0.75 : 0.6) : 0;
     this.headReal.nod += ((perf?.hp ?? 0) * hw - this.headReal.nod) * hk; this.headReal.look += ((perf?.hy ?? 0) * hw - this.headReal.look) * hk; this.headReal.tilt += ((perf?.hr ?? 0) * hw - this.headReal.tilt) * hk;
     const want = parts(f), low = down ? (this.rest === "bag" ? 0.4 : 0.14) : 0, drop = Math.max(low, clamp(l.gy) * 0.2);
-    melt(l.top, want.top, 1 - Math.exp(-dt / 0.1)), melt(l.lidL, want.lidL, k), melt(l.lidR, want.lidR, k);
     this.droop += (drop - this.droop) * k;
-    l.shutL = l.shutR = Math.max(bl, this.droop);
-    if (real) {
-      // somebody's real face goes with what her body does: brows, lids and mouth as they were seen, blinks and all
-      const to = (a: Float32Array, b: Float32Array) => a.map((x, i) => x + (b[i] - x) * rw);
-      want.top = to(want.top, real.top); want.lidL = to(want.lidL, real.lidL); want.lidR = to(want.lidR, real.lidR);
+    // somebody's real face goes with what her body does: brows, lids and mouth as they were seen, blinks and all.
+    // It comes over her face and leaves it again as a face changes: in a moment, never from one picture to the next
+    const rf = this.realFace;
+    if (real) (rf.now = real), (rf.lips = !talking);
+    rf.w += ((real ? rw : 0) - rf.w) * (1 - Math.exp(-dt / 0.14));
+    rf.mouth += ((real && rf.lips ? 1 : 0) - rf.mouth) * (1 - Math.exp(-dt / 0.14));
+    if (rf.now && rf.w > 0.004) {
+      const R = rf.now, to = (a: Float32Array, b: Float32Array, w: number) => a.map((x, i) => x + (b[i] - x) * w);
+      want.top = to(want.top, R.top, rf.w); want.lidL = to(want.lidL, R.lidL, rf.w); want.lidR = to(want.lidR, R.lidR, rf.w);
       // while she speaks, the mouth is her own words'
-      if (!talking) want.lips = to(want.lips, real.lips);
-      melt(l.top, want.top, 0.5), melt(l.lidL, want.lidL, 0.5), melt(l.lidR, want.lidR, 0.5);
-      l.shutL = Math.max(bl, this.droop, real.shutL * rw); l.shutR = Math.max(bl, this.droop, real.shutR * rw);
-      if (Math.max(real.shutL, real.shutR) > 0.5) b.next = Math.max(b.next, t + rnd(1.6, 4));
-    }
+      want.lips = to(want.lips, R.lips, rf.w * rf.mouth);
+      rf.shutL += (R.shutL - rf.shutL) * (1 - Math.exp(-dt / 0.03)); rf.shutR += (R.shutR - rf.shutR) * (1 - Math.exp(-dt / 0.03));
+      if (real && Math.max(R.shutL, R.shutR) > 0.5) b.next = Math.max(b.next, t + rnd(1.6, 4));
+    } else (rf.w = 0), (rf.now = null), (rf.shutL = rf.shutR = 0);
+    // a face doesn't start to change at full speed: what it is after is itself approached first
+    const fk = 1 - Math.exp(-dt / 0.06), fv = 1 - Math.exp(-dt / 0.05), via = (rf.via ??= { top: Float32Array.from(l.top), lidL: Float32Array.from(l.lidL), lidR: Float32Array.from(l.lidR) });
+    melt(via.top, want.top, fv), melt(via.lidL, want.lidL, fv), melt(via.lidR, want.lidR, fv);
+    melt(l.top, via.top, fk), melt(l.lidL, via.lidL, fk), melt(l.lidR, via.lidR, fk);
+    l.shutL = Math.max(bl, this.droop, rf.shutL * rf.w); l.shutR = Math.max(bl, this.droop, rf.shutR * rf.w);
     for (const [key, rest] of [["pupil", 1], ["browL", 0], ["browR", 0], ["blush", 0], ["tear", 0]] as const) go(key, f[key] ?? rest, key === "blush" ? slow : k);
     l.eyes = f.eyes ?? "";
     her.setLips(want.lips, dt);

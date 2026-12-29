@@ -138,7 +138,7 @@ export class Mask {
         const a = I[t], b = I[t + 1], c = I[t + 2];
         if (col[a * 4 + 3] + col[b * 4 + 3] + col[c * 4 + 3] < 0.012) continue;
         // the far side of her face, when she is turned, hides behind the near one
-        if (turned && (seen[b * 2] - seen[a * 2]) * (seen[c * 2 + 1] - seen[a * 2 + 1]) - (seen[b * 2 + 1] - seen[a * 2 + 1]) * (seen[c * 2] - seen[a * 2]) > 0 !== this.wise) continue;
+        if ((turned || put) && (seen[b * 2] - seen[a * 2]) * (seen[c * 2 + 1] - seen[a * 2 + 1]) - (seen[b * 2 + 1] - seen[a * 2 + 1]) * (seen[c * 2] - seen[a * 2]) > 0 !== this.wise) continue;
         (J[k] = a), (J[k + 1] = b), (J[k + 2] = c), (k += 3);
       }
       this.layer.count = k;

@@ -322,11 +322,11 @@ Every job asks first. It runs in the background with that agent's own permission
   },
   {
     id: "buddy",
-    title: "ADA and Mint on your desktop",
+    title: "ADA or Mint on your desktop",
     keys: ["buddy", "mint", "corgi", "waffle", "dog", "second character", "beanbag", "bean bag", "desktop figure", "character", "walk", "mascot", "sprite", "shimeji", "pet", "the cat", "your cat", "on my desktop"],
-    say: "I live just above your taskbar with my cat, and Mint lives there too, with a corgi called Waffle. We walk about, play, read and rest while you work, and step aside while my full window is open. Drag us anywhere, double-click to open my window, or right-click for more, also for who is here.",
-    body: `When ADA's full window isn't in front, she and her cat live along the bottom of the screen, and so do Mint (hoodie, glasses) and Waffle, a corgi. Clicks go through everywhere except on them. Right-click, "Who is here", for both, only ADA or only Mint; the same choice is in Look.
-Speak to Mint by name: "Mint, dance", "tell Mint to wave", "Mint, use your laptop", "sit down, Mint", "play with the corgi", "visit Mint". Without a name, both of them wave and dance. Mint is also a character you can talk to (Studio), and the scene "ADA and Mint" has both.
+    say: "One of us lives just above your taskbar: me with my cat, straight to business, or Mint with her corgi Waffle, who is the fun one. Say bring Mint, or bring ADA, to swap. Whoever is there walks about, works or plays while you work, and steps aside while the full window is open. Drag us anywhere, double-click to open my window, or right-click for more, also for who is here.",
+    body: `When ADA's full window isn't in front, one of two characters lives along the bottom of the screen, one at a time: ADA with her cat, who is straight business (few words, her laptop, phone and books), or Mint (hoodie, glasses) with Waffle, a corgi, who is the fun one (games, music, jokes, dancing). Whoever is there is also who answers you, in her own manner. Clicks go through everywhere except on them. Right-click, "Who is here", to swap; the same choice is in Look, and "bring Mint", "switch to Mint", "bring ADA back" or "back to work" do it by voice.
+Speak to Mint by name and she comes: "Mint, dance", "tell Mint to wave", "Mint, use your laptop", "sit down, Mint", "play with the corgi". Each has a conversation of her own (ADA, and Mint), and going to one brings her.
 Hold something up to the camera and ask "what am I holding?": when they have one as well (a mug, a phone, a book, a laptop...), one of them takes it out.
 Point at her and she looks at you; click her, or pick her up and put her down anywhere, also on another screen. Stroke the cat. Move the mouse quickly along the floor and the cat hunts it. Double-click ADA to open her window.
 When nobody needs them each has a corner of her own: a beanbag, where ADA and Mint play on a games console, read, draw, use a laptop, listen to music, have a coffee, or stroke the cat. Drag it along the floor, or change its colour with a right-click.

@@ -76,7 +76,7 @@ export interface VoiceSettings {
   freshAfterHours: number;
   /** The small walking ADA on the desktop. */
   /** ADA on the desktop: on, her size (0.6 to 1.8), how much she walks (0 to 2), her cat, or your own sprite pack */
-  buddy: { enabled: boolean; /** ADA with her cat, Mint with her corgi, or both */ who: "ada" | "mint" | "both"; /** Mint's own beanbag: colour and place */ bag2: string; bag2At: number; pack: string; pet: "cat" | "none"; size: number; roam: number; met: boolean; /** her beanbag: its colour, or none, and where it stands (0 left corner, 1 right corner) */ bag: string; bagAt: number };
+  buddy: { enabled: boolean; /** ADA with her cat or Mint with her corgi: one of them at a time */ who: "ada" | "mint"; /** Mint's own beanbag: colour and place */ bag2: string; bag2At: number; pack: string; pet: "cat" | "none"; size: number; roam: number; met: boolean; /** her beanbag: its colour, or none, and where it stands (0 left corner, 1 right corner) */ bag: string; bagAt: number };
   /** How far away ADA listens for you: "near" (at the desk) or "room" (from across the room, quieter speech counts). */
   range: "near" | "room";
   /** How loud ADA speaks, 50 to 200 (percent). */
@@ -99,7 +99,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
   filenameHints: true,
   remote: JSON.parse(JSON.stringify(DEFAULT_REMOTE)),
   freshAfterHours: 12,
-  buddy: { enabled: false, who: "both", bag2: "teal", bag2At: 0, pack: "", pet: "cat", size: 1, roam: 2, met: false, bag: "violet", bagAt: 1 },
+  buddy: { enabled: false, who: "ada", bag2: "teal", bag2At: 0, pack: "", pet: "cat", size: 1, roam: 2, met: false, bag: "violet", bagAt: 1 },
   range: "near",
   loudness: 100,
   keepAwake: true,
@@ -124,7 +124,7 @@ export function normVoice(x: any): VoiceSettings {
     words: normWords(x?.words),
     tidy: x?.tidy !== false,
     ears: x?.ears !== false,
-    buddy: { who: ["ada", "mint", "both"].includes(x?.buddy?.who) ? x.buddy.who : "both", bag2: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag2) ? x.buddy.bag2 : "teal", bag2At: x?.buddy?.bag2At !== undefined && Number.isFinite(Number(x.buddy.bag2At)) ? Math.max(0, Math.min(1, Number(x.buddy.bag2At))) : 0, bag: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag) ? x.buddy.bag : "violet", bagAt: x?.buddy?.bagAt !== undefined && Number.isFinite(Number(x.buddy.bagAt)) ? Math.max(0, Math.min(1, Number(x.buddy.bagAt))) : 1, pet: x?.buddy?.pet === "none" ? "none" : "cat", size: Math.max(0.6, Math.min(1.8, Number(x?.buddy?.size) || 1)), roam: [0, 1, 2].includes(x?.buddy?.roam) ? x.buddy.roam : 2, met: x?.buddy?.met === true, enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
+    buddy: { who: x?.buddy?.who === "mint" ? "mint" : "ada", bag2: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag2) ? x.buddy.bag2 : "teal", bag2At: x?.buddy?.bag2At !== undefined && Number.isFinite(Number(x.buddy.bag2At)) ? Math.max(0, Math.min(1, Number(x.buddy.bag2At))) : 0, bag: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag) ? x.buddy.bag : "violet", bagAt: x?.buddy?.bagAt !== undefined && Number.isFinite(Number(x.buddy.bagAt)) ? Math.max(0, Math.min(1, Number(x.buddy.bagAt))) : 1, pet: x?.buddy?.pet === "none" ? "none" : "cat", size: Math.max(0.6, Math.min(1.8, Number(x?.buddy?.size) || 1)), roam: [0, 1, 2].includes(x?.buddy?.roam) ? x.buddy.roam : 2, met: x?.buddy?.met === true, enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }
 

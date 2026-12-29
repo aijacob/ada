@@ -39,6 +39,15 @@ function cameraBody(body: HTMLElement, again: () => void) {
   body.append(
     power(again, "With the front camera or webcam on, ADA turns to you and follows you as you move, understands a few hand signs and notices your expression."),
     sec(
+      "Gesture control",
+      h("div", { class: "cam-opt" }, h("label", { class: "tog" }, h("input", { type: "checkbox", checked: s.gestures || s.hand.on, onchange: (e: Event) => {
+        // one switch for all of it: hand signs and your hand as the mouse
+        const on = (e.target as HTMLInputElement).checked;
+        if (!on && s.hand.on) void cam.hand(false);
+        set({ gestures: on, ...(on ? {} : { hand: { ...s.hand, on: false } }) });
+      } }), "Control ADA with my hands"), h("p", { class: "muted" }, "Off: no hand sign does anything and your hand never moves the mouse. The camera can still follow you if you leave that on, and it is off altogether unless you turned it on above.")),
+    ),
+    sec(
       "Follow",
       tog("Follow me", "follow", "Her eyes and head stay with you. Raise a hand and she follows that; lower it, or hold it still, and she looks back at you."),
       tog("Come along when I move", "walk", "She steps to the side you are on, in her window and on the desktop.", !s.follow),

@@ -6,12 +6,12 @@
  * frame: x to her left, y up, z the way she faces) and puts her bones there: the pelvis where it is told, each
  * foot on its mark with the knee finding its place, every other bone turned the shortest way to its direction.
  */
-import { Bone, DirectionalLight, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Quaternion, Scene, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, BufferAttribute, type Texture } from "three";
+import { Bone, CanvasTexture, DirectionalLight, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Quaternion, Scene, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, BufferAttribute, type Texture } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export type V3 = [number, number, number];
 /** an arm: where upper arm, forearm and hand point, as her chest sees it; and how far each finger is curled */
-export interface Arm3 { u: V3; f: V3; h: V3 }
+export interface Arm3 { u: V3; f: V3; h: V3; /** which way the palm faces */ palm?: V3 }
 /** a leg: where the ankle is (in painting pixels from where it stands at rest), which way the knee goes, and the foot */
 export interface Leg3 { at: V3; hint: V3; pitch: number; turn: number }
 export interface Joints3 {
@@ -45,7 +45,7 @@ const unit = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; retur
 export function blend3(a: Joints3, b: Joints3, w: number): Joints3 {
   if (w <= 0) return a;
   if (w >= 1) return b;
-  const arm = (p: Arm3, q: Arm3): Arm3 => ({ u: unit(mix3(p.u, q.u, w)), f: unit(mix3(p.f, q.f, w)), h: unit(mix3(p.h, q.h, w)) });
+  const arm = (p: Arm3, q: Arm3): Arm3 => ({ u: unit(mix3(p.u, q.u, w)), f: unit(mix3(p.f, q.f, w)), h: unit(mix3(p.h, q.h, w)), palm: p.palm && q.palm ? unit(mix3(p.palm, q.palm, w)) : (q.palm ?? p.palm) });
   const leg = (p: Leg3, q: Leg3): Leg3 => ({ at: mix3(p.at, q.at, w), hint: mix3(p.hint, q.hint, w), pitch: p.pitch + (q.pitch - p.pitch) * w, turn: p.turn + (q.turn - p.turn) * w });
   const curl = (p: ArrayLike<number>, q: ArrayLike<number>) => Array.from(p, (x, i) => x + ((q[i] ?? x) - x) * w);
   return {
@@ -106,12 +106,36 @@ export class Solid {
   private fingersOf: Fingers | null = null;
 
   /** where her painted face lies on this head: the point between her eyes (as she stands at rest), and metres to a painting pixel there */
-  face: { at: V3; k: number } | null = null;
+  face: { at: V3; k: number; /** the same point on her painting, and how far from it the picture of her face reaches */ p168?: [number, number]; half?: number } | null = null;
+  private faceTex: CanvasTexture | null = null;
   static async load(url: string, paintedTall: number, paintedHip: number): Promise<Solid> {
     const [g, more] = await Promise.all([new GLTFLoader().loadAsync(url), fetch(url.replace(/\.glb$/, ".json")).then((r) => (r.ok ? r.json() : null), () => null)]);
     const so = new Solid(g.scene, paintedTall, paintedHip);
     so.face = more?.face ?? null;
     return so;
+  }
+  /**
+   * Her painted face, with whatever it is doing right now, as a picture (the point between her eyes in its middle,
+   * `half` painting pixels to each side). It is laid into the skin of her head as she is drawn: lit like the rest of
+   * her, hidden by her hair and her hands like the rest of her, and seen from wherever her head is seen.
+   */
+  setFace(picture: HTMLCanvasElement) {
+    const f = this.face, m = this.mesh?.material as MeshStandardMaterial | undefined;
+    if (!f || !m || !this.mesh?.geometry.getAttribute("_face")) return false;
+    if (!this.faceTex) {
+      const t = (this.faceTex = new CanvasTexture(picture));
+      t.colorSpace = SRGBColorSpace;
+      const at = f.at, scale = 1 / (f.k * 2 * (f.half ?? 175));
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.faceMap = { value: t };
+        sh.uniforms.faceAt = { value: new Vector3(at[0], at[1], scale) };
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float _face;\nuniform vec3 faceAt;\nvarying vec2 vFaceUv;\nvarying float vFace;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFaceUv = vec2(0.5) + (position.xy - faceAt.xy) * faceAt.z;\nvFace = _face * smoothstep(0.02, 0.3, normal.z);");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D faceMap;\nvarying vec2 vFaceUv;\nvarying float vFace;").replace("#include <map_fragment>", "#include <map_fragment>\n{ vec2 q = clamp(vFaceUv, 0.0, 1.0); vec4 fc = texture2D(faceMap, q); float fw = fc.a * smoothstep(0.0, 0.5, vFace) * step(abs(vFaceUv.x - 0.5), 0.5) * step(abs(vFaceUv.y - 0.5), 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, fc.rgb, fw); }");
+      };
+      m.needsUpdate = true;
+    }
+    this.faceTex.needsUpdate = true;
+    return true;
   }
   /**
    * Her head as the eye sees it now, for the face that is painted on it: where the point between her eyes is in the
@@ -230,6 +254,8 @@ export class Solid {
     this.put(n, q.premultiply(new Quaternion().setFromUnitVectors(now, to)));
   }
 
+  /** how far each forearm is rolled (radians) */
+  private roll = [0, 0];
   /** where her limbs pointed and her feet stood a moment ago: nothing gets from one place to another in no time */
   private was: { arms: Vector3[][]; legs: Vector3[] } | null = null;
   pose(j: Joints3, dt = 0) {
@@ -265,14 +291,39 @@ export class Solid {
       this.put(`${side}Shoulder` as Name, new Quaternion().copy(qc).multiply(new Quaternion().setFromAxisAngle(Z, sd * lift * RAD)).multiply(P[`${side}Shoulder` as Name].restWQ));
       this.limb(`${side}Arm` as Name, u, f, FORWARD.clone().applyQuaternion(qc), 105 * RAD, dt);
       this.aim(`${side}ForeArm` as Name, f);
-      this.aim(`${side}Hand` as Name, h);
+      const hn = `${side}Hand` as Name, hr = this.fingersOf?.rest[i];
+      if (a.palm && hr) {
+        // the hand lies as it is told (which way the fingers point, which way the palm faces), and the forearm rolls most of the way with it
+        const hb = P[hn], fore = P[`${side}ForeArm` as Name], square = (x: Vector3, on: Vector3) => x.clone().addScaledVector(on, -x.dot(on));
+        const palm = square(slow(v(a.palm), old?.arms[i][3]), h.clone().applyQuaternion(qc.clone().invert()));
+        now.arms[i][3] = palm.clone().normalize();
+        palm.applyQuaternion(qc);
+        if (palm.lengthSq() > 1e-6) {
+          palm.normalize();
+          const m = (x: Vector3, y: Vector3) => new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y));
+          const want = new Quaternion().setFromRotationMatrix(m(h, palm).multiply(m(hr.along, hr.palm).transpose())).multiply(hb.restWQ);
+          const carriedPalm = square(hr.palm.clone().applyQuaternion(hb.restWQ.clone().invert()).applyQuaternion(this.carried(hn, new Quaternion())), f), goal = square(palm, f);
+          let roll = this.roll[i];
+          if (carriedPalm.lengthSq() > 1e-4 && goal.lengthSq() > 1e-4) {
+            let ang = Math.atan2(new Vector3().crossVectors(carriedPalm, goal).dot(f), carriedPalm.dot(goal));
+            if (ang - roll > Math.PI) ang -= 2 * Math.PI;
+            else if (roll - ang > Math.PI) ang += 2 * Math.PI;
+            roll += (Math.max(-2.2, Math.min(2.2, ang)) - roll) * (dt > 0 ? 1 - Math.exp(-dt / 0.1) : 1);
+          }
+          this.roll[i] = roll;
+          this.put(`${side}ForeArm` as Name, new Quaternion().setFromAxisAngle(f, roll * 0.8).multiply(fore.q));
+          // the wrist takes the rest, as far as a wrist goes
+          const carried = this.carried(hn, new Quaternion()), far = carried.angleTo(want);
+          this.put(hn, far > 1.2 ? carried.slerp(want, 1.2 / far) : want);
+        } else this.aim(hn, h);
+      } else this.aim(hn, h);
     }
     for (const [i, side] of [[0, "Right"], [1, "Left"]] as const) {
       const l = j.legs[i], up = `${side}UpLeg` as Name, lo = `${side}Leg` as Name, ft = `${side}Foot` as Name, toe = `${side}ToeBase` as Name;
       const off = new Vector3(l.at[0], l.at[1], l.at[2]), before = old?.legs[i];
       if (before && off.distanceTo(before) > goMost) off.sub(before).setLength(goMost).add(before);
       now.legs[i] = off.clone();
-      const hip = P[up].restP.clone().applyQuaternion(hips.q).add(hips.p), to = P[ft].restWP.clone().add(off.multiply(new Vector3(k, this.kl, k)));
+      const hip = P[up].restP.clone().applyQuaternion(hips.q).add(hips.p), to = P[ft].restWP.clone().add(off.multiply(new Vector3(k, this.kl, this.kl)));
       const d = to.clone().sub(hip), far = this.thigh + this.shin;
       let len = d.length();
       // a leg is as long as it is: further than that the foot leaves its mark
@@ -339,6 +390,8 @@ export class Solid {
 export class Fingers {
   private bones: [Bone[][], Bone[][]] = [[], []];
   private axes: [Vector3[], Vector3[]] = [[], []];
+  /** each hand as she stands at rest: where its fingers point, and which way its palm faces */
+  rest: { along: Vector3; palm: Vector3 }[] = [];
   static make(mesh: SkinnedMesh, bones: Record<string, Object3D>): Fingers | null {
     try {
       return new Fingers(mesh, bones);
@@ -435,6 +488,9 @@ export class Fingers {
         put([[hand, 1 - a], [made[f][0], a * (1 - b)], [made[f][1], b * (1 - c)], [made[f][2], c]]);
       });
       this.bones[s] = made;
+      // the palm: with the fingers up and the thumb to one side, it is the side that faces you on a right hand
+      const thumb = across.clone().multiplyScalar(thumbSide), pn = s ? new Vector3().crossVectors(thumb, along) : new Vector3().crossVectors(along, thumb);
+      this.rest[s] = { along: along.clone(), palm: pn.addScaledVector(along, -pn.dot(along)).normalize() };
       this.order[s] = thumbSide < 0 ? [0, 1, 2, 3] : [3, 2, 1, 0];
       this.thumbWay[s] = thumbSide;
       // bending is round the line across the palm, as each joint sees it

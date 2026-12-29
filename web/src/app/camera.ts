@@ -124,7 +124,9 @@ export class Camera {
   private shown = true;
   /** Allowed to go on while ADA's window is closed: only in the desktop app, and only when you said so. */
   private get stays(): boolean {
-    return !!(window as any).adaDesktop?.eye && (this.settings.always || this.settings.hand.on);
+    // the camera only stays on behind a closed window while something there needs it
+    const s = this.settings;
+    return !!(window as any).adaDesktop?.eye && ((s.always && (s.follow || s.gestures || s.expressions)) || s.hand.on);
   }
   /** The sign on the screen while ADA's window, with the mirror in it, is away (the desktop app draws it). */
   private sign() {

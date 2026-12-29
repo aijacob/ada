@@ -159,7 +159,7 @@ function setAda(state) {
   tell("ada", s);
 }
 
-const conf = () => ({ size: size(), roam: hooks.roam?.() ?? 2, pet: hooks.pet?.() ?? "cat", tall: TALL, bag: hooks.bag?.() ?? "violet", bagAt: hooks.bagAt?.() ?? 1, who: hooks.who?.() ?? "both", bag2: hooks.bag2?.() ?? "teal", bag2At: hooks.bag2At?.() ?? 0 });
+const conf = () => ({ size: size(), roam: hooks.roam?.() ?? 2, pet: hooks.pet?.() ?? "cat", tall: TALL, bag: hooks.bag?.() ?? "violet", bagAt: hooks.bagAt?.() ?? 1, who: hooks.who?.() ?? "ada", bag2: hooks.bag2?.() ?? "teal", bag2At: hooks.bag2At?.() ?? 0 });
 /** Her settings changed: a new size or no cat straight away, a sprite pack with a fresh window. */
 function reloadPack() {
   if (!win || win.isDestroyed()) return;
@@ -238,7 +238,7 @@ function wire() {
   ipcMain.on("buddy-open", (e) => mine(e) && hooks.open?.());
   ipcMain.on("buddy-menu", (e, whose) => {
     if (!mine(e)) return;
-    const s = size(), roam = hooks.roam?.() ?? 2, who = hooks.who?.() ?? "both", mint = whose === "mint", to = mint ? "do-mint" : "do-ada", bagKey = mint ? "bag2" : "bag", bagNow = (mint ? hooks.bag2?.() : hooks.bag?.()) ?? (mint ? "teal" : "violet");
+    const s = size(), roam = hooks.roam?.() ?? 2, who = hooks.who?.() ?? "ada", mint = whose === "mint", to = mint ? "do-mint" : "do-ada", bagKey = mint ? "bag2" : "bag", bagNow = (mint ? hooks.bag2?.() : hooks.bag?.()) ?? (mint ? "teal" : "violet");
     Menu.buildFromTemplate([
       { label: "Open ADA", click: () => hooks.open?.() },
       ...(packed
@@ -251,9 +251,9 @@ function wire() {
             { label: "Sit down", click: () => tell(to, "sit") },
             { label: "Take a nap", click: () => tell(to, "nap") },
             { label: mint ? "Play with the corgi" : "Play with the cat", enabled: hooks.pet?.() !== "none", click: () => tell(to, "cat") },
-            ...(who === "both" ? [{ label: mint ? "Visit ADA" : "Visit Mint", click: () => tell(to, "visit") }] : []),
+            
             { type: "separator" },
-            { label: "Who is here", submenu: [["both", "ADA and Mint"], ["ada", "Only ADA"], ["mint", "Only Mint"]].map(([v, label]) => ({ label, type: "radio", checked: who === v, click: () => hooks.setBag?.({ who: v }) })) },
+            { label: "Who is here", submenu: [["ada", "ADA: straight business"], ["mint", "Mint: the fun one"]].map(([v, label]) => ({ label, type: "radio", checked: who === v, click: () => hooks.setBag?.({ who: v }) })) },
             { label: "Size", submenu: [[0.7, "Small"], [1, "Medium"], [1.35, "Large"], [1.7, "Extra large"]].map(([v, label]) => ({ label, type: "radio", checked: Math.abs(s - v) < 0.1, click: () => hooks.setSize?.(v) })) },
             { label: "Walking about", submenu: [[0, "Stays put"], [1, "Now and then"], [2, "Often"]].map(([v, label]) => ({ label, type: "radio", checked: roam === v, click: () => hooks.setRoam?.(v) })) },
             { label: "Beanbag", submenu: [["violet", "Violet"], ["clay", "Clay"], ["teal", "Teal"], ["mustard", "Mustard"], ["slate", "Slate"], ["none", "No beanbag"]].map(([v, label]) => ({ label, type: "radio", checked: bagNow === v, click: () => hooks.setBag?.({ [bagKey]: v }) })).concat([{ type: "separator" }, { label: "Left corner", click: () => hooks.setBag?.({ [`${bagKey}At`]: 0 }) }, { label: "Right corner", click: () => hooks.setBag?.({ [`${bagKey}At`]: 1 }) }]) },

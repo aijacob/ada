@@ -18,19 +18,23 @@ export interface DuoSettings {
   /** ADA, Mint or both of them */
   who: Cast;
 }
-export const duoSettings = (): DuoSettings => ({ size: 1, cat: true, roam: 1, home: 0.88, who: "both", ...store.get<Partial<DuoSettings>>("duo", {}) });
+export const duoSettings = (): DuoSettings => ({ size: 1, cat: true, roam: 1, home: 0.88, who: "ada", ...store.get<Partial<DuoSettings>>("duo", {}) });
 
 export class HomeDuo {
   duo: Crew | null = null;
   private host = h("div", { class: "duo", "aria-hidden": "true" });
   private s = duoSettings();
+  /** who is here now */
+  get who(): Cast {
+    return castOf(this.s.who);
+  }
   private on = false;
   private starting = false;
   private menu: HTMLElement | null = null;
   private calm = matchMedia("(prefers-reduced-motion: reduce)");
   failed = "";
 
-  constructor(private o: { inset: () => number; settings: () => void; desktop?: () => void; ready: () => void }) {
+  constructor(private o: { inset: () => number; settings: () => void; desktop?: () => void; ready: () => void; /** the other one is asked for: she comes, here and wherever else they are */ bring?: (who: Cast) => void }) {
     document.addEventListener("pointermove", (e) => this.move(e), { passive: true });
     document.addEventListener("pointerdown", (e) => this.down(e), true);
     document.addEventListener("pointerup", () => this.duo?.release());
@@ -111,7 +115,8 @@ export class HomeDuo {
     if (g === "nap") return d.settle("nap", who);
     if (g === "stand") return d.settle("stand", who);
     if (g === "cat") return d.settle("side", who);
-    if (g === "visit") return d.call(d.get(who ?? "ada"));
+    if (g.startsWith("bring:")) return void (this.o.bring ? this.o.bring(castOf(g.slice(6))) : this.save({ who: castOf(g.slice(6)) }));
+    if (g === "visit") return;
     if (g.startsWith("give ")) return void d.give(g.slice(5), who);
     if (g.startsWith("face ")) return void d.face(g.slice(5), who);
     d.do(same[g] ?? g, who);
@@ -168,7 +173,7 @@ export class HomeDuo {
         : [item("Zoomies", () => d.zoomies()), item("Hide the pets", () => this.save({ cat: false }))],
       h("hr"),
       this.s.cat ? null : item("Bring the pets back", () => this.save({ cat: true })),
-      ...((["both", "ada", "mint"] as Cast[]).filter((w) => w !== castOf(this.s.who)).map((w) => item({ both: "ADA and Mint", ada: "Only ADA", mint: "Only Mint" }[w], () => this.save({ who: w })))),
+      ...((["ada", "mint"] as Cast[]).filter((w) => w !== castOf(this.s.who)).map((w) => item({ ada: "Bring ADA (business)", mint: "Bring Mint (fun)" }[w], () => (this.o.bring ? this.o.bring(w) : this.save({ who: w }))))),
       this.o.desktop ? item("Walk on my desktop", this.o.desktop) : null,
       item("Size and more...", this.o.settings),
     );

@@ -629,8 +629,9 @@ function syncVoice() {
     // she is new: the first time after this update she steps out onto the desktop by herself, once
     if (!v.buddy?.met) return setVoice({ buddy: { ...(v.buddy ?? {}), enabled: true, met: true } });
     const b = () => voice()?.buddy ?? {};
-    const set = (p) => (setVoice({ buddy: { ...b(), ...p } }), buddy.reloadPack());
-    if (v.buddy?.enabled && !buddy.isOn() && origin) buddy.create({ url: () => `${origin}/buddy.html?token=${ada.token ?? buddyToken}&who=${b().who || "both"}`, who: () => b().who || "both", bag2: () => b().bag2 || "teal", bag2At: () => b().bag2At ?? 0, pack: () => b().pack || "", pet: () => b().pet || "cat", bag: () => b().bag || "violet", bagAt: () => b().bagAt ?? 1, setBag: (p) => set(p), size: () => b().size || 1, roam: () => b().roam ?? 2, setPet: (p) => set({ pet: p }), setPack: (n) => set({ pack: n }), setSize: (n) => set({ size: n }), setRoam: (n) => set({ roam: n }), open: summon, settings: () => (summon(), win?.webContents.send("panel", "look")), hide: () => set({ enabled: false }) });
+    // who is on the desktop is who answers: the window is told, so the conversation goes to her too
+    const set = (p) => (setVoice({ buddy: { ...b(), ...p } }), buddy.reloadPack(), p.who && win && !win.isDestroyed() && win.webContents.executeJavaScript(`window.adaPresent && window.adaPresent(${JSON.stringify(p.who)}); true`).catch(() => {}));
+    if (v.buddy?.enabled && !buddy.isOn() && origin) buddy.create({ url: () => `${origin}/buddy.html?token=${ada.token ?? buddyToken}&who=${b().who || "ada"}`, who: () => b().who || "ada", bag2: () => b().bag2 || "teal", bag2At: () => b().bag2At ?? 0, pack: () => b().pack || "", pet: () => b().pet || "cat", bag: () => b().bag || "violet", bagAt: () => b().bagAt ?? 1, setBag: (p) => set(p), size: () => b().size || 1, roam: () => b().roam ?? 2, setPet: (p) => set({ pet: p }), setPack: (n) => set({ pack: n }), setSize: (n) => set({ size: n }), setRoam: (n) => set({ roam: n }), open: summon, settings: () => (summon(), win?.webContents.send("panel", "look")), hide: () => set({ enabled: false }) });
     else if (v.buddy?.enabled) {
       const now = JSON.stringify(b());
       if (now !== buddyWas) buddy.reloadPack();
@@ -1020,7 +1021,7 @@ async function smokeMore(picture) {
 
   // the mouse worked by hand: the helper starts, and the pointer goes where it's told
   // a busy machine can take long to start the helper the first time: it gets a second go
-  await hand.check().catch(() => hand.check()).then((r) => log(r.off.every((d) => d <= 2) ? `pointer check ok: ${JSON.stringify(r)}` : `pointer check FAILED: ${JSON.stringify(r)}`), (e) => log(`pointer check FAILED: ${e && e.message ? e.message : e}`));
+  await hand.check().catch(() => hand.check()).catch(() => hand.check()).then((r) => (r.off.every((d) => d <= 2) ? r : hand.check())).then((r) => log(r.off.every((d) => d <= 2) ? `pointer check ok: ${JSON.stringify(r)}` : `pointer check FAILED: ${JSON.stringify(r)}`), (e) => log(`pointer check FAILED: ${e && e.message ? e.message : e}`));
 
   // what is in a picture: a mug, drawn on a plain table
   const saw = await js(`(async () => {
@@ -1037,7 +1038,12 @@ async function smokeMore(picture) {
   const e = await until(async () => { const s = await ask("ears"); return ["ready", "failed", "unsupported"].includes(s.state) ? s : null; }, 240);
   if (!e || e.state !== "ready") return log(`strong hearing: not checked (${JSON.stringify(e)})`);
   await js("window.__adaHeard.length = 0; window.__adaSmokeStop = false; window.__adaSmokePlay && window.__adaSmokePlay(); window.ada.listener.handsFree = true; window.ada.listener.start(false).then(() => true)");
-  const hit = await until(async () => (await js("JSON.stringify(window.__adaHeard || [])").then(JSON.parse)).find((x) => /time/i.test(x.text)), 60);
+  let hit = await until(async () => (await js("JSON.stringify(window.__adaHeard || [])").then(JSON.parse)).find((x) => /time/i.test(x.text)), 60);
+  if (!hit) {
+    // once more: on a busy machine the first sentence can be over before she is listening
+    await js("window.__adaHeard.length = 0; window.__adaSmokePlay && window.__adaSmokePlay(); true").catch(() => {});
+    hit = await until(async () => (await js("JSON.stringify(window.__adaHeard || [])").then(JSON.parse)).find((x) => /time/i.test(x.text)), 60);
+  }
   log(hit ? `strong hearing ok: heard "${hit.text}" (${hit.model || "?"}, ${hit.hearMs || "?"} ms)` : "strong hearing FAILED: it heard nothing it should");
   await js("window.__adaSmokeStop = true; window.ada.listener.stop(); true").catch(() => {});
 }

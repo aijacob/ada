@@ -17,7 +17,7 @@ interface Bridge {
   at?: (boxes: { x: number; y: number; w: number; h: number }[]) => void;
 }
 const b = (window as any).buddy as Bridge;
-const conf = { who: new URLSearchParams(location.search).get("who") ?? "both", size: 1, roam: 2, pet: "cat" as string, tall: 250, bag: "violet" as string, bagAt: 1, bag2: "teal" as string, bag2At: 0 };
+const conf = { who: new URLSearchParams(location.search).get("who") ?? "ada", size: 1, roam: 2, pet: "cat" as string, tall: 250, bag: "violet" as string, bagAt: 1, bag2: "teal" as string, bag2At: 0 };
 let duo: Crew | null = null;
 let solid = false;
 let high = innerHeight;
@@ -112,7 +112,7 @@ b.on((what, v) => {
     else if (v === "cat") d.settle("side", who);
     else if (v === "come") d.walkTo(innerWidth / 2, () => d.do("wave", who), false, who);
     else if (v === "stroll") d.walkTo(Math.random() * innerWidth, () => d.walkTo(Math.random() * innerWidth, undefined, false, who), false, who);
-    else if (v === "visit") d.call(d.get(who ?? "ada"));
+    else if (v === "visit" || String(v).startsWith("bring:")) void 0;
     else d.do(String(v), who);
   } else if (what === "nudge")
     // water, a break...: her bubble has the buttons, the answer goes straight to ADA

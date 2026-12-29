@@ -1,13 +1,14 @@
 /**
- * ADA and Mint, one of them or both: whoever is about is kept here and spoken to as if they were one.
+ * ADA or Mint: one of them is here at a time, and she is kept here.
  * What is said belongs to the one who says it, and the other one listens. Now and then they call on each other.
  */
 import { Duo, PEOPLE, type DuoOptions, type Person, type State, type Who } from "./duo";
 import type { Track } from "./speech";
 import { pastime } from "./things";
 
-export type Cast = Who | "both";
-export const castOf = (v: unknown): Cast => (v === "ada" || v === "mint" ? v : "both");
+/** Who is here. Only one of them at a time: ADA for business, Mint for fun. */
+export type Cast = Who;
+export const castOf = (v: unknown): Cast => (v === "mint" ? "mint" : "ada");
 /** what both of them join in with, when nobody is named */
 const TOGETHER = new Set(["wave", "bigwave", "dance", "cheer", "joy", "clap", "bow", "stretch", "hop", "laugh"]);
 /** things a camera can recognise, and what they have of their own */
@@ -36,7 +37,7 @@ export class Crew {
   }
   /** Whoever `cast` names. The second has its own place, its own beanbag and its own pet. */
   static async make(cast: Cast, o: DuoOptions, second: Partial<DuoOptions> = {}): Promise<Crew> {
-    const who: Who[] = cast === "both" ? ["ada", "mint"] : [cast], duos: Duo[] = [];
+    const who: Who[] = [castOf(cast)], duos: Duo[] = [];
     for (const [i, w] of who.entries()) {
       // where the others are, so nobody stops in front of them
       const others = () => duos.filter((_, j) => j !== i).map((d) => d.where.x);

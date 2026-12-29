@@ -3,7 +3,7 @@
  * quarters, side, back) become one figure that can turn all the way round, walk with her feet
  * planted, sit, dance and wave, with hair that has weight and wind in it.
  */
-import { at, bone, clamp, grow, Mesh, mix, move, mul, ONE, patch, Spring, step, turn, type M, type Painter, type Sheet, type Weigh } from "./gl";
+import { at, bone, clamp, grow, Mesh, mix, move, mul, ONE, Painter, patch, Spring, step, turn, type M, type Sheet, type Weigh } from "./gl";
 import { lipsOf, MOUTH, newLook, openness, OPEN_MOUTH, PAINTED, paintSideLid, SIDE, type Look, type Mix, type Mouth } from "./face";
 import { Mask } from "./mask";
 import { near, ROUND, type Moves, type Walk } from "./moves";
@@ -144,14 +144,18 @@ export class Her {
   /** a height on ADA's painting, on this one */
   readonly y: (ada: number) => number;
   /** how far one full cycle (two steps) carries her, in painting pixels */
-  readonly cycle: number;
+  private cycle0: number;
+  /** her legs in space are their own length: with longer legs a step carries her further */
+  get cycle(): number {
+    return this.cycle0 * (this.solid ? this.solid.kl / this.solid.k : 1);
+  }
   private walk: Walk;
 
   constructor(private sheet: Sheet, private art: CanvasImageSource, net: ArrayBuffer, hand: ArrayBuffer, private moves: Moves, private g: CanvasRenderingContext2D, private k: number, readonly b: Build = ADA) {
     this.mask = new Mask(sheet.face, net);
     const { F, D, mid } = b, Y = (this.y = heightOn(b));
     this.walk = b.walk ?? moves.m.walk;
-    this.cycle = this.walk.stride * (Math.hypot(D.knee[0] - D.hip[0], D.knee[1] - D.hip[1]) + Math.hypot(D.ankle[0] - D.knee[0], D.ankle[1] - D.knee[1]));
+    this.cycle0 = this.walk.stride * (Math.hypot(D.knee[0] - D.hip[0], D.knee[1] - D.hip[1]) + Math.hypot(D.ankle[0] - D.knee[0], D.ankle[1] - D.knee[1]));
     const [wx, wy, ww, wh] = sheet.face.extra.white, form = new HandForm(sheet.hand, hand, [(wx + ww / 2) / sheet.face.size[0], (wy + wh / 2) / sheet.face.size[1]], b.skin);
     this.palms = [new Hand(form, true), new Hand(form, false)];
     this.cuff = cuff(form);
@@ -318,7 +322,9 @@ export class Her {
   static readonly SOLID = 4;
   private slab = patch(0, 0, 1, 1, [0, 0, 1, 1], 1, 1);
   private spin = new Spring(0, 70, 15);
-  private faceOn = 1;
+  /** the sheet of her painted faces, and the small picture her face is painted on for her body in space */
+  facesArt: CanvasImageSource | null = null;
+  private facePaint: { c: HTMLCanvasElement; q: Painter } | null = null;
   /** how much each arm is held before her body: it comes there, and leaves, in a moment */
   private before = [0, 0];
   private beforeBy = 1;
@@ -562,7 +568,7 @@ export class Her {
       const hang = step(0.8, 0.97, Math.cos(a)) * (1 - front);
       zu += hang * Math.max(0, 0.1 - zu); zf += hang * Math.max(0, 0.2 - zf);
       const u = on(a, sh, el, Math.sqrt(Math.max(0.02, 1 - zu * zu)), zu), fo = on(b, el, wr, Math.sqrt(Math.max(0.02, 1 - zf * zf)), zf), h = on(c, el, wr, Math.sqrt(Math.max(0.02, 1 - zf * zf * 0.5)), zf * 0.7);
-      return { u, f: fo, h };
+      return { u, f: fo, ...this.hand3(sd > 0 ? 0 : 1, fo, q) };
     };
     const drop = q.low + q.floor * 470 - q.up;
     const leg = (sd: 1 | -1, h: P, a: P, lift: number, sw: number, fx: number, fy: number, jx: number, g: number): Leg3 => {
@@ -586,6 +592,13 @@ export class Her {
       legs: [leg(1, F.h1, F.a1, q.k1, q.sw1, q.x1, q.y1, q.i1, q.g1), leg(-1, F.h2, F.a2, q.k2, q.sw2, q.x2, q.y2, q.i2, q.g2)],
       shrug: q.shrug, fingers: [P[0].now, P[1].now], squash: q.sq,
     };
+  }
+  /** A hand at the end of this forearm: where its fingers point and which way its palm faces, as her painted hands decide it. */
+  private hand3(i: 0 | 1, f: [number, number, number], q: Pose): { h: [number, number, number]; palm: [number, number, number] } {
+    // on the painting: x to your right, y down, toward you
+    const arm: V3 = [f[0], -f[1], f[2]], l = this.limp[i], b = (i ? q.b2 : q.b1) + l.b;
+    const L = i ? lieOf(arm, rolled(arm) + q.r2, b, -q.h2, false, l.d) : lieOf(arm, rolled(arm) + q.r1, b, q.h1, true, l.d);
+    return { h: [L.along[0], -L.along[1], L.along[2]], palm: [L.palm[0], -L.palm[1], L.palm[2]] };
   }
   /** The same from the pose she is painted from when seen from the side: walking, sitting, leaning back. */
   private side3(q: Pose): Joints3 {
@@ -621,7 +634,8 @@ export class Her {
       if (f > 0) (s = mix(s, -(first ? q.s1 : q.s2), f)), (e = mix(e, -(first ? q.e1 : q.e2), f)), (h *= 1 - f);
       const a0 = lies(D.sh, D.el), b0 = lies(D.el, D.wr), out = first ? -0.1 : 0.1;
       const dir = (a: number): [number, number, number] => [out, -Math.cos(a), -Math.sin(a)];
-      return { u: dir(-a0 + rad(s)), f: dir(-b0 + rad(s + e)), h: dir(-b0 + rad(s + e + h)) };
+      const fo = dir(-b0 + rad(s + e));
+      return { u: dir(-a0 + rad(s)), f: fo, ...this.hand3(first ? 0 : 1, fo, { ...q, h1: 0, h2: 0 }) };
     };
     const chest = pitch + w * (2.2 + real("lean")) + q.lean + q.bend - bag * 9, head = q.tilt - w * (2.6 - real("head") * 0.7) - q.bend * 0.55 + bag * 21 + q.nod * 8;
     return {
@@ -635,7 +649,7 @@ export class Her {
   /** her left for her right: what the side view shows nearest is the other side of her when she looks the other way */
   private static mirror3(j: Joints3): Joints3 {
     const fx = (v: [number, number, number]): [number, number, number] => [-v[0], v[1], v[2]], ro = (v: [number, number, number]): [number, number, number] => [v[0], -v[1], -v[2]];
-    const arm = (a: Arm3): Arm3 => ({ u: fx(a.u), f: fx(a.f), h: fx(a.h) }), leg = (l: Leg3): Leg3 => ({ at: fx(l.at), hint: fx(l.hint), pitch: l.pitch, turn: -l.turn });
+    const arm = (a: Arm3): Arm3 => ({ u: fx(a.u), f: fx(a.f), h: fx(a.h), palm: a.palm && fx(a.palm) }), leg = (l: Leg3): Leg3 => ({ at: fx(l.at), hint: fx(l.hint), pitch: l.pitch, turn: -l.turn });
     return { ...j, pelvis: fx(j.pelvis), pelvisRot: ro(j.pelvisRot), chestRot: ro(j.chestRot), headRot: ro(j.headRot), arms: [arm(j.arms[1]), arm(j.arms[0])], legs: [leg(j.legs[1]), leg(j.legs[0])], fingers: [j.fingers[1], j.fingers[0]] };
   }
   /** Where all of her is in space right now, whichever way she is turned. */
@@ -665,6 +679,24 @@ export class Her {
       if (at_ > this.talk.track.dur + 0.25) this.talk = null;
     }
     this.fingers(dt);
+    // her face: the painted one, with all it does, painted fresh and laid into the skin of her head
+    if (so.face && this.facesArt) {
+      const fp = (this.facePaint ??= (() => {
+        const c = document.createElement("canvas");
+        c.width = c.height = 384;
+        const q = new Painter(c);
+        q.texture(0, this.art as TexImageSource, true);
+        q.texture(3, this.facesArt as TexImageSource, true);
+        return { c, q };
+      })());
+      const F = this.b.fit?.F ?? ONE, half = so.face.half ?? 175, a168 = so.face.p168 ?? [362.3, 274.8], z = fp.c.width / (2 * half);
+      const onto = mul(move(fp.c.width / 2, fp.c.height / 2), mul(grow(z, z), move(-a168[0], -a168[1])));
+      fp.q.begin();
+      this.mask.draw(fp.q, this.look, mul(onto, F), 0, 0, 0, z * Math.sqrt(Math.abs(F[0] * F[3] - F[1] * F[2])), 3);
+      if (this.m.glasses) fp.q.add(this.m.glasses.pose([ONE, ONE, ONE]), onto);
+      fp.q.end([]);
+      so.setFace(fp.c);
+    }
     // where drawing her costs much, every other picture of her is kept for two
     const t0 = performance.now(), keep = this.cost > 7 && (this.kept = !this.kept);
     this.beforeBy = dt > 0 ? 1 - Math.exp(-dt / 0.22) : 1;
@@ -680,29 +712,6 @@ export class Her {
     const x0 = x - fr.x, y0 = floor - fr.y;
     d.now.set([x0, y0, x0 + fr.w, y0, x0, y0 + fr.h, x0 + fr.w, y0 + fr.h]);
     p.add(d, ONE, 1, 1, Her.SOLID);
-    // her face: the painted one, with all it can do, laid on the head wherever that has turned to. Seen too much from
-    // the side, or behind a hand, the head shows the face it carries itself
-    const pl = so.plate(s);
-    this.faceOn += ((pl && pl.facing > 0.74 && !pl.hidden ? 1 : 0) - this.faceOn) * (dt > 0 ? 1 - Math.exp(-dt / 0.05) : 1);
-    if (pl && this.faceOn > 0.5) {
-      const F = this.b.fit?.F ?? ONE, det = F[0] * F[3] - F[1] * F[2], fs = Math.sqrt(Math.abs(det)), R = pl.R;
-      const placed = (net: Float32Array) => {
-        const ax = net[168 * 3], ay = net[168 * 3 + 1], az = net[168 * 3 + 2];
-        return (px: number, py: number, pz: number): [number, number] => {
-          // as it is painted on this figure; turned with her head round the point between her eyes; and back
-          const dx = F[0] * (px - ax) + F[2] * (py - ay), dy = F[1] * (px - ax) + F[3] * (py - ay), dz = (pz - az) * fs;
-          const X = R[0] * dx + R[1] * dy + R[2] * dz, Y = R[3] * dx + R[4] * dy + R[5] * dz;
-          return [ax + (F[3] * X - F[2] * Y) / det, ay + (-F[1] * X + F[0] * Y) / det];
-        };
-      };
-      const n = this.mask.net, a = at(F, n[168 * 3] || 362.3, n[168 * 3 + 1] || 274.7), to = mul(mul(move(x0 + pl.x, y0 + pl.y), mul(grow(pl.k, pl.k), move(-a[0], -a[1]))), F);
-      this.mask.draw(p, this.look, to, 0, 0, 0, pl.k, 3, placed);
-      if (this.m.glasses) {
-        // her glasses, flat before her eyes, turned as her head is
-        const g = this.m.glasses.pose([ONE, ONE, ONE]), turnM: M = [R[0], R[3], R[1], R[4], 0, 0];
-        p.add(g, mul(move(x0 + pl.x, y0 + pl.y), mul(grow(pl.k, pl.k), mul(turnM, move(-a[0], -a[1])))));
-      }
-    }
     const on = (n: Parameters<Solid["spot"]>[0], off?: [number, number, number]): [number, number] => { const [u, v] = so.spot(n, off); return [x0 + u, y0 + v]; };
     const head = on("Head", [0, 0.16, 0.02]), chest = on("Spine", [0, -0.02, 0]), hip = on("Hips"), right = on("RightHand", [0, 0.07, 0]), left = on("LeftHand", [0, 0.07, 0]);
     // the hand that is nearer to you is the one things are done with

@@ -30,10 +30,9 @@ function herself(again: () => void) {
   return h(
     "section",
     { class: "sec" },
-    h("h3", null, "ADA and Mint"),
+    h("h3", null, "ADA or Mint"),
     h("p", { class: "hint" }, d.failed ? `She can't be drawn here (${d.failed}), so the figure of light stands in.` : "Click them, stroke the cat or the corgi, pick any of them up, or right-click for more. Or just say “dance”, “wave” or “sit down”."),
-    choice("Who is here", s.who, [["both", "ADA and Mint"], ["ada", "Only ADA"], ["mint", "Only Mint"]], (v) => d.save({ who: v as any })),
-    desk ? choice("On the desktop", desk.who ?? "both", [["both", "ADA and Mint"], ["ada", "Only ADA"], ["mint", "Only Mint"]], (v) => put({ who: v })) : null,
+    choice("Who is here", s.who === "mint" ? "mint" : "ada", [["ada", "ADA: straight business"], ["mint", "Mint: the fun one"]], (v) => ((window as any).adaPresent ? (window as any).adaPresent(v) : d.save({ who: v as any }))),
     h("div", { class: "range" }, h("span", null, "Their size"), size, out),
     choice("Cat and corgi", s.cat ? "on" : "off", [["on", "Here"], ["off", "Away"]], (v) => d.save({ cat: v === "on" })),
     choice("Walking about", String(s.roam), [["0", "Stays put"], ["1", "Now and then"], ["2", "Often"]], (v) => d.save({ roam: Number(v) })),

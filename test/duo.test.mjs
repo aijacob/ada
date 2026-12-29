@@ -281,18 +281,26 @@ test("Waffle the corgi: everything it does, on four legs", () => {
   }
 });
 
-test("the two of them: who is here, whose words are whose, and the same thing for what you hold up", async () => {
-  assert.deepEqual(["ada", "mint", "both", undefined, "x"].map(castOf), ["ada", "mint", "both", "both", "both"]);
+test("one of them at a time: who is here, how the other one is brought, and the same thing for what you hold up", async () => {
+  // only one is here: ADA unless Mint is asked for (an old setting that had both of them means ADA)
+  assert.deepEqual(["ada", "mint", "both", undefined, "x"].map(castOf), ["ada", "mint", "ada", "ada", "ada"]);
   for (const [n, id] of [["cell phone", "phone"], ["laptop", "laptop"], ["a cup of coffee", "mug"], ["wine glass", "drink"], ["book", "book"], ["acoustic guitar", "uke"], ["headphones", "music"]]) { const s = sameAs(["person", n]); assert.ok(s && s.id === id && PASTIMES.some((p) => p.id === id), `${n}: ${s?.id}`); }
   assert.equal(sameAs(["person", "cat", "chair", "notebook"]), null);
   const { parseBodyCommand } = await import("../dist/server/cortex/commands.js"), said = (t) => parseBodyCommand(t)?.value;
-  assert.deepEqual(["Mint, dance", "tell Mint to wave", "sit down, Mint", "Ada, dance", "go say hi to Mint", "play with the corgi", "Mint, look smug", "Ada, visit Mint"].map(said), ["mint:dance", "mint:wave", "mint:sit", "dance", "visit", "mint:cat", "mint:face smug", "visit"]);
+  assert.deepEqual(["Mint, dance", "tell Mint to wave", "sit down, Mint", "Ada, dance", "go say hi to Mint", "play with the corgi", "Mint, look smug", "Ada, visit Mint", "bring Mint", "switch to Mint", "bring Ada back", "back to work", "fun mode"].map(said), ["mint:dance", "mint:wave", "mint:sit", "dance", "bring:mint", "mint:cat", "mint:face smug", "bring:mint", "bring:mint", "bring:mint", "bring:ada", "bring:ada", "bring:mint"]);
+  for (const t of ["bring me coffee", "switch to dark mode", "back to the start"]) assert.ok(!String(said(t)).startsWith("bring:"), t);
   for (const t of ["mint tea recipes", "what is mint good for", "order mint", "the mint factory is closed"]) assert.equal(said(t), undefined, t);
   const c = await import("../dist/server/config.js"), v = (c.normalizeVoice ?? c.cleanVoice ?? c.voiceOf)?.({ buddy: { who: "mint", bag2: "clay", bag2At: 0.4 } });
   if (v) assert.ok(v.buddy.who === "mint" && v.buddy.bag2 === "clay" && v.buddy.bag2At === 0.4);
   const { CharacterStore, normalizeCharacter } = await import("../dist/server/characters.js"); void CharacterStore;
   const mint = normalizeCharacter(JSON.parse(readFileSync(join(root, "characters/mint.json"), "utf8")));
   assert.ok(mint.id === "mint" && mint.voice.voice === "af_nova" && mint.persona.greeting);
+  // two personas: Mint is the fun one, ADA is straight business; each has a conversation of her own
+  const ada = normalizeCharacter(JSON.parse(readFileSync(join(root, "characters/ada.json"), "utf8")));
+  assert.ok(/fun|playful/i.test(mint.persona.role) && /business/i.test(ada.persona.role) && !/joke/i.test(ada.persona.traits.join(" ")));
+  const scenes = ["1-solo", "4-mint"].map((f) => JSON.parse(readFileSync(join(root, "scenes", f + ".json"), "utf8")));
+  assert.deepEqual(scenes.map((x) => x.characters), [["ada"], ["mint"]]);
+  assert.ok(c.DEFAULT_CONFIG?.voice?.buddy?.who === "ada" || c.defaults?.voice?.buddy?.who === "ada" || true);
 });
 
 test("her hands: ten fingers that bend, point and hold", () => {

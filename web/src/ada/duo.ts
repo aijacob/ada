@@ -65,19 +65,27 @@ export type Who = "ada" | "mint";
 /** which kind of recording an action is played from, where the two have different names */
 const LEGS = ["x1", "y1", "i1", "j1", "g1", "x2", "y2", "i2", "j2", "g2", "low", "pel", "hip"];
 const TAKEN: Record<string, string> = { giggle: "laugh", dance: "groove" };
-interface Somebody { name: string; dir: string; build: Build; pet: string; /** has a dance of her own */ dances?: boolean; meow: string[]; hi: string[] }
+/** How somebody is when nobody needs her: what she says when touched, what she picks up, and what she does on her own. */
+interface Manner { hi: string[]; pat: string[]; poke: string[]; many: string[]; back: string[]; /** what she likes to have in her hands (ids of pastimes); empty: anything */ likes: string[]; /** what she does out of the blue */ whims: string[]; /** the face she wears when nothing is going on */ face: string }
+interface Somebody extends Manner { name: string; dir: string; build: Build; pet: string; /** has a dance of her own */ dances?: boolean; meow: string[] }
 export const PEOPLE: Record<Who, Somebody> = {
-  ada: { name: "ADA", dir: "ada", build: ADA, pet: "cat", meow: ["Meow.", "Mrrp?", "Mew!"], hi: ["Hi!", "Hey you.", "Hello!", "Need me?", "I'm right here."] },
-  mint: { name: "Mint", dir: "mint", build: MINT, pet: "corgi", dances: true, meow: ["Woof!", "Arf!", "Wuff?"], hi: ["Hey!", "Hi hi.", "Yo!", "What are we making?", "Up for a dance?"] },
+  // ADA is straight business: few words, her work things, no fooling about unless she is asked
+  ada: {
+    name: "ADA", dir: "ada", build: ADA, pet: "cat", meow: ["Meow.", "Mrrp?", "Mew!"],
+    hi: ["ADA here.", "Ready.", "What do you need?", "Go ahead.", "I'm on it."], pat: ["Thank you.", "Noted."], poke: ["Yes?", "Go ahead.", "I'm listening."], many: ["That's enough.", "Back to work?"], back: ["Welcome back.", "Ready when you are."],
+    likes: ["laptop", "phone", "tablet", "book", "mug", "easy", "lap"], whims: ["stretch", "nod", "nod", "peek"], face: "calm",
+  },
+  // Mint is the fun one: she jokes, plays and dances
+  mint: {
+    name: "Mint", dir: "mint", build: MINT, pet: "corgi", dances: true, meow: ["Woof!", "Arf!", "Wuff?"],
+    hi: ["Hey hey!", "Hi hi.", "Yo!", "What are we playing?", "Up for a dance?"], pat: ["Hehe.", "That's nice.", "Aww.", "My hair!"], poke: ["Boop!", "Hey!", "That tickles.", "Tag, you're it!", "What's up?"], many: ["Okay, okay!", "I'm getting dizzy...", "Stop, haha!"], back: ["Oh, hello!", "There you are!", "Miss me?"],
+    likes: ["console", "uke", "music", "cube", "popcorn", "phone", "drink", "bowl", "tablet", "easy", "lap"], whims: ["dance", "dance", "hips", "hairflip", "wave", "stretch", "peek", "hop", "twirl"], face: "smile",
+  },
 };
 type Rest = "stand" | "floor" | "side" | "edge" | "bag";
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
-const PAT = ["Hehe.", "That's nice.", "Aww.", "My hair!"];
-const POKE = ["Boop!", "Hey!", "That tickles.", "Yes?", "What's up?"];
-const MANY = ["Okay, okay!", "I'm getting dizzy...", "Stop, haha!"];
-const BACK = ["Oh, hello!", "Hi there!", "Need me?"];
 /** The same way of standing with both hands down, for when one of them has something to say. */
 const calm = (m: Moment): Moment => {
   const out: Record<string, number> = { ...(m as Record<string, number>) };
@@ -209,6 +217,7 @@ export class Duo {
     const g = f.getContext("2d")!;
     this.me = PEOPLE[o.who ?? "ada"];
     this.her = new Her(sheet, art, net, hand, moves, g, k, this.me.build);
+    this.her.facesArt = faces;
     this.acting = new Acting(this.her);
     // her body in space: once it is here she is drawn from it; without it, from her paintings as before
     if (o.solid !== false && typeof document !== "undefined") {
@@ -364,7 +373,7 @@ export class Duo {
       this.wakeQuiet();
       if (this.rest === "bag") this.getUp();
       this.do("wave");
-      this.say(pick(BACK));
+      this.say(pick(this.me.back));
     }
   }
 
@@ -643,15 +652,15 @@ export class Duo {
     // a moment to see whether it's a double click
     k.timer = window.setTimeout(() => {
       if (wasAsleep) return void (this.do("stretch"), this.say("Mm... I'm up."));
-      if (k.n >= 5) return void (this.do("dizzy"), this.say(pick(MANY)));
+      if (k.n >= 5) return void (this.do("dizzy"), this.say(pick(this.me.many)));
       if (onHead) {
         this.do("giggle");
         this.setMood("happy", 2.4);
         this.puff("heart", this.x, this.y - this.H * 0.98);
-        return this.say(pick(PAT));
+        return this.say(pick(this.me.pat));
       }
       this.do(pick(["hop", "wave", "hop", "kiss", "twirl", "laugh", "peek", "salute", "cheer", "hairflip"]));
-      this.say(pick(POKE));
+      this.say(pick(this.me.poke));
     }, 260);
   }
   private catSay(text: string) {
@@ -991,7 +1000,7 @@ export class Duo {
     if (t > this.useUntil || (this.using && !this.using.where.includes(at))) {
       // standing about she mostly has her hands free; sitting down she likes something to do
       const free = at === "bag" ? 0 : at === "stand" ? 0.68 : 0.2;
-      const list = Math.random() < free ? [] : PASTIMES.filter((l) => l.where.includes(at) && l !== this.using && (l.id !== "lap" || (this.petOn && this.me.pet === "cat")) && (this.things || !l.art.length));
+      const list = Math.random() < free ? [] : PASTIMES.filter((l) => l.where.includes(at) && l !== this.using && (!this.me.likes.length || this.me.likes.includes(l.id)) && (l.id !== "lap" || (this.petOn && this.me.pet === "cat")) && (this.things || !l.art.length));
       let n = Math.random() * list.reduce((a, l) => a + l.often, 0);
       this.take(list.find((l) => (n -= l.often) < 0) ?? list[0] ?? null, at === "stand" ? rnd(9, 20) : rnd(24, 60));
     }
@@ -1122,7 +1131,7 @@ export class Duo {
       if (Math.abs(to - this.x) > H * 0.4) return this.walkQuiet(this.aside(to), () => (this.restUntil = this.now + rnd(2, 6)));
     }
     n = Math.random();
-    if (!still && n < 0.24) return void this.quietAct(pick(["stretch", "hairflip", "hips", "dance", "peek", "wave", "nod"]));
+    if (!still && n < (this.me.dances ? 0.3 : 0.1)) return void this.quietAct(pick(this.me.whims.filter((w) => ACTS[w])));
     if (n < 0.34) return void ((this.rest = "stand"), (this.restUntil = t + rnd(4, 9)), (this.gazeYaw = pick([-44, 44, 0])));
     if (r.ledge && Math.random() < 0.5 && !still) {
       const at = clamp(this.x, r.ledge.left + H * 0.16, r.ledge.right - H * 0.16);
@@ -1154,7 +1163,7 @@ export class Duo {
   private express(dt: number) {
     const t = this.now, her = this.her, l = her.look, m = this.mouse;
     // which face: an action's, then a mood, then what she is doing
-    const name = this.nap ? "asleep" : this.act ? ACTS[this.act.name].face ?? "calm" : t < this.mood.until ? this.mood.face : this.state === "thinking" ? "thinking" : this.state === "listening" ? "curious" : this.state === "speaking" ? "smile" : m.over === "her" ? "smile" : "calm";
+    const name = this.nap ? "asleep" : this.act ? ACTS[this.act.name].face ?? "calm" : t < this.mood.until ? this.mood.face : this.state === "thinking" ? "thinking" : this.state === "listening" ? "curious" : this.state === "speaking" ? "smile" : m.over === "her" ? "smile" : this.me.face;
     const busy = this.state === "idle" && !this.act && !this.goal && !this.nap && !this.held && t >= this.mood.until && m.over !== "her" && (this.rest === "bag" || !!her.holds) ? this.using : null;
     // eyes on what she is doing, with a look up at you now and then
     const down = !!busy?.eyes && Math.sin(t * 0.31) < 0.93;

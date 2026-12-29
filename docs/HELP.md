@@ -212,10 +212,10 @@ Settings › Voice › Lower other sound. Windows lowers each app in the volume 
 
 Settings › Voice › Language: English, Deutsch or العربية. ADA listens in that language, replies in it, and says her own lines (approvals, confirm codes, round-ups) in it. Spoken yes, no and confirm work in the chosen language and in English.
 
-## ADA and Mint on your desktop
+## ADA or Mint on your desktop
 
-When ADA's full window isn't in front, she and her cat live along the bottom of the screen, and so do Mint (hoodie, glasses) and Waffle, a corgi. Clicks go through everywhere except on them. Right-click, "Who is here", for both, only ADA or only Mint; the same choice is in Look.
-Speak to Mint by name: "Mint, dance", "tell Mint to wave", "Mint, use your laptop", "sit down, Mint", "play with the corgi", "visit Mint". Without a name, both of them wave and dance. Mint is also a character you can talk to (Studio), and the scene "ADA and Mint" has both.
+When ADA's full window isn't in front, one of two characters lives along the bottom of the screen, one at a time: ADA with her cat, who is straight business (few words, her laptop, phone and books), or Mint (hoodie, glasses) with Waffle, a corgi, who is the fun one (games, music, jokes, dancing). Whoever is there is also who answers you, in her own manner. Clicks go through everywhere except on them. Right-click, "Who is here", to swap; the same choice is in Look, and "bring Mint", "switch to Mint", "bring ADA back" or "back to work" do it by voice.
+Speak to Mint by name and she comes: "Mint, dance", "tell Mint to wave", "Mint, use your laptop", "sit down, Mint", "play with the corgi". Each has a conversation of her own (ADA, and Mint), and going to one brings her.
 Hold something up to the camera and ask "what am I holding?": when they have one as well (a mug, a phone, a book, a laptop...), one of them takes it out.
 Point at her and she looks at you; click her, or pick her up and put her down anywhere, also on another screen. Stroke the cat. Move the mouse quickly along the floor and the cat hunts it. Double-click ADA to open her window.
 When nobody needs them each has a corner of her own: a beanbag, where ADA and Mint play on a games console, read, draw, use a laptop, listen to music, have a coffee, or stroke the cat. Drag it along the floor, or change its colour with a right-click.

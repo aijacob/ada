@@ -54,7 +54,9 @@ const GESTURE: [RegExp, string, string][] = [
   [/^(?:please )?(?:give me a hug|hug me)\b/, "hug", "Come here."],
   [/^(?:please )?(?:pet|stroke|play with) (?:the |your )?cat\b/, "cat", "Come here, you."],
   [/^(?:please )?(?:pet|stroke|play with) (?:the |mint's |your )?(?:corgi|dog|waffle)\b/, "mint:cat", "Waffle! Who is a good dog?"],
-  [/^(?:please )?(?:(?:go (?:and )?)?(?:visit|say (?:hi|hello) to|talk to|go to|walk over to|join) mint)$/, "visit", "Hey, Mint!"],
+  // only one of them is here at a time: asking for the other one brings her, and she takes over
+  [/^(?:please )?(?:(?:go (?:and )?)?(?:visit|say (?:hi|hello) to|talk to|go to|walk over to|join|bring|get|call|fetch|switch to|change to|i want|give me|let me talk to|put on) (?:me )?mint|mint'?s turn|(?:fun|play) (?:mode|time))$/, "bring:mint", "Mint, your turn."],
+  [/^(?:please )?(?:(?:bring|get|call|fetch|switch to|change to|i want|give me|let me talk to|put on|back to) (?:me )?ada(?: back)?|ada'?s turn|(?:business|work) (?:mode|time)|back to (?:work|business))$/, "bring:ada", "ADA here."],
   [/^(?:please )?shrug\b/, "shrug", "Like this."],
   [/^(?:please )?(?:salute)\b/, "salute", "Yes, chief."],
   [/^(?:please )?(?:(?:give me|show me|do) (?:a |the )?)?thumbs? up$/, "thumbs", "All good."],

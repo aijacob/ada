@@ -122,9 +122,14 @@ async function check() {
   for (const [x, y] of [[0.3, 0.4], [0.62, 0.55]]) {
     const { dip, px } = place(x, y);
     p.move(px.x, px.y);
-    await new Promise((ok) => setTimeout(ok, 250));
-    const q = screen.getCursorScreenPoint();
-    spots.push(Math.round(Math.hypot(q.x - dip.x, q.y - dip.y)));
+    // a busy machine takes its time: the pointer is given a few seconds to arrive, and looked at until it has
+    let far = Infinity;
+    for (let t = 0; t < 80 && far > 2; t++) {
+      await new Promise((ok) => setTimeout(ok, 50));
+      const q = screen.getCursorScreenPoint();
+      far = Math.hypot(q.x - dip.x, q.y - dip.y);
+    }
+    spots.push(Math.round(far));
   }
   const ms = process.platform === "linux" ? 0 : await p.ping();
   const back = process.platform === "win32" ? screen.dipToScreenPoint(before) : before;

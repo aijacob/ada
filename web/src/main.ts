@@ -305,7 +305,24 @@ const duo = new HomeDuo({
   settings: () => openPanel("look"),
   desktop: (window as any).adaDesktop ? () => void api.put("config", { voice: { ...voiceCfg(), buddy: { ...(voiceCfg() as any).buddy, enabled: true } } }).then((r: any) => ((app.config = r.config), toast("I'm on your desktop now, just above the taskbar.")), (e: Error) => toast(e.message)) : undefined,
   ready: () => showDuo(),
+  bring: (who) => present(who),
 });
+/**
+ * Only one of them is here at a time, and whoever is here is who answers: ADA, straight business, or Mint, the fun
+ * one. Asking for the other one (by name, from a menu, or by going to her conversation) brings her everywhere at
+ * once: in this window, on the desktop, and as the one who is spoken with.
+ */
+function present(who: string, talk = true): boolean {
+  const w = who === "mint" ? "mint" : "ada", came = duo.who !== w;
+  if (came) duo.save({ who: w });
+  const b = (voiceCfg() as any).buddy;
+  if (b && b.who !== w) void api.put("config", { voice: { ...voiceCfg(), buddy: { ...b, who: w } } }).then((r: any) => (app.config = r.config), () => {});
+  // her own conversation, unless a larger round is sitting together
+  const want = w === "mint" ? "mint" : "solo";
+  if (talk && (app.sceneId === "solo" || app.sceneId === "mint") && app.sceneId !== want) switchScene(want);
+  return came;
+}
+(window as any).adaPresent = present;
 /** The two who are painted. */
 const PAINTED_ONES = ["ada", "mint"];
 /** They stand in for the figures of light when nobody else is on stage; the others keep their light. */
@@ -578,6 +595,8 @@ export function switchScene(id: string) {
   app.link.send({ type: "join" });
   renderScenes();
   app.showCast();
+  // whose conversation it is, is who stands there
+  if (id === "solo" || id === "mint") present(id === "mint" ? "mint" : "ada", false);
   if (app.entered) greetAll();
 }
 
@@ -1556,6 +1575,11 @@ async function boot() {
     if (!PAINTED_ONES.includes(id)) return;
     // "Mint, dance": said to ADA, meant for the other one
     if (what === "gesture" && String(value).startsWith("mint:")) (id = "mint"), (value = String(value).slice(5));
+    // one of them at a time: "bring Mint" brings her and she takes over; whoever speaks or is told to do something is the one here
+    if (what === "gesture" && String(value).startsWith("bring:")) return void present(String(value).slice(6));
+    const came = what === "gesture" || (what === "state" && /talk|speak/.test(String(value))) ? present(id, what === "gesture") : false;
+    // she has only just come in: what she was asked to do, she does once she is there
+    if (came && what === "gesture") return void setTimeout(() => app.stage.onTell?.(id, what, value), 2200);
     // and the one on the desktop
     const d = (window as any).adaDesktop;
     if (what === "state") return void paintedState(String(value), id);

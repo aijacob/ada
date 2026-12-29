@@ -54,11 +54,11 @@ export interface Nudge {
   kinds: BreakKind[];
   title: string;
   text: string;
-  /** out loud too */
+  /** out loud too (a word about your eyes or your back is only shown) */
   speak: boolean;
   buttons: [string, string][];
 }
-interface Kept { day: string; done: Partial<Record<BreakKind, number>>; given: string[]; pausedUntil: number; pausedKinds: BreakKind[] }
+interface Kept { day: string; done: Partial<Record<BreakKind, number>>; given: string[]; pausedUntil: number; pausedKinds: BreakKind[]; /** she has said once what this is and where to change it */ met?: boolean }
 export interface BreakHooks {
   settings: () => BreakSettings;
   save: (p: Partial<BreakSettings>) => void;
@@ -219,13 +219,14 @@ export class Breaks {
     const from = LINES[kind].filter((l) => !/\{[nN]\}/.test(l) || (this.spent.rest >= 20 && kind === "rest"));
     let text = (again && kind === "sleep" ? ASLEEP_AGAIN : from[i % from.length]).replace("{n}", sayMinutes(spent)).replace("{N}", cap(sayMinutes(spent))).replace("{t}", at);
     if (kind === "rest" && kinds.includes("water")) text = `${text} And have some water while you're up.`;
+    const v = this.today(now);
+    if (!v.met) (v.met = true), (text += " I'll look after this from now on. The switches are in Settings, Day."), this.file.touch();
     const hour = d.getHours() * 60 + d.getMinutes(), a = minutesOf(s.from), b = minutesOf(s.to), loud = a <= b ? hour >= a && hour < b : hour >= a || hour < b;
-    const n: Nudge = { id: newId("n_"), kind, kinds, title: TITLES[kind], text, speak: s.voice && loud, buttons: BUTTONS[kind] };
+    const n: Nudge = { id: newId("n_"), kind, kinds, title: TITLES[kind], text, speak: s.voice && loud && kind !== "eyes" && kind !== "posture", buttons: BUTTONS[kind] };
     for (const k of kinds) if (k in this.spent) this.spent[k as Round] = 0;
     // a real break rests the eyes and the back as well
     if (kind === "rest") this.spent.eyes = this.spent.posture = 0;
     if (kind === "sleep" || kind === "meal") {
-      const v = this.today(now);
       for (const t of s[kind].at) {
         const past = (hour - minutesOf(t) + 1440) % 1440;
         if (kind === "meal" ? past < 45 : past < 240) v.given.push(kind === "meal" ? `meal ${t}` : `sleep ${t} ${Math.floor(past / 60)}`);

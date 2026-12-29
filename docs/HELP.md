@@ -59,7 +59,7 @@ Everything is looked at on this computer, unless you have chosen an online brain
 ## Water, breaks and rest
 
 On by default: water every hour, a break every 50 minutes, your eyes every 30 minutes, and bed at half past eleven. How you sit and meals can be switched on too. Change all of it in Settings › Day.
-She counts the time you're really at the computer: five minutes away is a break and starts the count again. She waits while you're in a call, showing slides or have something full screen, never gives two of these close together, and after ten in the evening she shows them without a sound.
+She counts the time you're really at the computer: five minutes away is a break and starts the count again. She waits while you're in a call, showing slides or have something full screen, never gives two of these close together, and after ten in the evening she shows them without a sound. Your eyes and how you sit are always only shown.
 On the desktop she does it in person: holds up a glass of water, stretches, yawns. Press a button in her bubble, or say "had some", "later", "in twenty minutes" or "not this time". "Stretch with me" and "Count for me" do it together.
 Say "remind me to drink water every 45 minutes", "remind me to rest my eyes every 20 minutes", "remind me to go to bed every night at 11", "I just had a glass of water", "how much water have I had today?", "when is my next break?", "stretch with me".
 "Pause the break reminders for two hours", "no water reminders today", "turn off break reminders". On a fasting day say "I'm fasting today": not a word about water or food until tomorrow.

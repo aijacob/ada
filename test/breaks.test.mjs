@@ -28,6 +28,8 @@ test("water and breaks come round by the time spent at the computer", async () =
   assert.deepEqual(d.told[0].kinds, ["rest", "water"]);
   assert.match(d.told[0].text, /water/);
   assert.equal(d.told[0].buttons[0][0], "stretch");
+  assert.equal(d.told[0].speak, true);
+  assert.match(d.told[0].text, /Settings, Day/, "the first one says where to change it");
 });
 
 test("away for five minutes is a break, and the computer asleep is one too", async () => {
@@ -63,6 +65,13 @@ test("she waits: nobody there, in a call, just reminded", async () => {
   d.idle(100);
   await d.pass(4);
   assert.equal(d.told.length, 2);
+});
+
+test("the eyes are only shown, and what it is gets said once", async () => {
+  const d = desk({ rest: { on: false }, water: { on: false }, eyes: { every: 20 } });
+  await d.b.tick(d.now);
+  await d.pass(42);
+  assert.deepEqual(d.told.map((n) => [n.kind, n.speak, /Settings/.test(n.text)]), [["eyes", false, true], ["eyes", false, false]]);
 });
 
 test("later comes back after ten minutes, done is counted, and an answer puts it away everywhere", async () => {

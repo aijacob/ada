@@ -6,7 +6,7 @@ import { KOKORO_VOICES, kokoro } from "./kokoro";
 import { teachNameControl } from "./wakename";
 import { lookBody } from "./lookpanel";
 import { mindPanel } from "./mindpanel";
-import { cameraBody } from "./camerapanel";
+import { CAMERA_TABS } from "./camerapanel";
 import { dayPanel, daySettings, follow, homePhoneSettings } from "./daypanels";
 import { voiceIdControl } from "./voiceid";
 import { discordSettings } from "./discordpanel";
@@ -71,7 +71,7 @@ export function openPanel(name: string, tab?: string) {
   else if (name === "care") carePanel(tab);
   else if (name === "mind") mindPanel(tab);
   else if (name === "look") drawnPanel("Look", "look", lookBody);
-  else if (name === "camera") drawnPanel("Camera", "camera", cameraBody);
+  else if (name === "camera") cameraPanel(tab);
   else settings(tab);
 }
 
@@ -82,6 +82,20 @@ export function refreshPanel(name: string) {
 let redraw: (() => void) | null = null;
 
 /** A panel that draws itself again after each choice. */
+/** Camera: following and hand signs, your hand as the mouse, and recognising things. */
+function cameraPanel(tab?: string) {
+  shell("Camera", CAMERA_TABS.map(([id, title]): [string, string] => [id, title]), CAMERA_TABS.some(([id]) => id === tab) ? tab! : "camera", (at, body) => {
+    const fill = CAMERA_TABS.find(([id]) => id === at)![2];
+    const draw = () => {
+      const top = body.scrollTop;
+      body.replaceChildren();
+      fill(body, draw);
+      body.scrollTop = top;
+    };
+    redraw = draw;
+    draw();
+  });
+}
 function drawnPanel(title: string, id: string, fill: (body: HTMLElement, again: () => void) => void) {
   shell(title, [[id, title]], id, (_t, body) => {
     const draw = () => {

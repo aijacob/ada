@@ -1,7 +1,7 @@
 /** The painted ADA and her cat in ADA's own window: resting by the talk bar, sitting on it, strolling about. */
 import { h, store } from "../app/dom";
 import { ACTS } from "./acts";
-import { Duo, type State } from "./duo";
+import { Duo, type Person, type State } from "./duo";
 import type { Track } from "./speech";
 
 const UI = "button,input,textarea,select,a,label,summary,[role=button],[contenteditable],.drawer,.dock,.approval,.setup-wrap,.setup-card,.world,.world-cams,.homecams,.cam,.meeting,.runlog,.duo-menu,.intro,.care-row";
@@ -89,17 +89,31 @@ export class HomeDuo {
       else d.look(w.x, w.y - d.H * 0.8, 3);
     }
   }
+  /** Where you are, as her camera sees it (null: nobody there). */
+  person(p: Person | null) {
+    if (this.on) this.duo?.person(p);
+  }
   gesture(g: string) {
     const d = this.duo;
     if (!d) return;
     const same: Record<string, string> = { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" };
     if (g === "come") return d.walkTo(innerWidth / 2 + d.H * 0.1, () => d.do("wave"));
     if (g === "stroll") return d.walkTo(Math.random() * innerWidth, () => d.walkTo(innerWidth * this.s.home));
-    if (g === "sit") return d.settle("floor");
+    if (g === "sit" || g === "bag") return d.settle("floor");
     if (g === "nap") return d.settle("nap");
     if (g === "stand") return d.settle("stand");
     if (g === "cat") return d.settle("side");
+    if (g.startsWith("give ")) return void d.give(g.slice(5));
     d.do(same[g] ?? g);
+  }
+  /** Water, a break...: she shows it, and asks. False when she isn't here. */
+  nudge(n: Parameters<Duo["nudge"]>[0], answer: (what: string) => void): boolean {
+    if (!this.showing || document.hidden) return false;
+    this.duo!.nudge(n, answer);
+    return true;
+  }
+  unask(id: string) {
+    this.duo?.unask(id);
   }
   speak(track: Track, text: string, clock: () => number) {
     if (this.on) this.duo?.speak(track, text, clock);
@@ -136,7 +150,7 @@ export class HomeDuo {
       "div",
       { class: "duo-menu", role: "menu" },
       who === "her"
-        ? [h("div", { class: "duo-grid" }, acts.filter(([a]) => ACTS[a]).map(([a, l]) => item(l, () => d.do(a)))), h("hr"), item("Sit down", () => d.settle("floor")), item("Take a nap", () => d.settle("nap")), item("Play with the cat", () => d.settle("side")), item("Rest here", () => this.save({ home: Math.max(0, Math.min(1, d.where.x / innerWidth)) }))]
+        ? [h("div", { class: "duo-grid" }, acts.filter(([a]) => ACTS[a]).map(([a, l]) => item(l, () => d.do(a)))), h("hr"), item("Give her something to do", () => d.give("any")), item("Sit down", () => d.settle("floor")), item("Take a nap", () => d.settle("nap")), item("Play with the cat", () => d.settle("side")), item("Rest here", () => this.save({ home: Math.max(0, Math.min(1, d.where.x / innerWidth)) }))]
         : [item("Zoomies", () => d.zoomies()), item("Hide the cat", () => this.save({ cat: false }))],
       h("hr"),
       this.s.cat ? null : item("Bring the cat back", () => this.save({ cat: true })),

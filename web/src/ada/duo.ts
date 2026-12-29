@@ -8,6 +8,8 @@ import { CAT_BOX, FRONT, LOOK, MOUTH, type Look } from "./face";
 import { ACTS, FACES, feel, MOODS, TALK, type Face, type Puff } from "./acts";
 import { CYCLE, Her, STAND, TALL, type Pose } from "./her";
 import { Cat } from "./cat";
+import { drink, NUDGES, PASTIMES, pastime, type Pastime, type Where } from "./things";
+import { Bag, BAG_COLOURS } from "./bag";
 import type { Track } from "./speech";
 
 export type State = "idle" | "listening" | "thinking" | "speaking";
@@ -19,6 +21,8 @@ export interface Room {
   /** a ledge to sit on with her legs hanging, when there is one */
   ledge?: { y: number; left: number; right: number } | null;
 }
+/** Somebody in front of her camera: -1 (your left) to 1 (your right), -1 (up) to 1 (down), 0 far to 1 near. */
+export interface Person { x: number; y: number; near: number; what: string; walk: boolean }
 export interface DuoOptions {
   host: HTMLElement;
   base: string;
@@ -35,11 +39,14 @@ export interface DuoOptions {
   still?: () => boolean;
   /** how dark the shadows are: 1 is normal */
   shade?: () => number;
+  /** her beanbag: where along the floor (0 left to 1 right) and its colour; null when she has none */
+  bag?: () => { at: number; colour: string } | null;
+  onBag?: (at: number) => void;
   onDouble?: () => void;
   onDrag?: (on: boolean) => void;
   onPress?: () => void;
 }
-type Rest = "stand" | "floor" | "side" | "edge";
+type Rest = "stand" | "floor" | "side" | "edge" | "bag";
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
@@ -47,6 +54,15 @@ const HI = ["Hi!", "Hey you.", "Hello!", "Need me?", "I'm right here."];
 const PAT = ["Hehe.", "That's nice.", "Aww.", "My hair!"];
 const POKE = ["Boop!", "Hey!", "That tickles.", "Yes?", "What's up?"];
 const MANY = ["Okay, okay!", "I'm getting dizzy...", "Stop, haha!"];
+const BACK = ["Oh, hello!", "Hi there!", "Need me?"];
+/** the ways she stands about, so she never waits like a paper doll */
+const STANCES: ((t: number) => Partial<Pose>)[] = [
+  (t) => ({ hip: 13, lean: -2.2, tilt: 3.4, s1: 6, e1: -9, s2: 9, e2: -14, k2: 0.05, wide: 0.5, nod: 0.1 + Math.sin(t * 0.6) * 0.1 }),
+  (t) => ({ hip: -14, lean: 2.4, tilt: -3.6, s1: 10, e1: -15, s2: 5, e2: -8, k1: 0.05, wide: 0.5, nod: Math.sin(t * 0.5) * 0.12 }),
+  (t) => ({ hip: 15, lean: -2, tilt: 4, s1: 45, e1: -93, h1: -12, s2: 7, e2: -12, wide: 0.45, nod: Math.sin(t * 0.7) * 0.12 }),
+  (t) => ({ s1: 15, e1: -98, f1: 1, s2: 17, e2: -91, f2: 1, hip: -9, lean: 1.4, tilt: -2.6, wide: 0.4, nod: Math.sin(t * 0.55) * 0.14 }),
+  (t) => ({ hip: 10, lean: -1.4, tilt: 2.4, s1: 5, e1: -8, s2: 8, e2: -13, wide: 0.7, k1: Math.max(0, Math.sin(t * 7)) * 0.13 * (Math.sin(t * 0.9) > 0 ? 1 : 0) }),
+];
 const MEOW = ["Meow.", "Mrrp?", "Mew!"];
 
 const SVG: Partial<Record<Puff, string>> = {
@@ -103,23 +119,50 @@ export class Duo {
   /** the whole pair is drawn on one small canvas that follows them about */
   private size = { w: 0, h: 0 };
   private dead = false;
+  /** her beanbag, when she has one */
+  readonly bag: Bag | null = null;
+  /** what she is busy with while nobody needs her, and which one of it (she has three books) */
+  private using: Pastime | null = null;
+  private usingArt = "";
+  private useUntil = 0;
+  /** you gave it to her: she keeps it until then */
+  private given = 0;
+  private momentAt = 0;
+  private stance = 0;
+  private stanceUntil = 0;
+  private you: (Person & { at: number; side: number; since: number; gone: number }) | null = null;
+  private welcomed = -1e9;
 
   static async make(o: DuoOptions): Promise<Duo> {
     const sheet: Sheet = await (await fetch(o.base + "ada.json")).json();
     const art = new Image();
     art.src = o.base + "ada.webp";
     await art.decode();
-    return new Duo(o, sheet, art);
+    const faces = new Image();
+    faces.src = o.base + "faces.webp";
+    await faces.decode();
+    let bag: HTMLImageElement | null = null;
+    if (o.bag) {
+      bag = new Image();
+      bag.src = o.base + "bag.webp";
+      // without it she sits on the floor, as before
+      await bag.decode().catch(() => (bag = null));
+    }
+    // what she holds; without the picture her hands stay empty
+    const things = new Image();
+    things.src = o.base + "things.webp";
+    const held = await things.decode().then(() => things, () => null);
+    return new Duo(o, sheet, art, faces, bag, held);
   }
 
-  private constructor(private o: DuoOptions, sheet: Sheet, art: HTMLImageElement) {
+  private constructor(private o: DuoOptions, sheet: Sheet, art: HTMLImageElement, faces: HTMLImageElement, bag: HTMLImageElement | null, private things: HTMLImageElement | null) {
     this.p = new Painter(this.canvas);
     const k = 1.5, fw = Math.ceil(FRONT.box[2] * k);
     const f = (this.faceCanvas = document.createElement("canvas"));
     f.width = fw + 4 + Math.ceil(CAT_BOX[2] * k);
     f.height = Math.ceil(FRONT.box[3] * k);
     const g = f.getContext("2d")!;
-    this.her = new Her(sheet, art, g, k);
+    this.her = new Her(sheet, art, faces, g, k);
     this.cat = new Cat(sheet, g, k, fw + 4);
     this.cat.painter = this.p;
     this.p.texture(0, art, true);
@@ -128,6 +171,10 @@ export class Duo {
     this.canvas.setAttribute("aria-hidden", "true");
     this.bubble.className = "duo-say";
     o.host.append(this.canvas, this.bubble);
+    if (things) this.p.texture(2, things, true);
+    if (bag) {
+      this.bag = new Bag(o.host, bag, this.canvas);
+    }
     this.petOn = o.pet !== false;
     const r = o.room();
     this.x = mix(r.left, r.right, o.home ?? 0.86);
@@ -164,10 +211,17 @@ export class Duo {
     this.touched = performance.now();
     if (!this.nap) return;
     this.nap = false;
+    this.cplan = { do: "sit", x: this.cx, until: this.now + rnd(4, 8) };
+    // out of the beanbag she gets up without a stretch: somebody wants her
+    if (this.rest === "bag") return void this.getUp();
     this.rest = "stand";
     this.restUntil = this.now + 6;
-    this.cplan = { do: "sit", x: this.cx, until: this.now + rnd(4, 8) };
     this.do("stretch");
+  }
+  private getUp() {
+    if (this.rest === "bag") this.bag?.thump(-1.6);
+    this.rest = "stand";
+    this.restUntil = this.now + rnd(5, 9);
   }
   setState(s: State) {
     if (s !== "idle") this.wake();
@@ -177,8 +231,15 @@ export class Duo {
       this.goal = null;
       if (this.act && s !== "listening") this.act = null;
       // she gets up for you
+      if (this.rest === "bag") this.getUp();
       this.rest = "stand";
-    } else this.restUntil = this.now + rnd(3, 7);
+    } else {
+      this.restUntil = this.now + rnd(3, 7);
+      // you sent her somewhere, and she answered first: now she goes
+      const w = this.wish;
+      this.wish = null;
+      if (w && this.now < w.until) setTimeout(() => this.state === "idle" && !this.asking && w.go(), 500);
+    }
     if (s === "listening") this.setMood("curious", 2.5);
     if (s === "thinking") this.do("think");
   }
@@ -211,6 +272,26 @@ export class Duo {
   look(x: number, y: number, hold = 3) {
     this.watch = { x, y, until: this.now + hold };
   }
+  /** Where you are, as her camera sees it: she looks at you, and comes along when you move over. Null when nobody is there. */
+  person(p: Person | null) {
+    const t = this.now, was = this.you;
+    if (!p) {
+      if (was && !was.gone) was.gone = t;
+      return;
+    }
+    const side = p.x < -0.34 ? -1 : p.x > 0.34 ? 1 : 0;
+    const away = was?.gone ? t - was.gone : was ? 0 : 1e9;
+    this.you = { ...p, at: t, side, since: was && was.side === side ? was.since : t, gone: 0 };
+    // you were away for a while, and here you are again
+    if (away > 60 && away < 1e8 && t - this.welcomed > 600 && this.state === "idle" && !this.held) {
+      this.welcomed = t;
+      this.wakeQuiet();
+      if (this.rest === "bag") this.getUp();
+      this.do("wave");
+      this.say(pick(BACK));
+    }
+  }
+
   /** The window grew or shrank by this much at the top: everyone stays where they were on the screen. */
   shift(dy: number) {
     this.y += dy;
@@ -219,7 +300,17 @@ export class Duo {
     if (this.held) this.held.y0 += dy;
   }
   /** Sit down, stand up, lie down for a nap, or sit with the cat. */
-  settle(how: "stand" | "floor" | "side" | "nap") {
+  settle(how: "stand" | "floor" | "side" | "nap" | "bag") {
+    this.wish = { until: this.now + 60, go: () => this.settle(how) };
+    if (this.bag && this.o.bag?.() && (how === "bag" || how === "nap")) {
+      this.touched = performance.now();
+      const drop = () => {
+        this.sink();
+        if (how === "nap") (this.nap = true), (this.asleepAt = this.now), (this.touched = performance.now() - 400_000);
+      };
+      return this.rest === "bag" ? drop() : this.walkTo(this.spot, drop);
+    }
+    if (how === "bag") how = "floor";
     this.act = null;
     this.goal = null;
     this.touched = performance.now();
@@ -239,8 +330,68 @@ export class Duo {
     this.rest = "stand";
     this.goal = { x, then, run };
   }
+  /**
+   * Time for a glass of water, a break...: she comes out of the beanbag, shows you what she means, and
+   * her bubble has buttons. `answer` gets the one you press; a click on her counts as the first.
+   */
+  nudge(n: { id: string; kind: string; text: string; buttons: [string, string][] }, answer: (what: string) => void, ms = 90_000) {
+    if (!NUDGES[n.kind]) return this.say(n.text, 6000);
+    this.wakeQuiet();
+    this.act = null;
+    if (this.rest === "bag") this.getUp();
+    this.rest = "stand";
+    this.asking = { id: n.id, kind: n.kind, at: this.now, until: this.now + ms / 1000, text: n.text, first: n.buttons[0]?.[0] ?? "done", answer };
+    this.usingArt = NUDGES[n.kind].use;
+    const b = this.bubble, row = document.createElement("span");
+    b.textContent = n.text;
+    row.className = "duo-ask";
+    for (const [what, label] of n.buttons) {
+      const e = document.createElement("button");
+      e.type = "button";
+      e.textContent = label;
+      e.addEventListener("click", (v) => (v.stopPropagation(), this.answered(what)));
+      row.append(e);
+    }
+    b.append(row);
+    b.classList.add("on", "asks");
+    clearTimeout((b as any).t);
+    (b as any).t = setTimeout(() => this.asking?.id === n.id && this.unask(), ms);
+  }
+  private asking: { id: string; kind: string; at: number; until: number; text: string; first: string; answer: (what: string) => void } | null = null;
+  /** It was answered somewhere else, or nobody was there. */
+  unask(id?: string) {
+    if (!this.asking || (id && this.asking.id !== id)) return;
+    this.asking = null;
+    this.bubble.classList.remove("on", "asks");
+    this.restUntil = this.now + 5;
+  }
+  private answered(what: string) {
+    const a = this.asking;
+    if (!a) return;
+    if (what === "stretch" || what === "look") return this.together(what, () => a.answer("done"));
+    this.unask();
+    a.answer(what);
+    if (what === "done") this.do(a.kind === "sleep" ? "kiss" : "cheer");
+    else this.do("nod");
+  }
+  /** She does it with you, and counts. */
+  private together(what: string, done: () => void) {
+    this.unask();
+    const steps: [string, number][] = what === "look" ? [["Something far away...", 5], ["Keep looking...", 6], ["Nearly there...", 6], ["Blink a few times.", 4]] : [["Arms up, and stretch!", 7], ["Over to one side... and the other.", 7], ["Roll your shoulders.", 6], ["Deep breath in... and out.", 6]];
+    const kinds = what === "look" ? ["eyes", "eyes", "eyes", "eyes"] : ["rest", "rest", "posture", "posture"];
+    let i = 0;
+    const next = () => {
+      if (i >= steps.length) return this.unask(), this.do("cheer"), this.say(what === "look" ? "Much better." : "There. Now walk a little!", 3200), done();
+      const [text, secs] = steps[i], kind = kinds[i++], id = `together ${i}`;
+      this.nudge({ id, kind, text, buttons: [] }, () => {}, secs * 1000 + 400);
+      setTimeout(() => this.asking?.id === id && next(), secs * 1000);
+    };
+    next();
+  }
   say(text: string, ms = 1900) {
     const b = this.bubble;
+    // what she is asking stays up
+    if (this.asking) return;
     b.textContent = text;
     b.classList.add("on");
     clearTimeout((b as any).t);
@@ -259,29 +410,58 @@ export class Duo {
   /** Where the two of them are right now, with room for their arms and the tail. */
   boxes(): { x: number; y: number; w: number; h: number }[] {
     const H = this.o.tall?.() ?? 250, out = [{ x: this.x - H * 0.34, y: this.y - H * 1.08, w: H * 0.68, h: H * 1.16 }];
+    if (this.bag && this.o.bag?.()) out.push({ x: this.bag.x - H * 0.27, y: this.o.room().floor - H * 0.45, w: H * 0.54, h: H * 0.47 });
     if (this.petOn) out.push({ x: this.cx - H * 0.3, y: this.cy - H * 0.42, w: H * 0.6, h: H * 0.48 });
     return out.map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) }));
   }
-  hit(x: number, y: number): "her" | "cat" | null {
+  /** Where she stands before she lets herself fall into the beanbag. */
+  private get spot() {
+    const b = this.bag!, s = this.H / TALL;
+    return b.x + b.dir * 357 * s + b.seat - b.dir * 48 * s;
+  }
+  private sink() {
+    this.rest = "bag";
+    this.act = null;
+    this.goal = null;
+    this.restUntil = this.now + rnd(60, 200);
+    if (this.given < this.now) this.useUntil = 0;
+    this.wakeQuiet();
+    // she lands a moment after she lets go
+    setTimeout(() => this.rest === "bag" && (this.bag?.thump(2.6), (this.her.ruffle = -1.2), this.her.wind.gust = 0.3), 300);
+  }
+  private bagHeld: { dx: number; moved: boolean; x0: number } | null = null;
+
+  hit(x: number, y: number): "her" | "cat" | "bag" | "say" | null {
+    if (this.asking) {
+      const r = this.bubble.getBoundingClientRect();
+      if (x > r.left && x < r.right && y > r.top && y < r.bottom) return "say";
+    }
     const H = this.H, near = ([a, b]: [number, number], r: number) => Math.hypot(x - this.left - a / this.dpr, y - this.top - b / this.dpr) < r;
     if (this.petOn && (near(this.cat.spots.head, H * 0.085) || near(this.cat.spots.body, H * 0.095))) return "cat";
     const s = this.her.spots;
     if (near(s.head, H * 0.15) || near(s.chest, H * 0.125) || near(s.hip, H * 0.1)) return "her";
     // legs, while she stands
     if (this.rest === "stand" && Math.abs(x - this.x) < H * 0.09 && y > this.y - H * 0.42 && y < this.y) return "her";
+    if (this.bag && this.o.bag?.() && this.bag.hit(x, y, this.o.room().floor)) return "bag";
     return null;
   }
   private left = 0;
   private top = 0;
 
   /** The mouse moved (anywhere). Returns what it is over, if that is one of them. */
-  pointer(x: number, y: number): "her" | "cat" | null {
+  pointer(x: number, y: number): "her" | "cat" | "bag" | "say" | null {
     const t = this.now, m = this.mouse, dt = Math.max(0.008, t - m.at);
     m.vx = mix(m.vx, (x - m.x) / dt, 0.4);
     m.vy = mix(m.vy, (y - m.y) / dt, 0.4);
     if (t - m.at > 0.5) m.vx = m.vy = 0;
     const moved = Math.hypot(x - m.x, y - m.y);
     m.x = x; m.y = y; m.at = t;
+    if (this.bagHeld) {
+      const h = this.bagHeld, b = this.bag!, r = this.o.room();
+      if (!h.moved && Math.abs(x - h.x0) > 7) (h.moved = true), this.rest === "bag" && this.getUp();
+      if (h.moved) this.o.onBag?.(clamp((x - h.dx - r.left - b.width / 2 - this.H * 0.13) / Math.max(1, r.right - r.left - b.width - this.H * 0.26)));
+      return "bag";
+    }
     if (this.held) {
       const h = this.held;
       if (!h.moved && Math.hypot(x - h.x0, y - h.y0) > 7 && this.o.drag !== false) {
@@ -296,7 +476,7 @@ export class Duo {
       }
       return h.who;
     }
-    const over = this.hit(x, y);
+    const hit = this.hit(x, y), over = hit === "bag" || hit === "say" ? null : hit;
     if (over !== m.over) {
       m.over = over;
       m.since = t;
@@ -307,7 +487,7 @@ export class Duo {
       this.stroke += moved;
       if (this.nap === false && this.cplan.do === "sleep") this.cat.ear = 1;
     }
-    return over;
+    return hit;
   }
   private wakeQuiet() {
     this.nap = false;
@@ -316,12 +496,24 @@ export class Duo {
   /** Pressed: true when it was on one of them, and so not for what lies behind. */
   press(x: number, y: number): boolean {
     const who = this.hit(x, y);
-    if (!who) return false;
+    if (!who || who === "say") return false; // (her bubble has real buttons)
+    if (who === "bag") {
+      this.bagHeld = { dx: x - this.bag!.x, moved: false, x0: x };
+      return true;
+    }
     this.o.onPress?.();
     this.held = { who, dx: x - (who === "her" ? this.x : this.cx), dy: y - (who === "her" ? this.y : this.cy), x0: x, y0: y, moved: false, at: this.now, id: 0 };
     return true;
   }
   release(): boolean {
+    const bag = this.bagHeld;
+    if (bag) {
+      this.bagHeld = null;
+      this.bag!.thump(bag.moved ? 1.6 : 1.2);
+      // a click on it: off she goes to rest, or up she gets
+      if (!bag.moved) this.rest === "bag" ? this.getUp() : this.settle("bag");
+      return true;
+    }
     const h = this.held;
     if (!h) return false;
     this.held = null;
@@ -351,6 +543,7 @@ export class Duo {
       this.puff("heart", this.cx, this.cy - this.H * 0.32);
       return this.catSay(pick(MEOW));
     }
+    if (this.asking && !quick) return this.answered(this.asking.first);
     if (quick) return this.o.onDouble ? this.o.onDouble() : void this.do("twirl");
     const s = this.her.spots.head, onHead = Math.hypot(x - this.left - s[0] / this.dpr, y - this.top - s[1] / this.dpr) < this.H * 0.16;
     // a moment to see whether it's a double click
@@ -400,7 +593,7 @@ export class Duo {
 
   /** the right number of pictures a second for what is going on */
   private get fps() {
-    if (this.held || this.falling || this.act || this.goal || this.speed > 1 || this.her.talk || this.cplan.do === "zoom" || this.cplan.do === "hunt" || this.cplan.do === "go" || this.cplan.do === "jump") return 60;
+    if (this.asking || this.held || this.falling || this.act || this.goal || this.speed > 1 || this.her.talk || this.cplan.do === "zoom" || this.cplan.do === "hunt" || this.cplan.do === "go" || this.cplan.do === "jump") return 60;
     if (this.state !== "idle" || this.now - this.mouse.at < 1.2) return 40;
     return this.nap ? 15 : 24;
   }
@@ -425,6 +618,7 @@ export class Duo {
     this.cat.scale = s * this.dpr * 1.04;
     this.moveHer(dt, r, s);
     if (this.petOn) this.moveCat(dt, r);
+    this.moveBag(dt, r, s);
     this.express(dt);
     this.cat.live(dt);
     this.draw(dt, s);
@@ -432,6 +626,8 @@ export class Duo {
 
   private moveHer(dt: number, r: Room, s: number) {
     const t = this.now, H = this.H, her = this.her, still = this.o.still?.() ?? false;
+    her.holds = "";
+    her.grip = null;
     // the ledge moves with the window, and so does she
     const ledge = r.ledge, onLedge = this.rest === "edge" && ledge;
     if (this.held?.moved && this.held.who === "her") {
@@ -446,6 +642,9 @@ export class Duo {
       return;
     }
     const ground = onLedge ? ledge!.y : r.floor;
+    // the bag was moved from under her, or put away
+    if (this.rest === "bag" && (!this.bag || !this.o.bag?.() || Math.abs(this.x - this.spot) > H * 0.12)) this.getUp();
+    this.comeAlong(t, r, still);
     if (this.falling) {
       this.vy += 2600 * dt;
       this.y += this.vy * dt;
@@ -509,9 +708,12 @@ export class Duo {
           while (a.puffs && this.act.puffs < a.puffs.length && u >= a.puffs[this.act.puffs][0]) this.puff(a.puffs[this.act.puffs++][1], this.x, this.y - H * 0.98);
         }
         if (this.act?.name === "think" && this.state !== "thinking") this.act = null;
+      } else if (this.asking) {
+        // what she shows you comes first, also while she says it
+        ({ pose, yaw, stiff } = this.showing(t));
       } else if (this.state === "speaking" || her.talk) {
         // hands that talk along, a new gesture every couple of seconds
-        if (t > this.talkAt) (this.talkSeed = Math.floor(Math.random() * TALK.length)), (this.talkAt = t + rnd(1.5, 3.2)), (this.talkLong = this.talkAt - t);
+        if (t > this.talkAt) (this.talkSeed = (this.talkSeed + 1 + Math.floor(Math.random() * (TALK.length - 1))) % TALK.length), (this.talkAt = t + rnd(1.5, 3.2)), (this.talkLong = this.talkAt - t);
         const left = this.talkAt - t, e = step(0, 0.35, this.talkLong - left) * step(0, 0.35, left);
         pose = { ...TALK[this.talkSeed](t, e) };
         pose.tilt = (pose.tilt ?? 0) + Math.sin(t * 1.7) * 2.2;
@@ -526,7 +728,7 @@ export class Duo {
     }
     if (this.goal) her.yaw.to(yaw, dt);
     // breathing weight from one foot to the other while she stands
-    if (!this.goal && this.rest === "stand" && !this.act) (pose.hip = (pose.hip ?? 0) + Math.sin(t * 0.55) * 7), (pose.lean = (pose.lean ?? 0) - Math.sin(t * 0.55) * 1.1);
+    if (!this.goal && this.rest === "stand" && !this.act && this.state !== "idle") (pose.hip = (pose.hip ?? 0) + Math.sin(t * 0.55) * 7), (pose.lean = (pose.lean ?? 0) - Math.sin(t * 0.55) * 1.1);
     pose.look = clamp((pose.look ?? 0) + this.headTurn.x, -1.1, 1.1);
     her.ease({ ...STAND, ...pose }, dt, stiff);
     if (!this.goal && !this.act) her.pose.walk *= Math.exp(-dt * 8);
@@ -539,9 +741,9 @@ export class Duo {
   /** Nothing to do: she rests, looks around, strolls, plays with the cat, or falls asleep. */
   private idle(t: number, r: Room, still: boolean): { pose: Partial<Pose>; yaw: number; stiff: number } {
     const H = this.H, quiet = (performance.now() - this.touched) / 1000;
-    if (!this.nap && quiet > 170 && this.rest !== "stand" && !this.mouse.over) (this.nap = true), (this.rest = this.rest === "edge" ? "edge" : "floor"), (this.asleepAt = t);
+    if (!this.nap && quiet > (this.rest === "bag" ? 420 : 170) && this.rest !== "stand" && !this.mouse.over) (this.nap = true), (this.rest = this.rest === "edge" || this.rest === "bag" ? this.rest : "floor"), (this.asleepAt = t);
     if (this.nap) {
-      if (Math.random() < 0.006) this.puff("z", this.x + H * 0.09, this.y - H * (this.rest === "edge" ? 0.55 : 0.6));
+      if (Math.random() < 0.006) this.rest === "bag" ? this.puff("z", this.x - this.bag!.dir * H * 0.3, this.y - H * 0.72) : this.puff("z", this.x + H * 0.09, this.y - H * (this.rest === "edge" ? 0.55 : 0.6));
     } else if (t > this.restUntil && !this.mouse.over) this.plan(t, r, still);
     // the hover: she notices you
     const m = this.mouse;
@@ -552,19 +754,155 @@ export class Duo {
       this.say(pick(HI));
     }
     const sway = Math.sin(t * 0.8);
+    if (this.rest === "bag") return { pose: this.inTheBag(t), yaw: this.bag!.dir * 92, stiff: this.nap ? 24 : 52 };
     if (this.nap) {
       const e = step(0, 2.5, t - this.asleepAt), b = Math.sin(t * 1.5) * 0.25;
       return this.rest === "edge" ? { pose: { edge: 1, s1: 14, e1: -12, s2: 14, e2: -12, nod: (2.6 + b) * e, tilt: 11 * e, sw1: 0, sw2: 0 }, yaw: 0, stiff: 26 } : { pose: { floor: 1, wide: 0.1, s1: 27, e1: -74, f1: 1, s2: 27, e2: -74, f2: 1, nod: (3.3 + b) * e, tilt: 10 * e }, yaw: 0, stiff: 26 };
     }
-    if (this.rest === "edge") return { pose: { edge: 1, s1: 15, e1: -13, s2: 15, e2: -13, sw1: Math.sin(t * 1.9), sw2: Math.sin(t * 1.9 + 2.2), tilt: sway * 3 }, yaw: 0, stiff: 60 };
-    if (this.rest === "floor") return { pose: { floor: 1, wide: 0.1, s1: 26 + sway, e1: -70, f1: 1, s2: 26 - sway, e2: -70, f2: 1, tilt: sway * 3.4, nod: 0.2 }, yaw: 0, stiff: 60 };
+    if (this.rest === "edge") return { pose: this.withFront(t, { edge: 1, s1: 15, e1: -13, s2: 15, e2: -13, sw1: Math.sin(t * 1.9), sw2: Math.sin(t * 1.9 + 2.2), tilt: sway * 3 }, 0.35), yaw: 0, stiff: 60 };
+    if (this.rest === "floor") return { pose: this.withFront(t, { floor: 1, wide: 0.1, s1: 26 + sway, e1: -70, f1: 1, s2: 26 - sway, e2: -70, f2: 1, tilt: sway * 3.4, nod: 0.2 }, 1), yaw: 0, stiff: 60 };
     if (this.rest === "side") {
       const petting = this.petOn && Math.abs(this.cx - this.x - this.sideDir * H * 0.27) < H * 0.09 && this.cplan.do !== "go";
       if (petting) this.cat.purr = 1;
       return { pose: { floor: 1, reach: petting ? 0.62 + Math.sin(t * 3.2) * 0.13 : 0, tilt: petting ? 7 : 2 + sway * 2, lean: sway * 0.8 }, yaw: this.sideDir * 92, stiff: 55 };
     }
-    // standing, looking about
-    return { pose: { s1: 3 + sway, s2: 3 - sway, e1: -5, e2: -5, tilt: Math.sin(t * 0.43) * 3 }, yaw: this.gazeYaw, stiff: 60 };
+    // standing, looking about, her weight now on one leg and now on the other
+    if (t > this.stanceUntil) (this.stance = (this.stance + 1 + Math.floor(Math.random() * (STANCES.length - 1))) % STANCES.length), (this.stanceUntil = t + rnd(6, 14));
+    const st = STANCES[this.stance](t), held = this.withFront(t, { hip: st.hip, lean: st.lean, wide: st.wide, s2: 6, e2: -10 }, 0);
+    if (this.her.holds) return { pose: { ...held, hip: (st.hip ?? 0) + Math.sin(t * 0.55) * 2.5 }, yaw: 0, stiff: 44 };
+    return { pose: { ...st, s1: (st.s1 ?? 0) + sway, s2: (st.s2 ?? 0) - sway, tilt: (st.tilt ?? 0) + Math.sin(t * 0.43) * 1.6, hip: (st.hip ?? 0) + Math.sin(t * 0.55) * 2.5 }, yaw: this.gazeYaw, stiff: 34 };
+  }
+
+  /** What is in her hands, or on her ears. */
+  get busyWith() {
+    return this.her.holds ? (this.using?.id ?? "") : "";
+  }
+  private wish: { until: number; go: () => void } | null = null;
+  /** Give her something to do (its name), let her choose ("any"), or take it away ("none"). */
+  give(id: string): boolean {
+    const p = id === "any" ? pick(PASTIMES.filter((x) => x.art.length && x !== this.using)) : pastime(id);
+    this.given = 0;
+    if (id === "none") return (this.using = null), (this.useUntil = this.now + 40), true;
+    if (!p || !this.things) return false;
+    const how: Rest = this.bag && this.o.bag?.() && p.where.includes("bag") ? "bag" : "floor";
+    if (this.rest !== how || this.nap || this.act) this.settle(how);
+    this.take(p, 600);
+    this.given = this.now + 600;
+    this.wish = { until: this.now + 60, go: () => void this.give(id) };
+    return true;
+  }
+  private take(p: Pastime | null, secs: number) {
+    this.using = p;
+    this.usingArt = p?.art.length ? pick(p.art) : "";
+    this.useUntil = this.now + secs;
+    this.momentAt = this.now + rnd(12, 40);
+    if (p?.id === "lap" && this.bag) this.cplan = { do: "go", x: this.x + this.bag.dir * this.H * 0.12, until: this.now + 8 };
+  }
+  /** Something to do where she is, a new one now and then. Null: her hands are free. */
+  private busy(t: number): Pastime | null {
+    const at = this.rest as Where;
+    if (this.given > t && this.using?.where.includes(at)) return this.using;
+    if (t > this.useUntil || (this.using && !this.using.where.includes(at))) {
+      // standing about she mostly has her hands free; sitting down she likes something to do
+      const free = at === "bag" ? 0 : at === "stand" ? 0.68 : 0.2;
+      const list = Math.random() < free ? [] : PASTIMES.filter((l) => l.where.includes(at) && l !== this.using && (l.id !== "lap" || this.petOn) && (this.things || !l.art.length));
+      let n = Math.random() * list.reduce((a, l) => a + l.often, 0);
+      this.take(list.find((l) => (n -= l.often) < 0) ?? list[0] ?? null, at === "stand" ? rnd(9, 20) : rnd(24, 60));
+    }
+    return this.using;
+  }
+  /** Little things happen while she is at it: a high score, a plot twist, a note in the air. */
+  private moments(t: number, u: Pastime) {
+    const H = this.H, high = this.rest === "bag" ? 0.72 : this.rest === "floor" ? 0.62 : this.rest === "edge" ? 0.6 : 1;
+    if (u.puff && Math.random() < 0.012) this.puff(u.puff, this.x - (this.rest === "bag" ? this.bag!.dir * H * 0.28 : -H * 0.1), this.y - H * high);
+    if (!u.moment || t < this.momentAt || this.mouse.over) return;
+    this.momentAt = t + rnd(28, 70);
+    const m = pick(u.moment);
+    this.mood = { face: m.face, until: t + 2.6 };
+    if (m.puff) this.puff(m.puff, this.x - (this.rest === "bag" ? this.bag!.dir * H * 0.3 : 0), this.y - H * high);
+    if (Math.random() < 0.4) this.say(pick(m.say), 2400);
+  }
+
+  /** Holding out the glass, stretching, looking into the distance. */
+  private showing(t: number): { pose: Partial<Pose>; yaw: number; stiff: number } {
+    const a = this.asking!, n = NUDGES[a.kind], el = t - a.at, p = n.use ? pastime(n.use) : null;
+    if (n.puff && Math.random() < 0.008) this.puff(n.puff, this.x + this.H * 0.1, this.y - this.H * 0.98);
+    if (!p) {
+      const pose = n.pose?.(el) ?? {};
+      // the hand in front of a yawn
+      if (a.kind === "sleep") {
+        const y = pose.reach ?? 0, h = this.her.hold({ at: [0, 0], w1: [220, 828], w2: [mix(500, 428, y), mix(826, 462, y)], h2: -52 * y });
+        return { pose: { ...pose, ...h, reach: 0, f1: 0 }, yaw: 0, stiff: 60 };
+      }
+      return { pose, yaw: 0, stiff: 70 };
+    }
+    this.her.holds = p.art[0];
+    const f = p.front!(el, 0);
+    this.her.grip = f.grip;
+    if (a.kind !== "water") return { pose: { ...this.her.hold(f.grip), ...f.pose }, yaw: 0, stiff: 60 };
+    // first held up to you, then she has some herself
+    const out = 1 - step(4.2, 4.9, el % 12) + step(11.3, 12, el % 12), sip = drink(clamp((el % 12) - 5.4, 0, 6)), bob = Math.sin(el * 2.1) * 3, h = this.her.hold(sip.grip);
+    this.her.grip = { at: [mix(sip.grip.at[0], 640, out), mix(sip.grip.at[1], 486 - bob, out)], w1: sip.grip.w1, w2: sip.grip.w2, size: mix(1.1, 1.3, out), tilt: mix(sip.grip.tilt ?? 0, 7, out), over: true };
+    const up: Partial<Pose> = { s2: 12, e2: 128 + bob, h2: -4, f2: 1 };
+    return { pose: { s1: 6, e1: -10, h1: 0, f1: 0, s2: mix(h.s2!, up.s2!, out), e2: mix(h.e2!, up.e2!, out), h2: mix(h.h2!, up.h2!, out), u2: mix(h.u2!, 0, out), l2: mix(h.l2!, 0, out), f2: 1, tilt: mix(sip.tilt, -5, out), lean: -2 * out, nod: -0.6 * (1 - out) }, yaw: 0, stiff: 70 };
+  }
+
+  /** Lying back in the beanbag with something nice to do. */
+  private inTheBag(t: number): Partial<Pose> {
+    const her = this.her;
+    if (this.nap) {
+      const e = step(0, 3, t - this.asleepAt), b = Math.sin(t * 1.3);
+      return { bag: 1, s1: -8, e1: 44, h1: 8, s2: -20, e2: 46, tilt: 9 * e + b * 0.7, nod: 0.8 * e };
+    }
+    const u = this.busy(t) ?? pastime("easy")!;
+    her.holds = this.usingArt;
+    this.moments(t, u);
+    const pose = u.bag(t);
+    if (u.id === "lap" && this.petOn && this.up > 0.9) {
+      // the cat has come up, and gets stroked
+      this.cat.purr = 1;
+      pose.s1 = 20 + Math.sin(t * 2.6) * 5;
+      pose.e1 = 26 + Math.sin(t * 2.6) * 6;
+    }
+    return pose;
+  }
+  /** Sitting on the floor, on a ledge, or standing about: the same things, seen from the front. */
+  private withFront(t: number, base: Partial<Pose>, lap: number): Partial<Pose> {
+    const u = this.busy(t);
+    if (!u) return base;
+    this.her.holds = this.usingArt;
+    this.moments(t, u);
+    if (u.id === "music") {
+      const beat = Math.sin(t * 2 * Math.PI * 1.02);
+      return { ...base, nod: 0.3 + beat * 0.5, tilt: beat * 4.2, lean: beat * 1.4, sw1: base.sw1 ? beat : 0, sw2: base.sw2 ? -beat : 0, k1: lap ? 0 : Math.max(0, beat) * 0.14 };
+    }
+    const f = u.front?.(t, lap);
+    if (!f) return base;
+    this.her.grip = f.grip;
+    return { ...base, ...this.her.hold(f.grip), ...f.pose, hip: base.hip ?? 0 };
+  }
+
+  /** The bag stays in its corner, gives when somebody drops into it, and fills out again. */
+  private moveBag(dt: number, r: Room, s: number) {
+    const b = this.bag;
+    if (!b) return;
+    const o = this.o.bag?.() ?? null, wide = 620 * s * 1.02, pad = this.H * 0.13; // her hair hangs over the back of it
+    if (o) {
+      const to = mix(r.left + wide / 2 + pad, r.right - wide / 2 - pad, clamp(o.at));
+      b.x = b.x && Math.abs(b.x - to) < r.right - r.left ? b.x + (to - b.x) * (1 - Math.exp(-dt * 16)) : to;
+      b.dir = o.at < 0.5 ? 1 : -1;
+    }
+    b.draw(dt, s, r.floor, o && BAG_COLOURS[o.colour] ? o.colour : "violet", this.rest === "bag" && !this.goal ? clamp(this.her.pose.bag) : 0, this.dpr, !!o);
+  }
+
+  /** You moved over: a moment later she comes along. */
+  private comeAlong(t: number, r: Room, still: boolean) {
+    const y = this.you;
+    if (!y || y.gone || !y.walk || still || this.held || this.act || this.goal || this.nap || this.state !== "idle" || t - y.at > 1.5) return;
+    // out of the beanbag only when you really have moved over, and not from what you gave her to do
+    if (t - y.since < (this.rest === "bag" ? 5 : 1.8) || (this.rest === "bag" && this.given > t) || this.asking) return;
+    const to = clamp(mix(r.left, r.right, 0.5 + y.x * 0.42), r.left + this.H * 0.3, r.right - this.H * 0.3);
+    if (Math.abs(to - this.x) > this.H * 0.9) this.rest === "bag" && this.getUp(), this.walkQuiet(to, () => (this.restUntil = this.now + rnd(6, 12)));
   }
   private sideDir: 1 | -1 = -1;
   private gazeYaw = 0;
@@ -578,8 +916,16 @@ export class Duo {
       if (how === "side" && this.petOn) this.cplan = { do: "go", x: this.x + this.sideDir * H * 0.27, until: t + 6 };
     };
     this.gazeYaw = 0;
-    const wasSitting = this.rest !== "stand";
+    const wasSitting = this.rest !== "stand", bag = !!(this.bag && this.o.bag?.()), quiet = (performance.now() - this.touched) / 1000;
     let n = Math.random();
+    // not needed: the beanbag is the place to be. A stroll now and then, and back
+    if (bag && this.rest === "bag") {
+      if (n < (roam > 1 ? 0.6 : roam ? 0.85 : 1)) return void (this.restUntil = t + rnd(60, 180));
+      this.getUp();
+      return void (this.restUntil = t + rnd(1.5, 4));
+    }
+    if (bag && quiet > 22 && n < (roam > 1 ? 0.5 : 0.8)) return this.walkQuiet(this.spot, () => this.sinkQuiet());
+    n = Math.random();
     if (wasSitting && n < 0.45) return void (this.restUntil = t + rnd(15, 40));
     if (roam && n > 0.58 - roam * 0.1) {
       // a stroll, sometimes back home, sometimes just along
@@ -598,6 +944,11 @@ export class Duo {
     }
     sit(Math.random() < 0.5 ? "side" : "floor");
   }
+  private sinkQuiet() {
+    const was = this.touched;
+    this.sink();
+    this.touched = was;
+  }
   private walkQuiet(x: number, then: () => void) {
     const was = this.touched;
     this.walkTo(x, then);
@@ -613,13 +964,17 @@ export class Duo {
     const t = this.now, her = this.her, l = her.look, m = this.mouse;
     // which face: an action's, then a mood, then what she is doing
     const name = this.nap ? "asleep" : this.act ? ACTS[this.act.name].face ?? "calm" : t < this.mood.until ? this.mood.face : this.state === "thinking" ? "thinking" : this.state === "listening" ? "curious" : this.state === "speaking" ? "smile" : m.over === "her" ? "smile" : "calm";
-    const f: Face = FACES[name] ?? FACES.calm, k = 1 - Math.exp(-dt / 0.075), slow = 1 - Math.exp(-dt / 0.16);
-    const go = (key: keyof Omit<Look, "mouth" | "eyes">, to: number, q = k) => ((l as any)[key] += (to - (l as any)[key]) * q);
+    const busy = this.state === "idle" && !this.act && !this.goal && !this.nap && !this.held && t >= this.mood.until && m.over !== "her" && (this.rest === "bag" || !!her.holds) ? this.using : null;
+    // eyes on what she is doing, with a look up at you now and then
+    const down = !!busy?.eyes && Math.sin(t * 0.31) < 0.93;
+    const asks = this.asking && !this.goal && !this.act ? NUDGES[this.asking.kind] : null, sip = asks?.use && (this.asking!.kind !== "water" || (t - this.asking!.at) % 12 > 5.4) ? (this.asking!.kind === "water" ? { openL: 0.2, openR: 0.2, mouth: { s: 0.3, o: 0.1, r: 1, w: -0.7 } } : pastime(asks.use)?.face?.(t - this.asking!.at)) : null;
+    const f: Face = sip ?? (asks ? FACES[asks.face ?? "smile"] : undefined) ?? busy?.face?.(t) ?? FACES[name] ?? FACES.calm, k = 1 - Math.exp(-dt / 0.075), slow = 1 - Math.exp(-dt / 0.16);
+    const go = (key: keyof Omit<Look, "mouth" | "eyes" | "lips">, to: number, q = k) => ((l as any)[key] += (to - (l as any)[key]) * q);
     // blinking: now and then, sometimes twice
     const b = this.blink;
     if (t > b.next) (b.at = t), (b.twice = !b.twice && Math.random() < 0.16), (b.next = t + (b.twice ? 0.3 : rnd(1.8, 5.5)));
     const bl = t - b.at < 0.17 ? Math.sin(((t - b.at) / 0.17) * Math.PI) : 0;
-    const L = (f.openL ?? 1) * (1 - bl), R = (f.openR ?? 1) * (1 - bl);
+    const low = down ? (this.rest === "bag" ? 0.62 : 0.86) : 1, L = Math.min(f.openL ?? low, f.openL ? low : 9) * (1 - bl), R = Math.min(f.openR ?? low, f.openR ? low : 9) * (1 - bl);
     go("openL", L, bl ? 1 : k);
     go("openR", R, bl ? 1 : k);
     for (const key of ["cheek", "happy", "pupil", "browL", "browR", "worry", "blush", "tear"] as const) go(key, f[key] ?? LOOK[key], key === "blush" ? slow : key === "happy" ? 1 : k);
@@ -628,8 +983,11 @@ export class Duo {
     // her eyes: on the mouse, on what she was told to watch, or wandering
     const [hx, hy] = [this.left + her.spots.head[0] / this.dpr, this.top + her.spots.head[1] / this.dpr];
     let gx = f.gx ?? 0, gy = f.gy ?? 0, turnTo = 0;
-    const to = this.watch && t < this.watch.until ? this.watch : t - m.at < 4 ? m : null;
-    if (f.gx === undefined && !this.nap) {
+    // you, in front of the screen: a little to the side you are on
+    const you = this.you && !this.you.gone && t - this.you.at < 1.5 ? { x: hx + this.you.x * this.H * 1.15, y: hy + (this.you.y * 0.5 + 0.12) * this.H * 0.6 } : null;
+    const to = this.watch && t < this.watch.until ? this.watch : t - m.at < (you ? 1.2 : 4) ? m : you;
+    if (down && !this.nap) (gx = (f.gx ?? 0) * her.flip), (gy = f.gy ?? 0.82);
+    else if (f.gx === undefined && !this.nap) {
       if (to) {
         const dx = to.x - hx, dy = to.y - hy, d = Math.hypot(dx, dy) || 1, q = clamp(d / (this.H * 0.9));
         gx = (dx / d) * q;
@@ -664,6 +1022,27 @@ export class Duo {
       this.cair = true;
       return;
     }
+    // up on her lap, in the beanbag
+    const s = H / TALL, b = this.bag, lap = b && this.rest === "bag" && this.using?.id === "lap" && this.her.pose.bag > 0.85 ? { x: this.x - b.dir * 196 * s, y: r.floor - 356 * s } : null;
+    if (lap && (this.up > 0 || (Math.abs(this.cx - this.x - b!.dir * H * 0.12) < H * 0.09 && this.cy >= r.floor - 1))) {
+      if (!this.up) this.hop = { x: this.cx, y: this.cy };
+      this.up = Math.min(1, this.up + dt / 0.55);
+      const e = step(0, 1, this.up);
+      this.cx = mix(this.hop.x, lap.x, e);
+      this.cy = mix(this.hop.y, lap.y, e) - Math.sin(Math.PI * this.up) * H * 0.12;
+      c.dir = b!.dir > 0 ? -1 : 1;
+      say(this.up < 1 ? "jump" : "sleep");
+      this.cplan = { do: "sleep", x: this.cx, until: t + 30 };
+      c.look.open += ((this.up < 1 ? 1 : 0) - c.look.open) * 0.2;
+      c.lean = 0;
+      return;
+    }
+    if (this.up) {
+      // she got up: down it hops
+      this.up = 0;
+      this.cvy = -H * 0.5;
+      this.cplan = { do: "jump", x: this.cx, until: t + 2 };
+    }
     // falling, or in the middle of a jump
     if (this.cair || this.cvy < 0 || this.cy < r.floor - 1) {
       this.cvy += 2400 * dt;
@@ -691,7 +1070,8 @@ export class Duo {
     // a quick mouse near the floor is a mouse
     const prey = t - m.at < 0.25 && Math.abs(m.vx) > 420 && m.y > r.floor - H * 0.5 && Math.abs(m.x - this.cx) < H * 1.1 && Math.abs(m.x - this.x) < H * 1.15 && m.over !== "cat";
     if (prey && p.do !== "hunt" && p.do !== "sleep" && p.do !== "zoom" && t > this.huntAgain && !this.held) (this.cplan = { do: "hunt", x: m.x, until: t + 5, run: true }), (this.huntAgain = t + 6);
-    if (this.nap && p.do !== "sleep" && p.do !== "go") this.cplan = Math.abs(dist) > H * 0.5 ? { do: "go", x: this.x + Math.sign(dist || 1) * H * 0.36, until: t + 8 } : { do: "sleep", x: this.cx, until: t + 900 };
+    if (this.nap && this.rest === "bag" && b && p.do !== "sleep" && p.do !== "go") this.cplan = { do: "go", x: this.x + b.dir * H * 0.34, until: t + 8 };
+    else if (this.nap && p.do !== "sleep" && p.do !== "go") this.cplan = Math.abs(dist) > H * 0.5 ? { do: "go", x: this.x + Math.sign(dist || 1) * H * 0.36, until: t + 8 } : { do: "sleep", x: this.cx, until: t + 900 };
     // it keeps up with her
     if (Math.abs(dist) > H * 0.92 && p.do !== "hunt" && p.do !== "zoom") this.cplan = { do: "go", x: this.x + Math.sign(dist) * H * 0.4, until: t + 9, run: Math.abs(dist) > H * 1.05 };
     if (t > p.until && p === this.cplan) this.catPlan(t, r);
@@ -719,7 +1099,9 @@ export class Duo {
       say(q.do === "jump" ? "sit" : (q.do as Cat["does"]));
       if (q.do === "sit" || q.do === "loaf") c.dir = this.cx > this.x ? -1 : 1;
       // it can't sit inside her
-      if (Math.abs(dist) < H * 0.2 && !this.goal && this.rest !== "side" && !this.held) this.cplan = { do: "go", x: this.x + (dist < 0 ? -1 : 1) * H * 0.38, until: t + 4 };
+      // nor behind the beanbag while she is in it: it sits by her feet
+      if (this.rest === "bag" && b && !this.goal && !this.held && Math.abs(this.cx - b.x) < b.width * 0.62 && this.using?.id !== "lap") this.cplan = { do: "go", x: this.x + b.dir * H * 0.3, until: t + 6 };
+      if (Math.abs(dist) < H * 0.2 && !this.goal && this.rest !== "side" && this.rest !== "bag" && !this.held) this.cplan = { do: "go", x: this.x + (dist < 0 ? -1 : 1) * H * 0.38, until: t + 4 };
     }
     // its face
     const l = c.look, k = 1 - Math.exp(-dt / 0.07), asleep = q.do === "sleep";
@@ -737,6 +1119,8 @@ export class Duo {
     c.lean = asleep ? 0 : clamp(l.gx * 5, -6, 6) + (joy ? Math.sin(t * 2.4) * 5 : 0);
     if (Math.random() < dt / 5) c.ear = 1;
   }
+  private up = 0;
+  private hop = { x: 0, y: 0 };
   private cair = false;
   private cspeed = 0;
   private huntAgain = 0;
@@ -812,6 +1196,7 @@ export class Duo {
     this.dead = true;
     cancelAnimationFrame(this.raf);
     this.canvas.remove();
+    this.bag?.dispose();
     this.bubble.remove();
     this.o.host.querySelectorAll(".duo-puff").forEach((e) => e.remove());
     this.p.dispose();

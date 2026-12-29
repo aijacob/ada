@@ -22,6 +22,9 @@ function herself(again: () => void) {
   size.addEventListener("input", () => (d.save({ size: Number(size.value) }), (out.textContent = `${Math.round(Number(size.value) * 100)}%`)));
   const choice = (name: string, value: string, options: [string, string][], on: (v: string) => void) =>
     h("div", { class: "pick", role: "radiogroup", "aria-label": name }, h("span", null, name), h("div", null, options.map(([v, label]) => h("button", { class: v === value ? "on" : "", type: "button", role: "radio", "aria-checked": String(v === value), onclick: () => (on(v), again()) }, label))));
+  // the one on the desktop, in the desktop app
+  const voice: any = app.config?.voice, desk: any = (window as any).adaDesktop ? (voice?.buddy ?? null) : null;
+  const put = (p: object) => void api.put("config", { voice: { ...voice, buddy: { ...voice.buddy, ...p } } }).then((r: any) => ((app.config = r.config), again()), (e: Error) => toast(e.message));
   const acts: [string, string][] = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["hop", "Jump"], ["laugh", "Laugh"], ["kiss", "Kiss"], ["hug", "Hug"], ["hairflip", "Hair flip"], ["stretch", "Stretch"], ["idea", "Idea"], ["shrug", "Shrug"], ["salute", "Salute"], ["bow", "Bow"], ["hips", "Pose"], ["dizzy", "Dizzy"]];
   return h(
     "section",
@@ -31,6 +34,8 @@ function herself(again: () => void) {
     h("div", { class: "range" }, h("span", null, "Her size"), size, out),
     choice("Her cat", s.cat ? "on" : "off", [["on", "Here"], ["off", "Away"]], (v) => d.save({ cat: v === "on" })),
     choice("Walking about", String(s.roam), [["0", "Stays put"], ["1", "Now and then"], ["2", "Often"]], (v) => d.save({ roam: Number(v) })),
+    desk ? choice("Her beanbag (on the desktop)", desk.bag ?? "violet", [["violet", "Violet"], ["clay", "Clay"], ["teal", "Teal"], ["mustard", "Mustard"], ["slate", "Slate"], ["none", "None"]], (v) => put({ bag: v })) : null,
+    desk && desk.bag !== "none" ? choice("It stands", desk.bagAt < 0.25 ? "0" : desk.bagAt > 0.75 ? "1" : "", [["0", "In the left corner"], ["1", "In the right corner"]], (v) => put({ bagAt: Number(v) })) : null,
     h("div", { class: "rowx" }, acts.map(([a, label]) => h("button", { class: "b small", type: "button", onclick: () => d.gesture(a) }, label))),
   );
 }

@@ -96,15 +96,18 @@ The desktop app opens full screen, lives in the system tray and starts with your
 
 <p align="center"><img src="docs/screenshots/desktop.webp" width="900" alt="ADA, a young woman with long dark curls and a leather jacket, stands on the taskbar next to her orange cat, waves, and says in a speech bubble: Your lease summary looks done. Shall I send it to Neha?"></p>
 
-While her full window is away, ADA and her cat live just above your taskbar. They walk about, sit, play and nap; clicks go through everywhere except on the two of them.
+While her full window is away, ADA and her cat live just above your taskbar. They walk about, play and rest; clicks go through everywhere except on the two of them.
 
-- **She talks with her own mouth.** ADA's voice model tells her how long it holds every sound, so lips close on *m*, *b* and *p* when you hear them, not roughly when a word is spoken. Other voices are followed by ear.
-- **She has a body.** Twenty-eight expressions, twenty-seven moves, a real walk with planted feet, hair that swings and waves in the wind, shadows that fall on whatever is behind her.
+- **A place of her own.** A beanbag in the corner, for when nobody needs her. She plays on her games console, reads, draws, works on her laptop, plays the ukulele, listens to music, has a coffee, or strokes the cat. Drag the beanbag along the floor, change its colour, or give her something to do.
+- **A real face.** Every expression is painted, not drawn by code: lids that bend down over the eye with their lashes, irises that look about, brows, and her own lips, which take the shape of every sound. Her voice model tells her how long it holds each one, so lips close on *m*, *b* and *p* when you hear them.
+- **She looks after you.** A glass of water, a proper break, eyes off the screen, bed. She counts the time you're really at the computer, waits while you're in a call or have something full screen, and shows it herself: "Stretch with me" and she does.
+- **She follows you.** With the camera on she keeps her eyes on you and comes over to your side of the screen.
 - **Play with them.** Point at her and she looks at you; pick her up and put her down anywhere, also on another screen; stroke the cat; move the mouse quickly along the floor and the cat hunts it. Double-click ADA for her window, right-click for the rest.
-- **Say it**: "wave", "dance", "sit down", "take a nap", "come here", "play with your cat".
+- **Say it**: "wave", "dance", "go to your beanbag", "play your game", "read your book", "play the ukulele", "take a nap", "come here", "play with your cat".
 - **Or use your own drawings**: a folder of PNG frames, Shimeji-style packs included.
 
-<p align="center"><img src="docs/screenshots/desktop-life.webp" width="900" alt="Three moments on the desktop: ADA sits on the floor stroking her cat, walks past an open document, and naps cross-legged with the cat curled up beside her"></p>
+<p align="center"><img src="docs/screenshots/desktop-life.webp" width="900" alt="Four moments on the desktop: ADA plays a games console in her violet beanbag, plays the ukulele on the floor, holds up a glass of water with a bubble that says Time for some water, and naps in the beanbag with the cat curled up at her feet"></p>
+<p align="center"><img src="docs/screenshots/expressions.webp" width="900" alt="Ten of ADA's expressions: a smile, a grin, eyes closed and content, a wink, surprise, laughter, sadness, anger, doubt, and half asleep"></p>
 
 ## A mind that learns
 
@@ -366,6 +369,7 @@ These need no brain and no key, so they answer at once and work offline (apart f
 | "What was I doing at three?" / "how long was I in Excel today?" | your day timeline: window titles only, on this computer, off until you turn it on |
 | "Watch this page and tell me when the price drops below 500" | reads it on a schedule and speaks up once |
 | "Turn off the bedroom lights" | your home, through [Home Assistant](https://www.home-assistant.io) |
+| "Remind me to drink water every 45 minutes" / "stretch with me" / "I'm fasting today" | water, breaks, eyes, meals and bed, by the time you're really at the computer |
 | "Take meeting notes" … "the meeting is over" | a Word document with a summary, decisions, follow-ups and the full text |
 
 - **Meeting notes** hear you through the microphone and the others through the computer's sound, so calls work in any app (Windows, and macOS 14.2 or later). It all becomes words on this computer, no sound is kept, and a sign stays on screen. Tell the others you're taking notes.
@@ -437,15 +441,19 @@ Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow
 |---|---|---|
 | <img src="docs/screenshots/map.webp" alt="ADA with her characters and abilities around her: Screen, Files, Messages, Memory, Apps, Web, Calendar, Knowledge"> | <img src="docs/screenshots/look.webp" alt="The Look panel with five ready looks, switches for the mountains, ring and voice line, and sliders"> | <img src="docs/screenshots/orb.webp" alt="ADA as an orb of light points inside the ring, in front of the mountains"> |
 
-### Eyes: following you, hand signs, expressions
+### Eyes: following you, your hand as the mouse, knowing what things are
 
-Turn on the camera with the eye button (it's off until you do) and ADA knows you're there:
+Turn on the camera with the eye button (it's off until you do) and ADA knows you're there. Any webcam works, or the front or back camera of a tablet.
 
-- **She follows you.** She turns her head, then her shoulders, and steps to the side as you walk around. Raise a hand and she follows that instead. In a group scene everyone turns to you.
+- **She follows you.** She turns her head, then her shoulders, and steps to the side as you walk around, in her window and on the desktop. Raise a hand and she follows that instead. The picture can keep you in the middle, and cameras with a motor turn with you. In a group scene everyone turns to you.
+- **Your hand is a mouse.** Point to move, thumb and finger together to click, keep them together to drag, two fingers to scroll, sweep an open hand to go back or forward, make a fist to rest. It works the whole computer, and the real mouse always wins.
+- **She knows what things are.** "What am I holding?", "read this to me", "how many cups are there?", or drop a picture in the window. Two small models that ship with her know about 1,700 everyday things in a few seconds, offline. A larger one, fetched once if you want it, describes whole pictures and reads labels.
+- **Bring your own model.** Paste a Hugging Face link or point at a folder: models that name, find or cut things out (ONNX) run in her window, vision models (GGUF) in Ollama. If a model comes in neither form she says so, and suggests one that does.
 - **Hand signs**, held for about a second: open palm to stop her, point up to talk, thumbs up or down to answer what she's asking, a peace sign to hear it again, a wave to say hello. Each one can do something else, or nothing.
 - **Expressions.** Smile and she brightens; frown and she softens. It sees what a face is doing, not what you feel.
-- **It stays with you.** Every picture is looked at once by small models on your own computer and dropped: never recorded, saved or sent. A small mirror with a red dot stays on screen while the camera is on, and it turns off when the window is hidden. A thumbs up can only answer ordinary requests, never a payment or a deletion.
+- **It stays with you.** Every picture is looked at once by small models on your own computer and dropped: never recorded, saved or sent, unless you ask an online brain about one. She can tell that somebody is there, never who. A small mirror with a red dot stays on screen while the camera is on; it turns off with the window, unless you ask it to stay, and then a sign on the desktop says so. A thumbs up or a pinch can only answer ordinary requests, never a payment or a deletion.
 
+<p align="center"><img src="docs/screenshots/recognise.webp" width="820" alt="Two pages of the Camera panel: the moves for using your hand as the mouse, and a picture in which a coffee mug has been recognised"></p>
 <p align="center"><img src="docs/screenshots/camera.webp" width="900" alt="ADA turned to one side after someone walking past, with the Camera panel open: follow, step to the side, hand signs and what each one does"></p>
 
 ### Voice
@@ -532,7 +540,7 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 ```bash
 npm run dev:web     # Vite with hot reload on :5173 (start the server with npm run dev)
-npm test            # 249 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
+npm test            # 291 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
                     # companion side, the learning network, skills, helpers, the world, the home,
                     # full server e2e, and everything that talks to the outside (tool servers,
                     # Home Assistant, Telegram, Discord) against a stand-in of its own
@@ -546,6 +554,7 @@ src/                 server (TypeScript, 4 runtime dependencies: ws, imapflow, n
   agents/ check/     the team of specialists; looking over her own work, practice
   ollie/             someone to talk to (its own licence, see src/ollie/LICENSE)
   world/ home/       news, events, cameras and the sky; cameras and devices at home
+  eyes/              what is in a picture: asking, saying it, models of your own
   voice/             her ears: the strong recogniser in a process of its own
   platform/          tasks and loops, inbox, knowledge base, skills, MCP client, audit, transcripts, screening
   memory/            store, local embedder
@@ -554,7 +563,8 @@ src/                 server (TypeScript, 4 runtime dependencies: ws, imapflow, n
   discord/           looking after a Discord server: the rules, the connection, what she does
 web/src/
   figure/            the light figures: body mesh, genome, shaders, stage (three.js)
-  ada/               the painted ADA and her cat: rig, face, mouth shapes, walking
+  ada/               the painted ADA and her cat: rig, face, mouth shapes, her things, her beanbag
+  eyes/              knowing what is in a picture
   world/ home/ ollie/  the globe; cameras at home; the companion's side of the window
   app/               voice, in-window model, panels
 desktop/             Electron app
@@ -577,7 +587,7 @@ The mark is the orb ADA is born from: a spiral of violet and gold around a white
 
 ## License
 
-MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. Hands, faces and what a camera sees are read by [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its models (Apache-2.0).
+MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. Hands, faces and what a camera sees are read by [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its models (Apache-2.0); things in pictures by [RF-DETR](https://huggingface.co/onnx-community/rfdetr_small-ONNX) and [SigLIP 2](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX) (Apache-2.0) through [transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0), with names drawn in part from [LVIS](https://www.lvisdataset.org) (CC BY 4.0); described and read by [Qwen3-VL](https://ollama.com/library/qwen3-vl) (Apache-2.0) when you fetch it.
 
 **Not under the MIT license:** the folders `src/ollie` and `web/src/ollie` (someone to talk to) are © Athul Iyju Jacob, all rights reserved: you may read them and run them inside ADA, not use them elsewhere ([terms](src/ollie/LICENSE)). The painted ADA and her cat (`web/public/ada`), the ADA name and the logo belong to the author too.
 

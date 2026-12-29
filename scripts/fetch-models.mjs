@@ -39,6 +39,16 @@ const MODELS = [
     want: (p) => /^[^/]+\.json$/.test(p) || p === "onnx/model_quantized.onnx" || /^voices\/[ab][fm]_[a-z]+\.bin$/.test(p),
   },
   {
+    // what is in a picture and where: RF-DETR Small, Apache-2.0
+    repo: "onnx-community/rfdetr_small-ONNX",
+    want: (p) => /^[^/]+\.json$/.test(p) || p === "onnx/model_quantized.onnx",
+  },
+  {
+    // what a thing is called: the half of SigLIP 2 that sees, Apache-2.0 (the words are in web/public/eyes)
+    repo: "onnx-community/siglip2-base-patch16-224-ONNX",
+    want: (p) => p === "config.json" || p === "preprocessor_config.json" || p === "onnx/vision_model_q4.onnx",
+  },
+  {
     // what words mean, for her mind: BGE small, MIT
     repo: "Xenova/bge-small-en-v1.5",
     want: (p) => p === "config.json" || p === "tokenizer.json" || p === "onnx/model_quantized.onnx",

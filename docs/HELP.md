@@ -28,16 +28,42 @@ The ring opens up with ADA's voice, listens with yours, and light runs around it
 Live map (first button in the top bar): every character and ability around ADA. An ability lights up when she really uses it; click one to see what it does, what it last did, and things to ask. With the map closed, only the ability in use shows for a moment.
 The corner shows the time, the weather and your next reminder. Turn it, and the voice line, on or off in Look.
 
-## Camera, hand signs and following you
+## Camera: following you and hand signs
 
-The eye button in the top bar opens Camera. It is off until you turn it on there, and a small mirror with a red dot stays on screen the whole time it is on.
-Following: ADA turns to you and steps to the side as you walk around. Raise a hand and she follows it; lower it or hold it still and she looks back at you. From across the room she follows your whole figure.
+The eye button in the top bar opens Camera, with three pages: Follow me, Hand control and Recognise. The camera is off until you turn it on there. While it is on, a small mirror with a red dot stays on screen, and with ADA's window away a sign on the desktop says so.
+Following: ADA looks at you and steps to the side as you walk around, in her window and on the desktop, where she comes along to your side of the screen and says hello when you've been away. Raise a hand and she follows it. "Keep me in the middle" moves the picture with you, and turns cameras that have a motor.
+Choose the front or the back camera, or any webcam. "Keep watching when the window is away" is off until you switch it on.
 Hand signs, held still for about a second: open palm = stop, pointing up = start listening (no need to say her name), thumbs up = yes, thumbs down = no, peace sign = repeat, wave = hello. Change what each one does in Camera.
 A thumbs up is worth one yes, like a headset button: ordinary requests only. Sending something in your name takes a second yes, and paying, deleting for good or running a command needs the spoken code or a click.
 Expressions: smile and she brightens, frown and she softens. It reads what a face is doing, not what you feel. "Tell her brain" is off unless you turn it on; it then adds one word, like "smiling", to what you say.
 By voice: "turn on the camera", "turn off the camera", "follow me", "stop following me", "can you see me?".
-Privacy: pictures are looked at once by small models on this computer and dropped. Nothing is recorded, saved or sent. The camera also turns off when ADA's window is hidden or minimised.
+Privacy: pictures are looked at once by small models on this computer and dropped. Nothing is recorded, saved or sent. ADA can tell that somebody is there, never who.
 Good light and facing the camera help. If it says the camera is blocked, allow it for ADA in Windows Settings › Privacy & security › Camera, or macOS System Settings › Privacy & Security › Camera.
+
+## Your hand as the mouse
+
+Say "let me use my hand as the mouse" or turn it on in Camera › Hand control. A ring on the screen shows where you are pointing.
+Point for a moment to take over, then move your hand. Thumb and finger together = click; keep them together to drag. Thumb and middle finger = right click. Two fingers up and down = scroll. An open hand swept to the side = back or forward; up or down = whatever you choose there.
+A fist, or your hand out of the picture, lets go. Touch the real mouse and it has the pointer at once. Esc twice stops it.
+In the desktop app it works the whole computer; in a browser it works ADA's own page. On a Mac, allow ADA under Privacy & Security › Accessibility.
+What needs more than a yes (paying, deleting for good, running a command) can't be confirmed with the hand mouse.
+Say "stop hand control" to turn it off.
+
+## Recognising things and pictures
+
+Turn on the camera and ask: "what am I holding?", "what do you see?", "read this to me", "can you see my keys?", "how many cups are there?". Or paste or drop a picture into ADA's window and ask the same.
+Names come from two small models that ship with ADA, so they are quick and work offline. They know about 1,700 everyday things. For a full description, and for reading text, ADA offers once to fetch a larger model (Qwen3-VL, about 1.9 GB) that runs in Ollama on this computer.
+Your own model: Camera › Recognise takes a link from Hugging Face, or a folder on your computer. Models in ONNX form (naming, finding, cutting out) run in ADA's window; vision models in GGUF form run in Ollama. If yours comes in neither form, ADA says so and suggests a version of it that does. Models under their own licence, such as SAM, are fetched by you and stay yours.
+Everything is looked at on this computer, unless you have chosen an online brain that sees pictures and ask it to describe one. ADA never says who somebody is.
+
+## Water, breaks and rest
+
+On by default: water every hour, a break every 50 minutes, your eyes every 30 minutes, and bed at half past eleven. How you sit and meals can be switched on too. Change all of it in Settings › Day.
+She counts the time you're really at the computer: five minutes away is a break and starts the count again. She waits while you're in a call, showing slides or have something full screen, never gives two of these close together, and after ten in the evening she shows them without a sound.
+On the desktop she does it in person: holds up a glass of water, stretches, yawns. Press a button in her bubble, or say "had some", "later", "in twenty minutes" or "not this time". "Stretch with me" and "Count for me" do it together.
+Say "remind me to drink water every 45 minutes", "remind me to rest my eyes every 20 minutes", "remind me to go to bed every night at 11", "I just had a glass of water", "how much water have I had today?", "when is my next break?", "stretch with me".
+"Pause the break reminders for two hours", "no water reminders today", "turn off break reminders". On a fasting day say "I'm fasting today": not a word about water or food until tomorrow.
+These are friendly reminders, not medical advice. How much to drink is between you, your body and your doctor.
 
 ## My day: briefing, lists, news, birthdays
 
@@ -190,7 +216,9 @@ Settings › Voice › Language: English, Deutsch or العربية. ADA listens
 
 When ADA's full window isn't in front, she and her cat live along the bottom of the screen. Clicks go through everywhere except on the two of them.
 Point at her and she looks at you; click her, or pick her up and put her down anywhere, also on another screen. Stroke the cat. Move the mouse quickly along the floor and the cat hunts it. Double-click ADA to open her window.
+When nobody needs her she has her own corner: a beanbag, where she plays on her games console, reads, draws, listens to music, has a coffee, or strokes the cat. Drag it along the floor, or change its colour with a right-click.
 Say "wave", "dance", "twirl", "jump", "sit down", "take a nap", "come here", "go for a walk", "play with your cat", "blow me a kiss", "cheer me up".
+Give her something to do: "play your game", "read your book", "check your phone", "play the ukulele", "put your headphones on", "have a coffee", "put that away", or right-click, "Give her something".
 When she talks, her mouth makes the sounds she is saying: her own voice tells her exactly when each one comes.
 Right-click for her size, how much she walks, the cat, and Hide. The tray menu has "ADA on the desktop" to bring her back.
 Your own drawings: right-click, "Use my own sprite pack", and choose a folder of PNG frames. Shimeji-style packs (shime1.png and on) work as they are, or name the frames stand, walk1, walk2, sit, sleep, drag.

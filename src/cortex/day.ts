@@ -1,5 +1,6 @@
 import { homeAsk } from "../hands/home.js";
 import { birthdayAsk } from "../platform/birthdays.js";
+import { breaksAsk } from "../platform/breaks.js";
 import { cheerAsk } from "./cheer.js";
 import { newsAsk } from "../world/news.js";
 import { undoAsk } from "../hands/undo.js";
@@ -10,6 +11,7 @@ import { briefAsk } from "./briefing.js";
 import { healthAsk } from "../ollie/health.js";
 import { worldAsk } from "../world/ask.js";
 import { camAsk } from "../home/index.js";
+import { eyesAsk } from "../eyes/ask.js";
 
 /**
  * Everyday requests that need no brain: lists, the briefing, the news, your day, page watching, the
@@ -31,6 +33,10 @@ export interface DayContext {
   phone: boolean;
   /** what the cameras at home are called */
   cams?: string[];
+  /** her own camera: off, on, or on with a hand up in front of it */
+  camera?: "off" | "on" | "hand";
+  /** she has just reminded you of water or a break */
+  nudged?: boolean;
   /** she looks after a Discord server */
   discord: boolean;
 }
@@ -46,6 +52,9 @@ export function dayReflex(text: string, c: DayContext): Step | null {
   const u = undoAsk(text);
   if (u === "file" || (u === "maybe" && c.freshFile)) return { name: "undo_last", args: {} };
   if (briefAsk(text)) return { name: "briefing", args: {} };
+
+  const rest = breaksAsk(text, c.nudged);
+  if (rest) return { name: "breaks", args: { ...rest } };
 
   const l = listAsk(text);
   if (l) return { name: "lists", args: { ...l } };
@@ -66,6 +75,9 @@ export function dayReflex(text: string, c: DayContext): Step | null {
     if (p) return { name: "post_to_server", args: { channel: p[1] ?? "", text: p[2].charAt(0).toUpperCase() + p[2].slice(1) } };
   }
 
+  const outside = /\b(?:door|gate|garden|yard|driveway|porch|garage|balcony|doorbell)\b/i.test(text) || (c.cams ?? []).some((n) => text.toLowerCase().includes(n.toLowerCase()));
+  const eyes = outside ? null : eyesAsk(text, c.camera ?? "off");
+  if (eyes) return { name: "look_at_picture", args: { ...eyes } };
   const cam = camAsk(text, c.cams ?? []);
   if (cam) return { name: "home_cameras", args: { ...cam } };
   const news = newsAsk(text);

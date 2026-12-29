@@ -88,7 +88,7 @@ jobs:
           echo "----- main.log"; cat "$log" || true
           echo "----- stdout"; tail -40 "$RUNNER_TEMP/stdout.txt" || true
           cp "$log" "$RUNNER_TEMP/main.log" 2>/dev/null || true
-          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log" && grep -q "mind check ok" "$log" && grep -q "desktop check ok" "$log" && { [ "$RUNNER_OS" != "Windows" ] || grep -q "hands check ok" "$log"; }
+          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log" && grep -q "mind check ok" "$log" && grep -q "desktop check ok" "$log" && grep -q "reminder check ok" "$log" && grep -q "eyes check ok" "$log" && { [ "$RUNNER_OS" != "Windows" ] || { grep -q "hands check ok" "$log" && grep -q "pointer check ok" "$log"; }; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

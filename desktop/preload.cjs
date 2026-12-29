@@ -32,6 +32,18 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   // the ADA on the desktop says and does what the one in the window does
   mouth: (track) => ipcRenderer.send("buddy-tell", "talk", track),
   buddy: (what, v) => ipcRenderer.send("buddy-tell", String(what), v),
+  // your hand as the mouse (desktop/hand.cjs), and the sign that the camera is on
+  hand: {
+    open: () => ipcRenderer.invoke("hand-open"),
+    begin: () => ipcRenderer.invoke("hand-begin"),
+    send: (m) => ipcRenderer.send("hand", m),
+    close: () => ipcRenderer.send("hand-close"),
+    on: (fn) => {
+      ipcRenderer.removeAllListeners("hand");
+      ipcRenderer.on("hand", (_e, why) => fn(String(why)));
+    },
+  },
+  eye: (text) => ipcRenderer.send("eye", String(text || "")),
   onPanel: (fn) => {
     ipcRenderer.removeAllListeners("panel");
     ipcRenderer.on("panel", (_e, name) => fn(String(name)));

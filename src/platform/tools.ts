@@ -102,6 +102,20 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
     description: "A round-up of the user's day: weather, calendar, reminders, to-dos, unread mail and headlines, whichever are set up.",
     parameters: { type: "object", properties: {} },
   },
+  breaks: {
+    name: "breaks",
+    description: "Reminders to look after yourself at the computer: drink water, take a break, rest your eyes, sit up, eat, go to bed. Change how often, switch them on or off, pause them, or note that the user had some water or took a break. For anything else to be reminded of, use set_reminder.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["status", "set", "on", "off", "pause", "resume", "done", "later", "count"] },
+        kinds: { type: "array", items: { type: "string", enum: ["water", "rest", "eyes", "posture", "meal", "sleep"] }, description: "Which; leave out for all of them." },
+        minutes: { type: "number", description: "For set: how often. For pause and later: how long." },
+        at: { type: "string", description: "For set with meal or sleep: the time, HH:MM." },
+      },
+      required: ["action"],
+    },
+  },
   birthdays: {
     name: "birthdays",
     description: "Birthdays of people the user knows: keep one, say when one is, list who is next, or forget one.",
@@ -123,6 +137,21 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
         hours: { type: "number", description: "for history" },
       },
       required: ["action"],
+    },
+  },
+  look_at_picture: {
+    name: "look_at_picture",
+    description: "See with ADA's own eyes, on this computer: what the user holds up to her camera, a picture file, or the screen as a picture. Names things, counts and finds them, reads the text on them, answers a question about the picture. It never tells who somebody is.",
+    parameters: {
+      type: "object",
+      properties: {
+        at: { type: "string", enum: ["camera", "file", "screen"] },
+        file: { type: "string", description: "for file: its name or path, or 'latest' for the newest picture" },
+        kind: { type: "string", enum: ["what", "see", "count", "find", "read", "tell"], description: "what: name the thing shown; see: what is there; count or find: of something; read: the text; tell: anything else" },
+        of: { type: "string", description: "for count and find: of what" },
+        question: { type: "string", description: "the question about the picture" },
+      },
+      required: ["at"],
     },
   },
   world: {

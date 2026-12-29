@@ -29,7 +29,7 @@ export const step = (a: number, b: number, x: number) => {
 };
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export interface Sheet { size: [number, number]; parts: Record<string, [number, number, number, number, number, number, number, string]> }
+export interface Sheet { size: [number, number]; parts: Record<string, [number, number, number, number, number, number, number, string]>; /** the pieces of her painted expressions, on faces.webp: where, how big, and where on the painting */ faces: Record<string, [number, number, number, number, number, number]>; /** how full her lips are from one corner to the other: closed, and rounded */ lips: Record<"smile" | "oh", { up: number[]; low: number[] }> }
 
 /** Which bones a point listens to, and how much. */
 export type Weigh = (x: number, y: number) => [number, number][];

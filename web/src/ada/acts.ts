@@ -3,7 +3,7 @@ import { clamp, mix, step } from "./gl";
 import type { Look, Mouth } from "./face";
 import type { Pose } from "./her";
 
-export type Face = Partial<Omit<Look, "mouth">> & { mouth?: Partial<Mouth> };
+export type Face = Partial<Omit<Look, "mouth" | "lips">> & { mouth?: Partial<Mouth> };
 const PI = Math.PI;
 
 /** Her faces. What isn't named stays relaxed. */
@@ -17,15 +17,15 @@ export const FACES: Record<string, Face> = {
   amazed: { openL: 1.3, openR: 1.3, pupil: 1.12, eyes: "star", browL: 0.8, browR: 0.8, blush: 0.3, mouth: { s: 0.9, o: 0.55, up: 0.9, w: 0.2 } },
   love: { openL: 1.1, openR: 1.1, eyes: "heart", blush: 0.8, browL: 0.35, browR: 0.35, mouth: { s: 1, o: 0.22, up: 1, w: 0.3 } },
   shy: { openL: 0.72, openR: 0.72, gx: -0.5, gy: 0.5, blush: 1, worry: 0.35, mouth: { s: 0.7, p: 0.5 } },
-  sad: { openL: 0.72, openR: 0.72, gy: 0.35, worry: 1, browL: 0.1, browR: 0.1, mouth: { s: -0.75 } },
-  tearful: { openL: 0.62, openR: 0.62, worry: 1.1, tear: 0.6, blush: 0.3, mouth: { s: -0.9, p: 0.3 } },
+  sad: { openL: 0.93, openR: 0.93, gy: 0.2, worry: 1, browL: 0.1, browR: 0.1, mouth: { s: -0.75 } },
+  tearful: { openL: 0.8, openR: 0.8, worry: 1.1, tear: 0.6, blush: 0.3, mouth: { s: -0.9, p: 0.3 } },
   worried: { openL: 1.05, openR: 1.05, pupil: 0.92, worry: 0.9, browL: 0.35, browR: 0.35, mouth: { s: -0.35, sk: 0.2 } },
   tender: { openL: 0.88, openR: 0.88, worry: 0.6, browL: 0.15, browR: 0.15, blush: 0.15, mouth: { s: 0.55 } },
-  cross: { openL: 0.74, openR: 0.74, worry: -1, mouth: { s: -0.5, p: 0.4 } },
+  cross: { openL: 0.8, openR: 0.8, worry: -1, mouth: { s: -0.5, p: 0.4 } },
   firm: { openL: 0.9, openR: 0.9, worry: -0.55, mouth: { s: 0.05, p: 0.3 } },
   thinking: { openL: 0.95, openR: 0.95, gx: 0.6, gy: -0.8, browL: 0.6, browR: 0.05, worry: -0.15, mouth: { s: 0.15, sk: 0.6, p: 0.3 } },
   curious: { openL: 1.12, openR: 1.12, browL: 0.75, browR: 0.3, mouth: { s: 0.55, sk: 0.25 } },
-  doubtful: { openL: 0.78, openR: 0.95, browL: -0.15, browR: 1, worry: -0.2, mouth: { s: -0.1, sk: 0.7 } },
+  doubtful: { openL: 0.8, openR: 0.92, gx: 0.75, gy: 0, browL: -0.35, browR: 1, worry: -0.2, mouth: { s: -0.1, sk: 0.7 } },
   confused: { openL: 1.05, openR: 0.85, browL: 0.8, browR: 0, worry: 0.3, mouth: { s: -0.2, sk: -0.6 } },
   proud: { openL: 0.55, openR: 0.55, happy: 0.3, browL: 0.55, browR: 0.55, cheek: 0.4, mouth: { s: 0.95, sk: 0.35 } },
   playful: { openL: 0, openR: 1.05, happy: 1, browR: 0.5, blush: 0.25, mouth: { s: 1, sk: 0.5, o: 0.12, up: 0.9 } },
@@ -94,11 +94,15 @@ export const ACTS: Record<string, Act> = {
 export const TALK: ((t: number, e: number) => Partial<Pose>)[] = [
   (t, e) => ({ s1: 24 * e, e1: (-86 + Math.sin(t * 5) * 10) * e, h1: 24 * e, f1: 1, tilt: -3 * e }),
   (t, e) => ({ s2: 24 * e, e2: (-86 + Math.sin(t * 5) * 10) * e, h2: 24 * e, f2: 1, tilt: 3 * e }),
-  (t, e) => ({ s1: 32 * e, e1: (58 + Math.sin(t * 4) * 8) * e, h1: 18 * e, s2: 32 * e, e2: (58 + Math.sin(t * 4 + 0.7) * 8) * e, h2: 18 * e }),
-  (t, e) => ({ s2: 30 * e, e2: (128 + Math.sin(t * 6) * 7) * e, h2: 8 * e, tilt: -3 * e }),
+  (t, e) => ({ s1: 13 * e, e1: (104 + Math.sin(t * 3.6) * 11) * e, h1: 16 * e, s2: 13 * e, e2: (104 + Math.sin(t * 3.6 + 0.6) * 11) * e, h2: 16 * e, shrug: 0.2 * e }),
+  (t, e) => ({ s2: 16 * e, e2: (132 + Math.sin(t * 5) * 9) * e, h2: 6 * e, tilt: -3 * e, lean: -1.4 * e }),
   (_t, e) => ({ s1: 16 * e, e1: -118 * e, f1: 1, tilt: 4 * e, nod: 0.5 * e }),
   (t, e) => ({ s1: 28 * e, e1: (-70 + Math.sin(t * 5) * 8) * e, f1: 1, s2: 28 * e, e2: (-70 - Math.sin(t * 5) * 8) * e, f2: 1 }),
-  (t, e) => ({ s1: 58 * e, e1: (46 + Math.sin(t * 4) * 6) * e, look: -0.3 * e, tilt: -2 * e }),
+  (t, e) => ({ s1: 18 * e, e1: (122 + Math.sin(t * 4) * 10) * e, h1: 14 * e, look: -0.3 * e, tilt: -2 * e, lean: 1.2 * e }),
+  // counting it off on one hand, the other on her hip
+  (t, e) => ({ s1: 14 * e, e1: (138 + Math.sin(t * 7) * 6) * e, h1: 6 * e, s2: 45 * e, e2: -92 * e, h2: -12 * e, hip: 10 * e, tilt: 3 * e }),
+  // both hands together in front of her, thinking aloud
+  (t, e) => ({ s1: 20 * e, e1: (-96 + Math.sin(t * 2.4) * 6) * e, f1: 1, s2: 20 * e, e2: (-96 - Math.sin(t * 2.4) * 6) * e, f2: 1, nod: 0.4 * e, tilt: -3 * e }),
   (_t, _e) => ({}),
 ];
 

@@ -30,6 +30,8 @@ import { fill, matchCommand } from "./user-commands.js";
 import { speakResult } from "../providers/offline.js";
 import { runTool, toolsFor, type ToolContext } from "./tools.js";
 import type { Platform } from "../platform/index.js";
+import { gb, latestPicture, TELLER } from "../eyes/index.js";
+import type { EyesAsk } from "../eyes/ask.js";
 import { ASK_BY_DEFAULT, PLATFORM_TOOLS } from "../platform/tools.js";
 import { approvalLevel, judge, makeCode, parseAnswer, spellCode, type Answer, type Level, type Pending, type Source } from "./confirm.js";
 import { isMissedRequest, summarizeMissed } from "./missed.js";
@@ -96,8 +98,8 @@ const LOCAL_TOOLS = new Set([
   "media_control", "pc_control", "reminders", "send_email", "check_email", "calendar", "send_whatsapp", "create_file",
   "remember", "recall", "get_time", "get_weather", "handoff", "ada_help",
   // only offered when set up: the knowledge base, skills, the inbox and scheduling
-  "search_knowledge", "use_skill", "add_to_inbox", "schedule_task", "set_reminder", "lists", "smart_home",
-  "medicine_info", "world", "home_cameras", "search_chats",
+  "search_knowledge", "use_skill", "add_to_inbox", "schedule_task", "set_reminder", "lists", "breaks", "smart_home",
+  "medicine_info", "world", "home_cameras", "look_at_picture", "search_chats",
 ]);
 /** File things ADA does that "undo that" can put back. */
 const FILE_TOOLS = new Set(["create_file", "create_folder", "move_file", "delete_file"]);
@@ -1119,12 +1121,13 @@ export class Cortex {
     if (p.mind.library.count) names.push("search_chats");
     if (!headless) names.push("delegate", "start_loop", "make_skill", ...(p.agents.active.length ? ["ask_specialist", "team"] : []));
     if (!headless && p.automation) names.push("set_reminder", "reminders", "schedule_task");
-    names.push("lists", "get_news", "world", "briefing", "birthdays", "medicine_info", "health_info", "doctor_page");
+    names.push("lists", "breaks", "get_news", "world", "briefing", "birthdays", "medicine_info", "health_info", "doctor_page");
     if (cfg.discord.on) names.push("my_server", ...(headless ? [] : ["post_to_server"]));
     if (!headless) names.push("watch_page", "undo_last");
     if (cfg.day.timeline.on) names.push("my_day");
     if (homeReady(cfg.smartHome) || p.home.devices.length) names.push("smart_home");
     if (p.home.camNames.length) names.push("home_cameras");
+    if (!headless && p.eyes) names.push("look_at_picture");
     if (p.phone.ready) names.push("send_to_phone");
     if (cfg.platform.shell.enabled) names.push("run_command");
     const defs = [...names.map((n) => PLATFORM_TOOLS[n]), ...p.mcp.defs()];
@@ -1268,6 +1271,35 @@ export class Cortex {
     }
   }
 
+  /** Her camera, as the window last said: off, on, or on with a hand up in front of it. */
+  camera: "off" | "on" | "hand" = "off";
+
+  /** What she is shown: held up to her camera, in a picture file, or on the screen. */
+  private async lookAt(a: Record<string, any>, o: { me: Character; emit: Emit; signal: AbortSignal }, cfg: ReturnType<ConfigStore["get"]>): Promise<string> {
+    const eyes = this.platform!.eyes!;
+    const at = ["camera", "file", "screen"].includes(a.at) ? a.at : "camera";
+    const kind = ["what", "see", "count", "find", "read", "tell"].includes(a.kind) ? a.kind : a.question ? "tell" : "see";
+    const q: EyesAsk = { at, kind, of: a.of ? String(a.of).slice(0, 60) : undefined, question: String(a.question ?? "").slice(0, 300) };
+    if (at !== "camera" && !cfg.hands.enabled) return "Access to the computer is switched off in ADA's settings.";
+    if (at === "file") {
+      const access = cfg.hands.access ?? "folders", roots = accessRoots(access, cfg.hands.folders), places = searchRoots(access, cfg.hands.folders), said = String(a.file ?? "").trim();
+      let path = said;
+      if (!said || said === "latest") path = latestPicture([desk.picturesFolder(), ...places].filter((r) => /pictures|downloads|desktop|screenshots/i.test(r))) ?? "";
+      else if (!/[\\/]/.test(said)) path = findFiles(said, places, { limit: 1 })[0]?.path ?? "";
+      if (!path) return said && said !== "latest" ? `I couldn't find a picture called ${said}.` : "I couldn't find any pictures.";
+      q.file = allowed(path, roots);
+    }
+    const r = await eyes.look(q, o.signal);
+    if (r.sure) return r.text;
+    // she could do better with the model that sees and talks: offer it, once in a while
+    if (await eyes.offerTeller()) {
+      const yes = () => (void eyes.getTeller(), "I'm fetching it now. You can go on as usual; the Camera panel shows how far it is. Then ask me again.");
+      this.offered = { until: Date.now() + 75_000, yes, no: () => (eyes.notNow(), "Okay. You can get it later in the Camera panel, under Recognise.") };
+      return `${r.text} There is a free model that lets me describe pictures and read what's written in them. It runs on this computer and is ${gb(TELLER.bytes)} to fetch, once. Shall I get it?`;
+    }
+    return r.text;
+  }
+
   /** The headlines last read out, so "tell me more about the second one" knows which. */
   private lastNews: { at: number; items: { title: string; link: string }[] } | null = null;
 
@@ -1346,7 +1378,7 @@ export class Cortex {
     if (ha) void things(cfg.smartHome).catch(() => {});
     const last = p.audit.list({ limit: 12 }).find((a) => ["tool", "command"].includes(a.kind));
     const freshFile = !!last && FILE_TOOLS.has(last.name) && last.ok && Date.now() - lastUndoable() < 10 * 60_000;
-    const step = mindAsk(text, { agents: p.agents, chats: p.mind.library.count > 0, brain: !this.brain().offline }) ?? dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: [...(ha ? knownNames() : []), ...p.home.names], cams: p.home.camNames, freshFile, fromPhone: from === "phone", phone: p.phone.ready, discord: cfg.discord.on });
+    const step = mindAsk(text, { agents: p.agents, chats: p.mind.library.count > 0, brain: !this.brain().offline }) ?? dayReflex(text, { lists: p.lists, timeline: cfg.day.timeline.on, home, names: [...(ha ? knownNames() : []), ...p.home.names], cams: p.home.camNames, camera: this.camera, nudged: !!p.breaks.asking(), freshFile, fromPhone: from === "phone", phone: p.phone.ready, discord: cfg.discord.on });
     // "tell me more about that" is about the news only just after the news
     if (step?.name === "get_news" && step.args.what === "more" && !(this.lastNews && Date.now() - this.lastNews.at < 10 * 60_000)) return null;
     return step;
@@ -1465,10 +1497,14 @@ export class Cortex {
         const q = dayAsk(String(args.ask ?? "")) ?? dayAsk("what did I do today")!;
         return answerDay(p.timeline, q);
       }
+      case "breaks":
+        return p.breaks.run(args) || "Here we go.";
       case "birthdays":
         return runBirthday(p.birthdays, args);
       case "home_cameras":
         return this.homeCamera(args, o.emit);
+      case "look_at_picture":
+        return this.lookAt(args, o, cfg);
       case "world": {
         const a = await p.world.ask({ ...args, action: args.action ?? "events" } as WorldAsk);
         if (a.view) o.emit({ type: "world", ...a.view });

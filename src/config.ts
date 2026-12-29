@@ -1,3 +1,4 @@
+import { DEFAULT_BREAKS, normBreaks, type BreakSettings } from "./platform/breaks.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { McpServerSpec } from "./platform/mcp.js";
@@ -27,8 +28,10 @@ export interface DaySettings {
   timeline: TimelineSettings;
   /** offer to do by herself what you ask for at the same time every day */
   habits: boolean;
+  /** water, breaks, eyes, meals and bedtime */
+  breaks: BreakSettings;
 }
-export const DEFAULT_DAY: DaySettings = { autoBrief: false, parts: [...BRIEF_PARTS], feeds: [...DEFAULT_FEEDS], timeline: { ...DEFAULT_TIMELINE }, habits: true };
+export const DEFAULT_DAY: DaySettings = { autoBrief: false, parts: [...BRIEF_PARTS], feeds: [...DEFAULT_FEEDS], timeline: { ...DEFAULT_TIMELINE }, habits: true, breaks: DEFAULT_BREAKS };
 
 function normDay(x: any): DaySettings {
   const feeds = Array.isArray(x?.feeds) ? x.feeds.filter((f: unknown) => typeof f === "string" && /^https?:\/\/\S+$/.test(f.trim())).map((f: string) => f.trim().slice(0, 400)).slice(0, 12) : [...DEFAULT_FEEDS];
@@ -39,6 +42,7 @@ function normDay(x: any): DaySettings {
     feeds,
     timeline: { on: t.on === true, days: Math.max(1, Math.min(90, Math.round(Number(t.days)) || DEFAULT_TIMELINE.days)), hide: Array.isArray(t.hide) ? t.hide.filter((h: unknown) => typeof h === "string" && h.trim()).map((h: string) => h.trim().slice(0, 60)).slice(0, 60) : [] },
     habits: x?.habits !== false,
+    breaks: normBreaks(x?.breaks),
   };
 }
 function normCare(x: any): CareConfig {
@@ -72,7 +76,7 @@ export interface VoiceSettings {
   freshAfterHours: number;
   /** The small walking ADA on the desktop. */
   /** ADA on the desktop: on, her size (0.6 to 1.8), how much she walks (0 to 2), her cat, or your own sprite pack */
-  buddy: { enabled: boolean; pack: string; pet: "cat" | "none"; size: number; roam: number; met: boolean };
+  buddy: { enabled: boolean; pack: string; pet: "cat" | "none"; size: number; roam: number; met: boolean; /** her beanbag: its colour, or none, and where it stands (0 left corner, 1 right corner) */ bag: string; bagAt: number };
   /** How far away ADA listens for you: "near" (at the desk) or "room" (from across the room, quieter speech counts). */
   range: "near" | "room";
   /** How loud ADA speaks, 50 to 200 (percent). */
@@ -95,7 +99,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
   filenameHints: true,
   remote: JSON.parse(JSON.stringify(DEFAULT_REMOTE)),
   freshAfterHours: 12,
-  buddy: { enabled: false, pack: "", pet: "cat", size: 1, roam: 2, met: false },
+  buddy: { enabled: false, pack: "", pet: "cat", size: 1, roam: 2, met: false, bag: "violet", bagAt: 1 },
   range: "near",
   loudness: 100,
   keepAwake: true,
@@ -120,7 +124,7 @@ export function normVoice(x: any): VoiceSettings {
     words: normWords(x?.words),
     tidy: x?.tidy !== false,
     ears: x?.ears !== false,
-    buddy: { pet: x?.buddy?.pet === "none" ? "none" : "cat", size: Math.max(0.6, Math.min(1.8, Number(x?.buddy?.size) || 1)), roam: [0, 1, 2].includes(x?.buddy?.roam) ? x.buddy.roam : 2, met: x?.buddy?.met === true, enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
+    buddy: { bag: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag) ? x.buddy.bag : "violet", bagAt: x?.buddy?.bagAt !== undefined && Number.isFinite(Number(x.buddy.bagAt)) ? Math.max(0, Math.min(1, Number(x.buddy.bagAt))) : 1, pet: x?.buddy?.pet === "none" ? "none" : "cat", size: Math.max(0.6, Math.min(1.8, Number(x?.buddy?.size) || 1)), roam: [0, 1, 2].includes(x?.buddy?.roam) ? x.buddy.roam : 2, met: x?.buddy?.met === true, enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }
 
@@ -675,7 +679,7 @@ export class ConfigStore {
       return out;
     };
     const merged = keepSecrets(patch, this.stored);
-    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, day: { ...this.stored.day, ...(merged.day ?? {}), timeline: { ...this.stored.day.timeline, ...(merged.day?.timeline ?? {}) } }, phone: { ...this.stored.phone, ...(merged.phone ?? {}) }, smartHome: { ...this.stored.smartHome, ...(merged.smartHome ?? {}) }, discord: { ...this.stored.discord, ...(merged.discord ?? {}) }, mind: { ...this.stored.mind, ...(merged.mind ?? {}) }, checks: { ...this.stored.checks, ...(merged.checks ?? {}) }, care: { ...this.stored.care, ...(merged.care ?? {}), checkIn: { ...this.stored.care.checkIn, ...(merged.care?.checkIn ?? {}) } }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
+    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, day: { ...this.stored.day, ...(merged.day ?? {}), timeline: { ...this.stored.day.timeline, ...(merged.day?.timeline ?? {}) }, breaks: { ...this.stored.day.breaks, ...(merged.day?.breaks ?? {}) } }, phone: { ...this.stored.phone, ...(merged.phone ?? {}) }, smartHome: { ...this.stored.smartHome, ...(merged.smartHome ?? {}) }, discord: { ...this.stored.discord, ...(merged.discord ?? {}) }, mind: { ...this.stored.mind, ...(merged.mind ?? {}) }, checks: { ...this.stored.checks, ...(merged.checks ?? {}) }, care: { ...this.stored.care, ...(merged.care ?? {}), checkIn: { ...this.stored.care.checkIn, ...(merged.care?.checkIn ?? {}) } }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
     writeJsonAtomic(this.path, this.stored);
   }
 }

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("buddy", {
   room: (big) => ipcRenderer.send("buddy-room", !!big),
   drag: (phase) => ipcRenderer.send("buddy-drag", phase === "start" ? "start" : "end"),
   at: (boxes) => ipcRenderer.send("buddy-at", (Array.isArray(boxes) ? boxes : []).slice(0, 4).map((b) => ({ x: Number(b.x) || 0, y: Number(b.y) || 0, w: Number(b.w) || 0, h: Number(b.h) || 0 }))),
+  bag: (at) => ipcRenderer.send("buddy-bag", Math.min(1, Math.max(0, Number(at) || 0))),
   open: () => ipcRenderer.send("buddy-open"),
   menu: () => ipcRenderer.send("buddy-menu"),
 });

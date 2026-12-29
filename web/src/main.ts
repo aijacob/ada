@@ -27,6 +27,9 @@ import { normLook, type Look } from "./figure/look";
 import { AgentWeb, abilityOf } from "./app/agentweb";
 import { Overview, VoiceLine } from "./app/overview";
 import { Camera } from "./app/camera";
+import { Eyes } from "./eyes/eyes";
+import { THINGS } from "./ada/things";
+import { handAsk, type SwipeTo } from "../../src/hand";
 import { GESTURES, cameraAsk, sayWhatISee, type Expression, type Gesture } from "../../src/sight";
 
 export interface Character {
@@ -409,8 +412,16 @@ document.body.classList.toggle("no-voiceline", !store.get("voiceLine", true));
 
 /* ---------------- her sight ---------------- */
 
+let toldDesk = 0;
 app.camera = new Camera({
-  watch: (w) => app.stage?.setWatch(w && { x: w.x, y: w.y, roll: w.roll, walk: app.camera.settings.walk }),
+  watch: (w) => {
+    app.stage?.setWatch(w && { x: w.x, y: w.y, roll: w.roll, walk: app.camera.settings.walk });
+    // the painted ADA follows too: the one in this window, and the one on the desktop
+    const p = w && { x: w.x, y: w.y, near: w.near, what: w.what, walk: app.camera.settings.walk };
+    duo.person(p);
+    if (!w || performance.now() - toldDesk > 90) (toldDesk = performance.now()), (window as any).adaDesktop?.buddy?.("look", p);
+  },
+  swipe: (to) => swipePage(to),
   gesture: (g) => onGesture(g),
   expression: (e) => onExpression(e),
   changed: () => {
@@ -421,6 +432,14 @@ app.camera = new Camera({
   },
   openPanel: () => openPanel("camera"),
 });
+
+/** In a browser a swipe moves round ADA's own page; in the desktop app it switches windows (web/src/app/handmouse.ts). */
+function swipePage(to: SwipeTo) {
+  if (to === "down") return panelOpen() ? closePanel() : void 0;
+  if (to === "up") return openPanel("camera");
+  const i = app.scenes.findIndex((s) => s.id === app.sceneId), n = app.scenes.length, next = app.scenes[(i + (to === "left" ? 1 : n - 1)) % n];
+  if (next && next.id !== app.sceneId) switchScene(next.id), app.camera.flash(next.name);
+}
 
 let saidHello = 0;
 /** A hand sign that was held: it can do what a headset button can, and nothing more. */
@@ -468,8 +487,21 @@ function onExpression(e: Expression) {
   if (e !== "neutral") web.light("sight", e, 2200);
 }
 
-/** "Turn on the camera", "can you see me?", "follow me": said or typed. */
+/** "Turn on the camera", "can you see me?", "follow me", "control the mouse with my hand": said or typed. */
 function cameraByVoice(s: string): boolean {
+  const hand = handAsk(s);
+  if (hand) {
+    const c = app.camera;
+    if (hand === "help") {
+      openPanel("camera", "hand");
+      sayAsAda("Point at the screen for a moment and your hand becomes the mouse. Thumb and finger together clicks, two fingers scroll, an open hand sweeps between windows, and a fist lets go.");
+    } else if (hand === "off") sayAsAda(c.settings.hand.on ? "The mouse is all yours." : "Hand control is already off."), void c.hand(false);
+    else if (!c.settings.agreed) {
+      openPanel("camera", "hand");
+      sayAsAda("I need my camera for that. Here's what it does; turn it on there, then switch on hand control.");
+    } else void c.hand(true).then((bad) => sayAsAda(bad ? `I couldn't start that: ${bad}` : "Ready. Point at the screen with one finger for a moment, and your hand is the mouse. Make a fist to stop."));
+    return true;
+  }
   const ask = cameraAsk(s);
   if (!ask) return false;
   const cam = app.camera;
@@ -479,7 +511,7 @@ function cameraByVoice(s: string): boolean {
     else cam.off(), sayAsAda("Camera off.");
   } else if (ask === "unfollow") cam.save({ follow: false }), sayAsAda("I'll stay put.");
   else {
-    if (ask === "follow") cam.save({ follow: true });
+    if (ask === "follow") cam.save({ follow: true, walk: true });
     if (cam.state === "on") sayAsAda(ask === "follow" ? "I'm right with you." : "My camera is on already.");
     else if (!cam.settings.agreed) {
       // the first time, the explanation comes before the camera
@@ -628,7 +660,7 @@ function say(text: string) {
   (window as any).adaDesktop?.orb?.("thinking");
   const last = heardLog[heardLog.length - 1];
   timing = { at: performance.now(), entry: last && last.sent === text ? last : null };
-  app.link.send({ type: "say", text, seen: app.camera.forBrain });
+  app.link.send({ type: "say", text, seen: app.camera.forBrain, camera: app.camera.showing });
 }
 
 function greetAll() {
@@ -880,6 +912,48 @@ function snooze() {
   stopRing();
   app.link.send({ type: "say", text: `Wake me in 9 minutes${ringLabel && !/^alarm$/i.test(ringLabel) ? ` for ${ringLabel}` : ""}` });
 }
+/* Water, a break, your eyes: she shows it herself where she is (on the desktop, or in this window), and
+ * a card here has the same buttons. One answer is enough, wherever it is given. */
+let nudgeCard: HTMLElement | null = null, nudgeId = "", nudgeTimer = 0;
+const nudgeGone = (id?: string) => {
+  if (id && id !== nudgeId) return;
+  clearTimeout(nudgeTimer);
+  if (nudgeCard) (nudgeCard.remove(), attendCards());
+  nudgeCard = null;
+  duo.unask(id ?? nudgeId);
+  (window as any).adaDesktop?.buddy?.("nudge-over", id ?? nudgeId);
+};
+const nudgeAnswer = (what: string) => void api.post("breaks", { action: what }).then((r: any) => r.said && toast(r.said), () => {});
+app.link.on("nudge", (e: any) => {
+  if (!app.entered || app.meeting.on) return;
+  nudgeGone();
+  nudgeId = e.id;
+  const n = { id: e.id, kind: e.kind, text: e.text, buttons: e.buttons };
+  (window as any).adaDesktop?.buddy?.("nudge", n);
+  // where she stands in this window she asks herself; otherwise a card does
+  if (!duo.nudge(n, (what) => (nudgeAnswer(what), nudgeGone(e.id)))) {
+    const count = (secs: number, say: string) => {
+      const line = nudgeCard?.querySelector(".pill-text span");
+      if (!line) return;
+      if (secs <= 0) return void (nudgeAnswer("done"), nudgeGone(e.id));
+      line.textContent = `${say} ${secs}`;
+      nudgeTimer = window.setTimeout(() => count(secs - 1, say), 1000);
+    };
+    nudgeCard = h(
+      "div",
+      { class: "approval pill nudge", role: "status" },
+      h("div", { class: "pill-text" }, h("b", null, e.title), h("span", null, e.text)),
+      ...e.buttons.map(([what, label]: [string, string], i: number) => h("button", { class: i ? "b" : "b primary", type: "button", onclick: () => (what === "look" ? count(20, "Something far away...") : what === "stretch" ? count(30, "Arms up, over to each side, roll your shoulders...") : (nudgeAnswer(what), nudgeGone(e.id))) }, label)),
+    );
+    approvals.append(nudgeCard);
+    attendCards();
+    captions.classList.add("fade");
+  }
+  nudgeTimer = window.setTimeout(() => nudgeGone(e.id), 90_000);
+  const c = app.char("ada") ?? app.cast()[0];
+  if (e.speak && c) app.speaker.say(c.id, String(e.text), c.voice);
+});
+app.link.on("nudge-over", (e: any) => nudgeGone(e.id));
 app.link.on("mind", (e) => mindChanged("mind", e));
 const teamSeen = new Map<string, string>();
 app.link.on("team", (e: any) => {
@@ -965,6 +1039,11 @@ app.link.on("home", (e: any) => {
   if (e.close) homeCams.close();
   else if (e.show) (attend("show"), homeCams.show(e.show));
 });
+const eyes = new Eyes(() => app.camera);
+(window as any).__adaEyes = eyes;
+(window as any).__adaThings = THINGS;
+app.link.on("eyes-look", (e: any) => void eyes.answer(e));
+app.link.on("changed", (e: any) => e.what === "eyes" && (eyes.forgetOwn(), refreshPanel("camera")));
 app.link.on("home-look", (e: any) => void homeCams.look(e.ask, e.cam));
 app.link.on("home-seen", (e: any) => homeCams.seen(e));
 app.link.on("changed", (e: any) => e.what === "home" && void homeCams.refresh());
@@ -987,6 +1066,12 @@ app.link.on("say", (e) => {
 
 /** Tell the desktop app there is something to look at, for when this window is put away. */
 const attend = (what: "show" | "card" | "done") => void (window as any).adaDesktop?.attend?.(what);
+/** A hand in the air can slip: sending, paying and deleting for good want the real mouse, the keyboard or your voice. */
+function byHand(e: any): boolean {
+  if (performance.now() - app.camera.mouse.pressedAt > 700 || !(e.code || e.level === "risky")) return false;
+  toast(e.code ? "Not by hand for this one: say the code, or use the mouse." : "Not by hand for this one: say yes twice, or use the mouse.");
+  return true;
+}
 const attendCards = () => attend(approvals.childElementCount ? "card" : "done");
 app.link.on("approval", (e) => {
   window.setTimeout(attendCards, 60);
@@ -1024,8 +1109,8 @@ app.link.on("approval", (e) => {
     h(
       "div",
       { class: "row" },
-      h("button", { class: "b primary", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true }) }, "Yes, go ahead"),
-      (e as any).always ? h("button", { class: "b", title: "Don't ask again for this (change it in Settings › Platform)", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true, always: true }) }, "Always allow") : null,
+      h("button", { class: "b primary", onclick: () => byHand(e) || app.link.send({ type: "approve", id: e.id, ok: true }) }, "Yes, go ahead"),
+      (e as any).always ? h("button", { class: "b", title: "Don't ask again for this (change it in Settings › Platform)", onclick: () => byHand(e) || app.link.send({ type: "approve", id: e.id, ok: true, always: true }) }, "Always allow") : null,
       h("button", { class: "b", onclick: () => app.link.send({ type: "approve", id: e.id, ok: false }) }, "No"),
       h("small", null, e.code ? `or say “confirm ${String(e.code).split("").join(" ")}”` : e.level === "risky" ? "or say “yes” twice" : (e as any).always ? "or say “yes”, “always” or “no”" : "or say “yes” / “no”"),
     ),

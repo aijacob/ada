@@ -1,3 +1,4 @@
+import type { Eyes } from "../eyes/index.js";
 import type { Home } from "../home/index.js";
 import type { World } from "../world/index.js";
 import type { Archive } from "./archive.js";
@@ -14,6 +15,7 @@ import type { Habits } from "../cortex/habits.js";
 import type { DiscordServer } from "../discord/server.js";
 import type { Companion } from "../ollie/index.js";
 import type { Birthdays } from "./birthdays.js";
+import type { Breaks } from "./breaks.js";
 import type { Lists } from "./lists.js";
 import type { Phone } from "./phone.js";
 import type { Timeline } from "./timeline.js";
@@ -40,10 +42,13 @@ export interface Platform {
   phone: Phone;
   habits: Habits;
   birthdays: Birthdays;
+  breaks: Breaks;
   discord: DiscordServer;
   companion: Companion;
   world: World;
   home: Home;
+  /** recognising what she is shown */
+  eyes?: Eyes;
   /** Send an event to every open window (approvals from background work, notices). */
   broadcastAll: (e: unknown) => void;
 }

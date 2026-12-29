@@ -8,8 +8,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url), root = fileURLToPath(new URL("..", import.meta.url)), out = join(mkdtempSync(join(tmpdir(), "ada-duo-")), "duo.cjs");
-require("esbuild").buildSync({ stdin: { contents: 'export * from "./web/src/ada/speech"; export * from "./web/src/ada/acts";', resolveDir: root, loader: "ts" }, bundle: true, format: "cjs", platform: "node", external: ["phonemizer"], outfile: out, logLevel: "error" });
-const { fromPhonemes, fromSpelling, byClock, byModel, byEar, listen, mouthAt, SHAPES, FACES, MOODS, ACTS, TALK, feel } = require(out);
+require("esbuild").buildSync({ stdin: { contents: 'export * from "./web/src/ada/speech"; export * from "./web/src/ada/acts"; export { lipsFor } from "./web/src/ada/face"; export { THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } from "./web/src/ada/things";', resolveDir: root, loader: "ts" }, bundle: true, format: "cjs", platform: "node", external: ["phonemizer"], outfile: out, logLevel: "error" });
+const { fromPhonemes, fromSpelling, byClock, byModel, byEar, listen, mouthAt, SHAPES, FACES, MOODS, ACTS, TALK, feel, lipsFor, THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } = require(out);
 
 test("lips close for m, b and p, and teeth meet the lip for f", () => {
   assert.deepEqual(fromPhonemes("mˈɑmə bˈɔt fˈaɪv").filter((s) => ["MBP", "FV"].includes(s.v)).map((s) => s.v), ["MBP", "MBP", "MBP", "FV", "FV"]);
@@ -57,4 +57,34 @@ test("on the desktop: click-through except on them, hidden behind ADA's own wind
   assert.match(m, /const hide = \[win, overlay, buddy\.window\(\)\]/, "she isn't in the picture when ADA looks at the screen");
   // the sign-in that takes the token out of the address must not send her to the full page
   assert.match(s, /url\.pathname === "\/buddy\.html" \? "\/buddy\.html" : "\/"/);
+});
+
+test("her painted mouths: each face gets the one that fits, and speech gets the bending one", () => {
+  const of = (n) => lipsFor(FACES[n].mouth);
+  assert.deepEqual(["calm", "smile", "happy", "asleep", "grin", "laugh", "surprised", "sad", "cross", "doubtful", "playful"].map(of), ["smile", "smile", "smile", "smile", "teeth", "laugh", "oh", "frown", "cross", "smirk", "wink"]);
+  assert.equal(of("kiss"), "");
+  const sheet = JSON.parse(readFileSync(join(root, "web/public/ada/ada.json"), "utf8"));
+  for (const n of ["smile", "teeth", "laugh", "oh", "frown", "cross", "smirk", "wink", "worry", "anger", "teethrow", ...["open", "shut", "grin", "hair", "iris", "brow"].flatMap((x) => [x + "L", x + "R"])]) assert.ok(sheet.faces[n]?.length === 6, n);
+  assert.ok(sheet.lips.smile.up.length === 33 && sheet.lips.oh.low.length === 33);
+  for (const n of ["lidS", "grinS"]) assert.ok(sheet.parts[n], n);
+});
+
+test("everything she can hold has its pictures, and she knows how to hold it", () => {
+  for (const [n, [x, y, w, h]] of Object.entries(THINGS)) assert.ok(x >= 0 && y >= 0 && x + w <= THINGS_SIZE[0] && y + h <= THINGS_SIZE[1], n);
+  for (const p of PASTIMES) {
+    for (const a of p.art) {
+      if (p.where.includes("bag")) assert.ok(a in THINGS || `${a}S` in THINGS, `${a} from the side`);
+      if (p.where.some((w) => w !== "bag")) assert.ok(a in THINGS || `${a}F` in THINGS, `${a} from the front`);
+      const id = a.replace(/\d$/, "");
+      if (p.where.includes("bag") && a !== "phones") assert.ok(SIDE_GRIP[id] || LAP_GRIP[id], `${id}: how it lies in her hand`);
+    }
+    for (const t of [0, 1.7, 5.5, 9.1]) {
+      for (const v of Object.values(p.bag(t))) assert.ok(Number.isFinite(v), p.id);
+      const f = p.front?.(t, 1);
+      if (f) for (const v of [...f.grip.at, ...f.grip.w1, ...f.grip.w2]) assert.ok(Number.isFinite(v) && v > 0 && v < 1000, p.id);
+    }
+    for (const m of p.moment ?? []) assert.ok(FACES[m.face], `${p.id}: ${m.face}`);
+  }
+  assert.ok(PASTIMES.filter((p) => p.where.includes("bag")).length >= 10);
+  for (const [k, n] of Object.entries(NUDGES)) assert.ok((n.use ? n.use === "glass" || PASTIMES.some((p) => p.art.includes(n.use)) : n.pose) && (!n.face || FACES[n.face]), k);
 });

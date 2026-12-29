@@ -24,6 +24,8 @@ import { langInfo } from "./voice/i18n.js";
 import { Ears, EARS_LANGS, EARS_SIZE } from "./voice/ears.js";
 import { World } from "./world/index.js";
 import { Home } from "./home/index.js";
+import { Eyes } from "./eyes/index.js";
+import { sightOf } from "./eyes/say.js";
 import { set as setDevice } from "./home/devices.js";
 import { cameraPicture } from "./world/cameras.js";
 import { storiesByPlace } from "./world/news.js";
@@ -37,6 +39,7 @@ import { AuditLog } from "./platform/audit.js";
 import { Automation, describeSchedule } from "./platform/automation.js";
 import { Inbox } from "./platform/inbox.js";
 import { Birthdays } from "./platform/birthdays.js";
+import { Breaks } from "./platform/breaks.js";
 import { Companion } from "./ollie/index.js";
 import { countryList } from "./ollie/helplines.js";
 import { badWord, daysUntil, normDiscord, parseDate, sayDate } from "./discord/rules.js";
@@ -71,10 +74,10 @@ import { readText } from "./hands/files.js";
 import { ensureLocalBrain, type SetupStatus } from "./hands/localbrain.js";
 import { report as healthReport, runChecks, summary as healthSummary, type Check } from "./platform/health.js";
 import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desktop.js";
-import { frontApp, idleSeconds, warmUp } from "./hands/desktop.js";
+import { frontApp, fullScreen, idleSeconds, noDisturb, screenPicture, warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.11.0";
+export const VERSION = "1.12.0";
 
 /** 16-bit sound as it came over the wire, as numbers from -1 to 1. */
 function floats(b: Buffer): Float32Array {
@@ -263,6 +266,17 @@ export function startServer(o: ServerOptions) {
   const lists = new Lists(o.dataDir, () => broadcastAll({ type: "changed", what: "lists" }));
   const habits = new Habits(o.dataDir);
   const birthdays = new Birthdays(o.dataDir, () => broadcastAll({ type: "changed", what: "birthdays" }));
+  const breaks = new Breaks(o.dataDir, {
+    settings: () => config.get().day.breaks,
+    save: (p) => (config.update({ day: { ...config.get().day, breaks: { ...config.get().day.breaks, ...p } } } as any), broadcastAll({ type: "changed", what: "settings" })),
+    idle: () => (o.desktop ? idleSeconds() : 0),
+    there: () => sockets.size > 0 && config.get().setupDone,
+    // a hard moment, a call, a presentation or a film: it can wait
+    busy: async () => companion.safety.active || cortex.busyNow || noDisturb(await frontApp(), o.desktop ? await fullScreen() : false),
+    tell: (n) => broadcastAll({ type: "nudge", ...n }),
+    over: (id) => broadcastAll({ type: "nudge-over", id }),
+    changed: () => broadcastAll({ type: "changed", what: "breaks" }),
+  });
   const discord = new DiscordServer(o.dataDir, {
     settings: () => config.get().discord,
     changed: () => broadcastAll({ type: "changed", what: "discord" }),
@@ -412,9 +426,21 @@ export function startServer(o: ServerOptions) {
     },
   });
   void home.cams().catch(() => {});
+  // recognising what she is shown; the models that see run in ADA's window and in Ollama, on this computer
+  const eyes = new Eyes(o.dataDir, {
+    ask: (m) => broadcastAll({ type: "eyes-look", ...m }),
+    changed: () => broadcastAll({ type: "changed", what: "eyes" }),
+    ollama: () => {
+      const b = config.get().brains.find((x) => x.id === "ollama");
+      const root = (b?.baseUrl ?? "").replace(/\/v1\/?$/, "").replace(/\/+$/, "");
+      // only a model on this computer gets to see a picture
+      return b?.enabled !== false && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(root) ? root : null;
+    },
+    screen: () => screenPicture(),
+  });
   const worldClock = setInterval(() => void world.tick().catch(() => {}), 2 * 60_000);
   worldClock.unref?.();
-  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skillLibrary.active, library: skillLibrary, agents, mind, check: checks, automation, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, home, broadcastAll: (e) => broadcastAll(e) });
+  cortex.attach({ audit, archive, knowledge, inbox, mcp, skills: () => skillLibrary.active, library: skillLibrary, agents, mind, check: checks, automation, lists, timeline, watcher, phone, habits, birthdays, breaks, discord, companion, world, home, eyes, broadcastAll: (e) => broadcastAll(e) });
   setTimeout(() => syncMind(), o.desktop ? 3000 : 200).unref?.();
   // while you're away she reads what is new and trains; the moment you're back she stops
   let lastSweep = 0;
@@ -467,6 +493,7 @@ export function startServer(o: ServerOptions) {
     broadcastAll({ type: "notice", characterId: "ada", title: "Your morning", text: text.split("\n\n")[0], speak: true, detail: text });
   }, 30_000);
   morning.unref?.();
+  breaks.start();
   const syncPlatform = () => {
     void mcp.sync(config.get().platform.mcp).catch((e) => log.warn("mcp:", e.message));
     void knowledge.reindex(memory.embedderId).catch(() => 0);
@@ -575,9 +602,9 @@ export function startServer(o: ServerOptions) {
       req.on("error", fail);
     });
 
-  const json = async (req: IncomingMessage): Promise<any> => {
+  const json = async (req: IncomingMessage, most = 2_000_000): Promise<any> => {
     if (!/application\/json/.test(req.headers["content-type"] ?? "")) throw Object.assign(new Error("expected JSON"), { status: 415 });
-    const buf = await readBody(req, 2_000_000);
+    const buf = await readBody(req, most);
     try {
       return JSON.parse(buf.toString("utf8") || "{}");
     } catch {
@@ -812,6 +839,16 @@ export function startServer(o: ServerOptions) {
       }
     }
 
+    if (area === "breaks") {
+      if (method === "GET") return send(res, 200, breaks.status());
+      if (method === "POST") {
+        const b = await json(req), what = String(b?.action ?? "");
+        // an answer to the one on the screen, or anything she can be told
+        if (["done", "later", "skip"].includes(what) && !b.kinds) return send(res, 200, { said: breaks.answer(what as "done" | "later" | "skip"), ...breaks.status() });
+        return send(res, 200, { said: breaks.run(b ?? {}), ...breaks.status() });
+      }
+    }
+
     if (area === "birthdays") {
       const all = () => ({ people: birthdays.list.map((p) => ({ ...p, days: daysUntil(p), date: sayDate(p) })) });
       if (method === "GET") return send(res, 200, all());
@@ -873,6 +910,30 @@ export function startServer(o: ServerOptions) {
         const w = normDiscord({ words: b }).words;
         return send(res, 200, { hit: badWord(String(b?.text ?? "").slice(0, 2000), w.list, w.common) });
       }
+    }
+
+    if (area === "eyes") {
+      const sub = parts[2];
+      if (method === "GET" && !id) return send(res, 200, await eyes.view());
+      if (id === "saw" && method === "POST") {
+        const b = await json(req, 4_000_000);
+        eyes.saw(String(b.ask ?? ""), typeof b.error === "string" ? b.error.slice(0, 160) : sightOf(b.saw));
+        return send(res, 200, {});
+      }
+      if (id === "picture" && method === "GET" && sub) {
+        const p = eyes.picture(sub);
+        if (!p) return send(res, 404, { error: "that picture is gone" });
+        res.writeHead(200, { "content-type": p.mime, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+        return res.end(p.buf);
+      }
+      if (id === "check" && method === "POST") return send(res, 200, await eyes.check(String((await json(req)).link ?? "").slice(0, 400)));
+      if (id === "own") {
+        if (method === "POST") return send(res, 200, await eyes.use(String((await json(req)).link ?? "").slice(0, 400)));
+        if (method === "PATCH") return eyes.setOwn((await json(req)).on === true), send(res, 200, await eyes.view());
+        if (method === "DELETE") return await eyes.forget(), send(res, 200, await eyes.view());
+      }
+      if (id === "teller" && method === "POST") return void eyes.getTeller(), send(res, 200, await eyes.view());
+      return send(res, 404, { error: "not found" });
     }
 
     if (area === "home" && id !== "check") {
@@ -1478,6 +1539,12 @@ export function startServer(o: ServerOptions) {
       res.writeHead(404, { "content-type": "text/plain" });
       return res.end("not shipped with this build");
     }
+    // a recognition model of the person's own, fetched into ADA's data folder
+    if (p.startsWith("/own-models/")) {
+      const f = eyes.modelFile(p.slice(12));
+      res.writeHead(f ? 200 : 404, { "content-type": MIME[extname(p)] ?? "application/octet-stream", ...(f ? { "content-length": statSync(f).size } : {}), "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" });
+      return f && req.method !== "HEAD" ? void createReadStream(f).pipe(res) : void res.end();
+    }
     const target = exists ? file : join(webDir, "index.html");
     if (!existsSync(target)) {
       res.writeHead(503, { "content-type": "text/plain" });
@@ -1574,6 +1641,7 @@ export function startServer(o: ServerOptions) {
         case "say":
           // one word about their face, only when they chose to share it (Camera › Tell her brain)
           cortex.onFace = EXPRESSIONS.includes(m.seen as Expression) && m.seen !== "neutral" ? (m.seen as Expression) : undefined;
+          cortex.camera = m.camera === "hand" || m.camera === "on" ? m.camera : "off";
           if (typeof m.text === "string") void cortex.handle(meta.sceneId, m.text, emit, typeof m.target === "string" ? m.target : undefined);
           break;
         case "greet":
@@ -1744,7 +1812,8 @@ export function startServer(o: ServerOptions) {
     clearInterval(morning);
     clearInterval(careClock);
     clearInterval(worldClock);
-    for (const f of [lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal, world, home, skillLibrary, agents, checks]) f.flush();
+    breaks.stop();
+    for (const f of [breaks, lists, habits, birthdays, discord, timeline, watcher, dayState, companion.journal, world, home, skillLibrary, agents, checks]) f.flush();
     memory.flush();
     usage.log.flush();
     inbox.flush();
@@ -1754,7 +1823,7 @@ export function startServer(o: ServerOptions) {
     mcp.stopAll();
     server.close();
   };
-  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, discord, companion, world, home, meetings, mind, checks, agents, skillLibrary, shutdown, get url() {
+  return { server, cortex, memory, characters, config, bridge, audit, archive, knowledge, inbox, automation, mcp, lists, timeline, watcher, phone, habits, birthdays, breaks, discord, companion, world, home, meetings, mind, checks, agents, skillLibrary, shutdown, get url() {
     const addr = server.address();
     return typeof addr === "object" && addr ? `http://127.0.0.1:${addr.port}` : "";
   } };
@@ -1764,3 +1833,5 @@ export function startServer(o: ServerOptions) {
 export { PressCounter, actionFor, passThroughKey } from "./hands/remote.js";
 export { media as sendMediaKey } from "./hands/desktop.js";
 export { handsCheck, focusWindow as focusWindowFor } from "./hands/desktop.js";
+export { Pointer } from "./hands/pointer.js";
+export { swipeKeys } from "./hand.js";

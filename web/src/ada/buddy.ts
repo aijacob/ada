@@ -12,10 +12,11 @@ interface Bridge {
   open: () => void;
   menu: () => void;
   ready: () => void;
+  bag?: (at: number) => void;
   at?: (boxes: { x: number; y: number; w: number; h: number }[]) => void;
 }
 const b = (window as any).buddy as Bridge;
-const conf = { size: 1, roam: 2, pet: "cat" as string, tall: 250 };
+const conf = { size: 1, roam: 2, pet: "cat" as string, tall: 250, bag: "violet" as string, bagAt: 1 };
 let duo: Duo | null = null;
 let solid = false;
 let high = innerHeight;
@@ -36,6 +37,12 @@ async function start() {
     roam: () => conf.roam,
     tall: () => Math.round(conf.tall * conf.size),
     room: () => ({ floor: innerHeight - 3, left: 4, right: innerWidth - 4 }),
+    bag: () => (conf.bag === "none" ? null : { at: conf.bagAt, colour: conf.bag }),
+    onBag: (at) => {
+      conf.bagAt = at;
+      clearTimeout(kept);
+      kept = window.setTimeout(() => b.bag?.(at), 400);
+    },
     onDouble: () => b.open(),
     // picked up: the window grows to the whole screen so she can be carried anywhere
     onPress: () => b.room(true),
@@ -70,17 +77,26 @@ b.on((what, v) => {
     d.speak(v as Track, v.text ?? "", () => performance.now() / 1000 - t0);
   } else if (what === "do") {
     if (v === "sit") d.settle("floor");
+    else if (v === "bag") d.settle("bag");
     else if (v === "nap") d.settle("nap");
+    else if (String(v).startsWith("give ")) d.give(String(v).slice(5));
     else if (v === "stand") d.settle("stand");
     else if (v === "cat") d.settle("side");
     else if (v === "come") d.walkTo(innerWidth / 2, () => d.do("wave"));
     else if (v === "stroll") d.walkTo(Math.random() * innerWidth, () => d.walkTo(Math.random() * innerWidth));
     else d.do(String(v));
-  } else if (what === "mood") d.setMood(String(v));
+  } else if (what === "nudge")
+    // water, a break...: her bubble has the buttons, the answer goes straight to ADA
+    d.nudge(v, (a) => void fetch("/api/breaks", { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ action: a }) }).catch(() => {}));
+  else if (what === "nudge-over") d.unask(String(v));
+  else if (what === "give") d.give(String(v));
+  else if (what === "look") d.person(v);
+  else if (what === "mood") d.setMood(String(v));
   else if (what === "say") d.say(String(v).slice(0, 160), 5200);
 });
 
 let held = false;
+let kept = 0;
 window.addEventListener("pointermove", (e) => {
   const over = duo?.pointer(e.clientX, e.clientY);
   if (!held) setSolid(!!over);

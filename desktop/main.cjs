@@ -5,6 +5,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const buddy = require("./buddy.cjs");
+const hand = require("./hand.cjs");
 const startup = require("./startup.cjs");
 const { openPrefs } = require("./prefs.cjs");
 
@@ -275,6 +276,14 @@ function draw(marks, seconds) {
   overlayRun(`window.drawMarks && window.drawMarks(${JSON.stringify({ marks: m, seconds, colours: overlayColours() })})`);
 }
 
+/** The sign that the camera is on: shown on the screen while ADA's window, with the mirror in it, is away. */
+let eyeText = "";
+function syncEye() {
+  const away = !win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || (!win.isFocused() && !compact);
+  overlayRun(`window.setEye && window.setEye(${JSON.stringify(eyeText && away ? eyeText : "")})`);
+  tray?.setToolTip(eyeText ? `ADA: ${eyeText}` : "ADA");
+}
+
 /** A caption on the screen (ADA's answer or current step) while her own window is out of the way. */
 function caption(text, seconds) {
   const c = overlayColours();
@@ -320,6 +329,7 @@ function armEsc(on) {
       const now = Date.now();
       if (now - lastEsc < 1000) {
         lastEsc = 0;
+        hand.stop();
         ada?.cortex.stopAll("You pressed Esc twice, so I stopped.");
       } else lastEsc = now;
     });
@@ -489,6 +499,7 @@ function createWindow(url) {
     win.on(ev, () => {
       syncOverlay();
       setTimeout(syncBuddy, ev === "blur" ? 250 : 30);
+      setTimeout(syncEye, 260);
       // nobody can see the window: the page switches its camera off until it's back
       if (["show", "hide", "minimize", "restore"].includes(ev)) win?.webContents.send("visible", ev === "show" || ev === "restore");
       if (Date.now() - since > 10_000) (since = Date.now()), (changes = 0);
@@ -619,7 +630,7 @@ function syncVoice() {
     if (!v.buddy?.met) return setVoice({ buddy: { ...(v.buddy ?? {}), enabled: true, met: true } });
     const b = () => voice()?.buddy ?? {};
     const set = (p) => (setVoice({ buddy: { ...b(), ...p } }), buddy.reloadPack());
-    if (v.buddy?.enabled && !buddy.isOn() && origin) buddy.create({ url: () => `${origin}/buddy.html?token=${ada.token ?? buddyToken}`, pack: () => b().pack || "", pet: () => b().pet || "cat", size: () => b().size || 1, roam: () => b().roam ?? 2, setPet: (p) => set({ pet: p }), setPack: (n) => set({ pack: n }), setSize: (n) => set({ size: n }), setRoam: (n) => set({ roam: n }), open: summon, settings: () => (summon(), win?.webContents.send("panel", "look")), hide: () => set({ enabled: false }) });
+    if (v.buddy?.enabled && !buddy.isOn() && origin) buddy.create({ url: () => `${origin}/buddy.html?token=${ada.token ?? buddyToken}`, pack: () => b().pack || "", pet: () => b().pet || "cat", bag: () => b().bag || "violet", bagAt: () => b().bagAt ?? 1, setBag: (p) => set(p), size: () => b().size || 1, roam: () => b().roam ?? 2, setPet: (p) => set({ pet: p }), setPack: (n) => set({ pack: n }), setSize: (n) => set({ size: n }), setRoam: (n) => set({ roam: n }), open: summon, settings: () => (summon(), win?.webContents.send("panel", "look")), hide: () => set({ enabled: false }) });
     else if (v.buddy?.enabled) {
       const now = JSON.stringify(b());
       if (now !== buddyWas) buddy.reloadPack();
@@ -644,6 +655,7 @@ function buildTray() {
       { label: "Start with my computer", type: "checkbox", checked: startup.isOn(), click: (i) => void setStartAtLogin(i.checked) },
       { label: "ADA on the desktop", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
       { label: "Headset buttons", type: "checkbox", checked: !!voice()?.remote?.enabled, click: (i) => setVoice({ remote: { ...(voice()?.remote ?? {}), enabled: i.checked } }) },
+      ...(eyeText ? [{ label: "Turn the camera off", click: () => win?.webContents.send("hand", "camera-off") }] : []),
       { type: "separator" },
       { label: `Show ADA: ${SHORTCUT.replace("CommandOrControl", mac ? "Cmd" : "Ctrl")}`, enabled: false },
       { label: `Talk: ${TALK.replace("Control", "Ctrl").replace("Alt", mac ? "Option" : "Alt")}`, enabled: false },
@@ -833,8 +845,19 @@ app.whenReady().then(async () => {
   }
   // headset buttons and the desktop buddy follow Settings (checked every few seconds)
   buddy.wire();
+  // your hand as the mouse, and the sign that the camera is on
+  const mine = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents;
+  hand.wire({
+    mine,
+    make: () => new serverMod.Pointer(),
+    keys: (does) => serverMod.swipeKeys(does, process.platform),
+    ring: (o) => overlayRun(`window.setHand && window.setHand(${JSON.stringify(o)})`),
+    tell: (why) => win && !win.isDestroyed() && win.webContents.send("hand", why),
+  });
+  ipcMain.on("eye", (e, text) => mine(e) && ((eyeText = String(text || "").slice(0, 60)), syncEye()));
+  app.on("before-quit", () => hand.quit());
   // what the ADA in the window says and does, the one on the desktop does too
-  ipcMain.on("buddy-tell", (e, what, v) => win && e.sender === win.webContents && ["ada", "talk", "do", "mood", "say"].includes(what) && buddy.tell(what, v));
+  ipcMain.on("buddy-tell", (e, what, v) => win && e.sender === win.webContents && ["ada", "talk", "do", "mood", "say", "look", "nudge", "nudge-over", "give"].includes(what) && buddy.tell(what, v));
   syncVoice();
   setInterval(syncVoice, 3000).unref?.();
 
@@ -983,10 +1006,31 @@ async function smokeMore(picture) {
   // the desktop: her window goes away, and she and the cat come out
   win.hide();
   const out = await until(async () => (buddy.isOut() && buddy.boxes().length ? buddy.boxes() : null), 40);
-  await wait(4000);
+  await wait(2500);
+  // a word about water, given by her in person: that is also what the picture shows
+  const tell = (body) => js(`fetch("/api/breaks", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.json())`);
+  await tell({ action: "now", kinds: ["water"] }).catch(() => null);
+  await wait(3200);
   const d = screen.getPrimaryDisplay(), [shot] = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: d.size.width, height: d.size.height } });
   if (shot) require("node:fs").writeFileSync(picture, shot.thumbnail.toPNG());
   log(out ? `desktop check ok: ${JSON.stringify(out)}` : "desktop check FAILED: she didn't come out");
+  const asks = await buddy.window()?.webContents.executeJavaScript(`(() => { const b = document.querySelector(".duo-say.asks .duo-ask button"); if (!b) return ""; const t = b.textContent; b.click(); return t; })()`).catch(() => "");
+  const had = await until(async () => ((await ask("breaks")).done.water ? true : null), 8);
+  log(asks && had ? `reminder check ok: "${asks}" was pressed and counted` : `reminder check FAILED: ${JSON.stringify({ asks, had })}`);
+
+  // the mouse worked by hand: the helper starts, and the pointer goes where it's told
+  await hand.check().then((r) => log(r.off.every((d) => d <= 2) ? `pointer check ok: ${JSON.stringify(r)}` : `pointer check FAILED: ${JSON.stringify(r)}`), (e) => log(`pointer check FAILED: ${e && e.message ? e.message : e}`));
+
+  // what is in a picture: a mug, drawn on a plain table
+  const saw = await js(`(async () => {
+    const pic = new Image(); pic.src = "/ada/things.webp"; await pic.decode();
+    const c = document.createElement("canvas"); c.width = c.height = 480; const g = c.getContext("2d");
+    g.fillStyle = "#d9cbb8"; g.fillRect(0, 0, 480, 480); g.fillStyle = "#b99a78"; g.fillRect(0, 330, 480, 150);
+    const [x, y, w, h] = window.__adaThings.mug; g.drawImage(pic, x, y, w, h, 240 - w * 1.4, 390 - h * 2.8, w * 2.8, h * 2.8);
+    const s = await window.__adaEyes.see(await createImageBitmap(c));
+    return JSON.stringify(s);
+  })()`).catch((e) => `error: ${e && e.message ? e.message : e}`);
+  log(/mug|cup/i.test(saw) ? `eyes check ok: ${String(saw).slice(0, 200)}` : `eyes check FAILED: ${String(saw).slice(0, 400)}`);
 
   // the strong recogniser is a large download: when it can't be had, that is no fault of the app
   const e = await until(async () => { const s = await ask("ears"); return ["ready", "failed", "unsupported"].includes(s.state) ? s : null; }, 240);

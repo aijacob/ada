@@ -438,6 +438,9 @@ public static class AdaU {
     try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch {}
     return n + "\\t" + Title(h);
   }
+  [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+  /** Something fills the screen: a film, a game, a presentation. */
+  public static bool Full() { int s; return SHQueryUserNotificationState(out s) == 0 && (s == 2 || s == 3 || s == 4); }
   public static string Windows() {
     var names = new Dictionary<uint, string>();
     var lines = new List<string>();
@@ -566,6 +569,21 @@ export async function frontApp(): Promise<{ app: string; title: string }> {
 }
 
 /** Seconds since the mouse or keyboard was last touched (0 when that can't be told). */
+/** Something fills the whole screen (a film, a game, slides). Only Windows can tell; elsewhere: no. */
+export async function fullScreen(): Promise<boolean> {
+  if (OS !== "win32") return false;
+  try {
+    return /true/i.test(await ps("[AdaU]::Full()", {}, 6000));
+  } catch {
+    return false;
+  }
+}
+/** A call, a presentation, a film: not the moment for a word about water. Her own window doesn't count. */
+export const noDisturb = (front: { app: string; title: string }, full: boolean): boolean => {
+  const both = `${front.app} ${front.title}`;
+  if (/\bzoom (?:meeting|webinar)\b|\bgoogle meet\b|\bmeet [-–] |\bwebex\b|\bfacetime\b|slide ?show|presenter view|\|? ?(?:meeting|call) (?:with|in)\b.*teams|\bmeeting\b.*microsoft teams/i.test(both)) return true;
+  return full && !/^ada\b/i.test(front.app) && !/^ada\b/i.test(front.title);
+};
 export const idleSeconds = (): number => {
   try {
     return state.hooks.idle?.() ?? 0;
@@ -793,6 +811,12 @@ export function shotBytes(name: string): { mime: string; buf: Buffer } | null {
 }
 
 /** Mean difference between two grey thumbnails, 0-255. */
+/** The screen as a picture, for ADA's own eyes. Not kept. */
+export async function screenPicture(): Promise<Buffer> {
+  const c = await capture();
+  return c.jpeg ?? c.png;
+}
+
 export function sigDiff(a: Buffer, b: Buffer): number {
   if (a.length !== b.length || !a.length) return 255;
   let sum = 0;
@@ -1094,6 +1118,17 @@ const MODS: Record<string, { vk: number; mac: string; x: string }> = {
   command: { vk: 0x5b, mac: "command down", x: "super" },
   meta: { vk: 0x5b, mac: "command down", x: "super" },
 };
+
+/** A key combination the way each system's own calls want it, for the pointer that is worked by hand. */
+export function keyCodes(combo: string): { vk: number[]; mac: { key: number; mods: string[] } | null; x: string } {
+  const { mods, key } = parseKeys(combo);
+  const k = KEYS[key];
+  return {
+    vk: [...mods.map((m) => MODS[m].vk), ...(key ? [k?.vk ?? key.toUpperCase().charCodeAt(0)] : [])],
+    mac: k?.mac !== undefined ? { key: k.mac, mods: [...new Set(mods.map((m) => MODS[m].mac.replace(" down", "")))] } : key === "w" ? { key: 13, mods: ["command"] } : null,
+    x: [...mods.map((m) => MODS[m].x), key ? (k?.x ?? key) : ""].filter(Boolean).join("+"),
+  };
+}
 
 /** Parse "ctrl+shift+s", "alt f4", "Enter" into modifiers and one key. */
 export function parseKeys(combo: string): { mods: string[]; key: string } {

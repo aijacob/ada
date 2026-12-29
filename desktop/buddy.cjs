@@ -159,7 +159,7 @@ function setAda(state) {
   tell("ada", s);
 }
 
-const conf = () => ({ size: size(), roam: hooks.roam?.() ?? 2, pet: hooks.pet?.() ?? "cat", tall: TALL });
+const conf = () => ({ size: size(), roam: hooks.roam?.() ?? 2, pet: hooks.pet?.() ?? "cat", tall: TALL, bag: hooks.bag?.() ?? "violet", bagAt: hooks.bagAt?.() ?? 1 });
 /** Her settings changed: a new size or no cat straight away, a sprite pack with a fresh window. */
 function reloadPack() {
   if (!win || win.isDestroyed()) return;
@@ -192,6 +192,8 @@ async function importPack(parent) {
 }
 
 const ACTS = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["hop", "Jump"], ["kiss", "Blow a kiss"], ["hairflip", "Flip her hair"], ["laugh", "Laugh"], ["stretch", "Stretch"], ["hug", "Hug"], ["salute", "Salute"], ["bow", "Bow"]];
+
+const GIVE = [["any", "Surprise me"], [""], ["console", "Games console"], ["phone", "Phone"], ["book", "Book"], ["tablet", "Drawing tablet"], ["laptop", "Laptop"], ["cube", "Puzzle cube"], ["uke", "Ukulele"], ["music", "Headphones"], [""], ["mug", "Coffee"], ["drink", "Iced tea"], ["popcorn", "Popcorn"], ["bowl", "Noodles"], [""], ["none", "Nothing, thanks"]];
 
 function wire() {
   const mine = (e) => win && !win.isDestroyed() && e.sender === win.webContents;
@@ -230,6 +232,7 @@ function wire() {
       win.setPosition(b.x + q.x - p.x, b.y + q.y - p.y);
     }, 16);
   });
+  ipcMain.on("buddy-bag", (e, at) => mine(e) && Number.isFinite(at) && hooks.setBag?.({ bagAt: Math.min(1, Math.max(0, at)) }));
   ipcMain.on("buddy-open", (e) => mine(e) && hooks.open?.());
   ipcMain.on("buddy-menu", (e) => {
     if (!mine(e)) return;
@@ -240,12 +243,15 @@ function wire() {
         ? []
         : [
             { label: "Do something", submenu: ACTS.map(([id, label]) => ({ label, click: () => tell("do", id) })) },
+            { label: "Give her something", submenu: GIVE.map(([id, label]) => (id ? { label, click: () => tell("give", id) } : { type: "separator" })) },
+            { label: "Rest in the beanbag", enabled: hooks.bag?.() !== "none", click: () => tell("do", "bag") },
             { label: "Sit down", click: () => tell("do", "sit") },
             { label: "Take a nap", click: () => tell("do", "nap") },
             { label: "Play with the cat", enabled: hooks.pet?.() !== "none", click: () => tell("do", "cat") },
             { type: "separator" },
             { label: "Size", submenu: [[0.7, "Small"], [1, "Medium"], [1.35, "Large"], [1.7, "Extra large"]].map(([v, label]) => ({ label, type: "radio", checked: Math.abs(s - v) < 0.1, click: () => hooks.setSize?.(v) })) },
             { label: "Walking about", submenu: [[0, "Stays put"], [1, "Now and then"], [2, "Often"]].map(([v, label]) => ({ label, type: "radio", checked: roam === v, click: () => hooks.setRoam?.(v) })) },
+            { label: "Beanbag", submenu: [["violet", "Violet"], ["clay", "Clay"], ["teal", "Teal"], ["mustard", "Mustard"], ["slate", "Slate"], ["none", "No beanbag"]].map(([v, label]) => ({ label, type: "radio", checked: (hooks.bag?.() ?? "violet") === v, click: () => hooks.setBag?.({ bag: v }) })).concat([{ type: "separator" }, { label: "Left corner", click: () => hooks.setBag?.({ bagAt: 0 }) }, { label: "Right corner", click: () => hooks.setBag?.({ bagAt: 1 }) }]) },
             { label: "Cat", type: "checkbox", checked: hooks.pet?.() !== "none", click: (i) => hooks.setPet?.(i.checked ? "cat" : "none") },
           ]),
       { type: "separator" },

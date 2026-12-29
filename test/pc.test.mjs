@@ -24,7 +24,7 @@ function route(t) {
 }
 
 test("everyday words reach the right ability", () => {
-  const lines = readFileSync(new URL("./data/phrases.txt", import.meta.url), "utf8").split("\n").filter((l) => l && l[0] !== "#"), wrong = [];
+  const lines = readFileSync(new URL("./fixtures/phrases.txt", import.meta.url), "utf8").split("\n").filter((l) => l && l[0] !== "#"), wrong = [];
   for (const l of lines) {
     const [said, want] = l.split(" => "), got = route(said);
     if (!want.split("|").includes(got)) wrong.push(`${said}: ${got}, not ${want}`);

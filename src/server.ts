@@ -132,7 +132,7 @@ const CSP = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   // in-window models and Whisper download their weights from Hugging Face; WebLLM's runtime from GitHub
-  "connect-src 'self' ws: wss: https://cdn.jsdelivr.net https://storage.googleapis.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com",
+  "connect-src 'self' blob: ws: wss: https://cdn.jsdelivr.net https://storage.googleapis.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com",
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'none'",

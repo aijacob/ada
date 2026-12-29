@@ -16,6 +16,8 @@ import { ADA, MINT, type Build } from "./build";
 import { drink, NUDGES, PASTIMES, pastime, type Pastime, type Where } from "./things";
 import { Bag, BAG_COLOURS } from "./bag";
 import { Dance, type DanceFile } from "./dance";
+import { Living, Takes, fingers, type Take, type TakesFile } from "./takes";
+import { PLAYED, Performing, shown, type Seen } from "./realface";
 import type { Track } from "./speech";
 
 export type State = "idle" | "listening" | "thinking" | "speaking";
@@ -58,6 +60,9 @@ export interface DuoOptions {
 }
 /** who can live here: her sheet, her build, her pet and what each of them says */
 export type Who = "ada" | "mint";
+/** which kind of recording an action is played from, where the two have different names */
+const LEGS = ["x1", "y1", "i1", "j1", "g1", "x2", "y2", "i2", "j2", "g2", "low", "pel", "hip"];
+const TAKEN: Record<string, string> = { giggle: "laugh", dance: "groove" };
 interface Somebody { name: string; dir: string; build: Build; pet: string; /** has a dance of her own */ dances?: boolean; meow: string[]; hi: string[] }
 export const PEOPLE: Record<Who, Somebody> = {
   ada: { name: "ADA", dir: "ada", build: ADA, pet: "cat", meow: ["Meow.", "Mrrp?", "Mew!"], hi: ["Hi!", "Hey you.", "Hello!", "Need me?", "I'm right here."] },
@@ -109,13 +114,21 @@ export class Duo {
   private falling = false;
   private speed = 0;
   private goal: { x: number; then?: () => void; run?: boolean } | null = null;
-  private act: { name: string; at: number; long: number; puffs: number; yaw0: number; real?: string; mirrored?: boolean; way: Way; then?: () => void } | null = null;
+  private act: { name: string; take?: string | null; at: number; long: number; puffs: number; yaw0: number; real?: string; mirrored?: boolean; way: Way; then?: () => void } | null = null;
   private rest: Rest = "stand";
   private restUntil = 0;
   private nap = false;
   private mood = { face: "calm", until: 0 };
   /** standing about, hands that talk, waving: from one pose to the next */
   private acting!: Acting;
+  private living: Living | null = null;
+  private performing: Performing | null = null;
+  /** what the head of the face being performed does, added to hers */
+  private headReal = { nod: 0, look: 0, tilt: 0 };
+  /** how far what she is doing has carried her to the side */
+  private drift = 0;
+  /** the face of the person in the take she is playing, if it was filmed; cleared every frame */
+  private seen: { c: Seen; mirrored: boolean; w: number } | null = null;
   private voice = 0;
   /** what her body is doing, and since when: a new thing starts softly */
   private doing = { what: "", at: 0 };
@@ -177,10 +190,15 @@ export class Duo {
     things.src = o.base + "things.webp";
     const held = await things.decode().then(() => things, () => null);
     const dance = PEOPLE[o.who ?? "ada"].dances ? await fetch(own + "dance.json").then((r) => r.json(), () => null).then((f: DanceFile | null) => f && new Dance(f)) : null;
-    return new Duo(o, sheet, art, faces, net, hand, moves, bag, held, dance);
+    // recordings of real people, on her own build
+    const takes = await Promise.all([fetch(own + "takes.json").then((r) => r.json() as Promise<TakesFile>), fetch(own + "takes.bin").then((r) => r.arrayBuffer())]).then(([f, b]) => new Takes(f, b), () => null);
+    // and their faces: one pack for everybody
+    const looks = await Promise.all([fetch(o.base + "looks.json").then((r) => r.json() as Promise<TakesFile>), fetch(o.base + "looks.bin").then((r) => r.arrayBuffer())]).then(([f, b]) => new Takes(f, b), () => null);
+    return new Duo(o, sheet, art, faces, net, hand, moves, bag, held, dance, takes, looks);
   }
 
-  private constructor(private o: DuoOptions, sheet: Sheet, art: HTMLImageElement, faces: HTMLImageElement, net: ArrayBuffer, hand: ArrayBuffer, private moves: Moves, bag: HTMLImageElement | null, private things: HTMLImageElement | null, private dance: Dance | null) {
+  private constructor(private o: DuoOptions, sheet: Sheet, art: HTMLImageElement, faces: HTMLImageElement, net: ArrayBuffer, hand: ArrayBuffer, private moves: Moves, bag: HTMLImageElement | null, private things: HTMLImageElement | null, private dance: Dance | null, private takes: Takes | null = null, looks: Takes | null = null) {
+    this.performing = looks && new Performing(looks);
     this.p = new Painter(this.canvas);
     const k = 1.5, fw = Math.ceil(SIDE.box[2] * k) + 8;
     const f = (this.faceCanvas = document.createElement("canvas"));
@@ -190,6 +208,7 @@ export class Duo {
     this.me = PEOPLE[o.who ?? "ada"];
     this.her = new Her(sheet, art, net, hand, moves, g, k, this.me.build);
     this.acting = new Acting(this.her);
+    this.living = this.takes && new Living(this.takes);
     this.cat = this.me.pet === "corgi" ? new Corgi(sheet) : new Cat(sheet, g, k, fw + 4);
     this.cat.painter = this.p;
     this.p.texture(0, art, true);
@@ -303,8 +322,9 @@ export class Duo {
     if (name !== "stretch") this.nap = false;
     this.rest = "stand";
     this.goal = null;
-    const real = SCORES[name] || (name === "dance" && this.dance) ? undefined : a.real && pick(a.real);
-    this.act = { name, at: this.now, long: SCORES[name] ? length(SCORES[name]) : name === "dance" && this.dance ? this.dance.long : real ? this.moves.long(real) : a.long, puffs: 0, yaw0: this.her.yaw.x, real, mirrored: Math.random() < 0.4, way: {}, then };
+    const take = name === "dance" && this.dance ? null : (this.takes?.pick(TAKEN[name] ?? name) ?? null);
+    const real = take || SCORES[name] || (name === "dance" && this.dance) ? undefined : a.real && pick(a.real);
+    this.act = { name, take, at: this.now, long: take ? this.takes!.long(take) : SCORES[name] ? length(SCORES[name]) : name === "dance" && this.dance ? this.dance.long : real ? this.moves.long(real) : a.long, puffs: 0, yaw0: this.her.yaw.x, real, mirrored: Math.random() < 0.4, way: {}, then };
     if (name === "hairflip") setTimeout(() => (this.her.ruffle = 2.4), 560);
     return true;
   }
@@ -697,7 +717,17 @@ export class Duo {
     her.grip = null;
     her.hands = [null, null];
     her.way = "easy";
-    if (this.act?.name !== "dance") this.step *= Math.exp(-dt * 8);
+    if (!(this.act?.name === "dance" && this.dance)) this.step += (this.drift - this.step) * (1 - Math.exp(-dt * 10));
+    this.drift = 0;
+    this.seen = null;
+    /** a take's pose; where only the upper body was filmed, the legs go on standing as they were */
+    const whole = (m: Take, base: Moment, mirrored: boolean, w = 1): Moment => {
+      if (m.fa > 0.5) this.seen = { c: m as unknown as Seen, mirrored, w };
+      if (m.lg > 0.5) return m;
+      const out: Record<string, number> = { ...(m as Record<string, number>) };
+      for (const k of LEGS) out[k] = (base as Record<string, number>)[k] ?? 0;
+      return out as Moment;
+    };
     // the ledge moves with the window, and so does she
     const ledge = r.ledge, onLedge = this.rest === "edge" && ledge;
     if (this.held?.moved && this.held.who === "her") {
@@ -737,7 +767,13 @@ export class Duo {
 
     let pose: Moment = {}, yaw = 0, stiff = 95, walking = 0, recorded = false;
     // how she stands right now, as somebody really did; only moved on when it is needed
-    const stand = () => {
+    const stand = (): Moment => {
+      if (this.living?.can("idle")) {
+        const m = this.living.step("idle", still ? dt * 0.4 : dt);
+        her.hands = fingers(m);
+        this.drift = m.mx * s;
+        return m;
+      }
       const now = this.acting.stand(still ? dt * 0.4 : dt);
       her.hands = now.hands;
       return now.pose;
@@ -779,14 +815,21 @@ export class Duo {
         } else {
           // she comes to it from how she stands, and goes back to that
           const w = long ? step(0, 0.3, el) * (1 - step(long - 0.42, long, el)) : step(0, 0.3, el);
-          const played = SCORES[act.name] && this.acting.play(act.name, SCORES[act.name], el, !!act.mirrored, dt);
-          if (played) (pose = played.pose), (her.hands = played.hands), (recorded = true);
+          const taken = act.take ? this.takes!.at(act.take, el, !!act.mirrored) : null;
+          const played = !taken && SCORES[act.name] && this.acting.play(act.name, SCORES[act.name], el, !!act.mirrored, dt);
+          if (taken) {
+            const base = stand();
+            pose = blend(base, whole(taken, base, !!act.mirrored, w), w, act.way);
+            her.hands = fingers(taken);
+            this.drift = (taken.lg > 0.5 ? taken.mx * s : this.drift) * w;
+            recorded = true;
+          } else if (played) (pose = played.pose), (her.hands = played.hands), (recorded = true);
           else if (act.real) (pose = blend(stand(), this.moves.at(act.real, el, act.mirrored), w, act.way)), (recorded = true);
           else {
             const base = stand();
             pose = blend(base, { ...calm(base), ...(a.pose?.(el, u) ?? {}) }, w, act.way);
           }
-          if (a.hands && w > 0.2 && !played) {
+          if (a.hands && w > 0.2 && !played && !taken) {
             const [one, two] = typeof a.hands === "function" ? a.hands(el, u) : a.hands;
             her.hands = act.real && act.mirrored ? [two, one] : [one, two];
           }
@@ -808,9 +851,17 @@ export class Duo {
         // hands that talk along with her voice, and rest in between
         const heard = her.talk ? clamp(her.look.mouth.o * 1.9 + her.look.mouth.up * 0.3) : 0.6, lively = LIVELY[t < this.mood.until ? this.mood.face : "smile"] ?? 0.7;
         this.voice += (heard - this.voice) * (1 - Math.exp(-dt / 0.13));
-        const now = this.acting.talk(dt, this.voice, lively);
-        pose = now.pose;
-        her.hands = now.hands;
+        if (this.living?.can("talk")) {
+          // real people talking: their hands go on while the voice does, and wait when it pauses
+          const m = this.living.step("talk", dt, 0.2 + 0.8 * clamp(this.voice * 2.2) * (0.75 + 0.25 * lively));
+          pose = m.lg > 0.5 ? m : whole({ ...m, fa: 0 }, this.living.step2("idle", dt), false);
+          her.hands = fingers(m);
+          this.drift = m.mx * s;
+        } else {
+          const now = this.acting.talk(dt, this.voice, lively);
+          pose = now.pose;
+          her.hands = now.hands;
+        }
         // her head marks what matters
         pose.nod = (pose.nod ?? 0) + this.voice * 0.6 * lively;
         pose.shrug = (pose.shrug ?? 0) + this.voice * 0.1;
@@ -824,7 +875,9 @@ export class Duo {
       her.yaw.to(Number.isNaN(yaw) ? her.yaw.x : yaw, Number.isNaN(yaw) ? 0 : dt);
     }
     if (this.goal) her.yaw.to(yaw, dt);
-    pose.look = clamp((pose.look ?? 0) * (this.headTurn.x ? 0.5 : 1) + this.headTurn.x, -1.1, 1.1);
+    pose.look = clamp((pose.look ?? 0) * (this.headTurn.x ? 0.5 : 1) + this.headTurn.x + this.headReal.look, -1.1, 1.1);
+    pose.nod = (pose.nod ?? 0) + this.headReal.nod;
+    pose.tilt = (pose.tilt ?? 0) + this.headReal.tilt;
     // a new thing to do starts softly, however quick it is once she is at it
     const what = this.goal ? "walk" : this.act ? `act ${this.act.at}` : this.asking ? "show" : talks ? "talk" : `${this.state} ${this.rest} ${this.nap}`;
     if (what !== this.doing.what) this.doing = { what, at: t };
@@ -1101,10 +1154,26 @@ export class Duo {
     const b = this.blink;
     if (t > b.next) (b.at = t), (b.twice = !b.twice && Math.random() < 0.16), (b.next = t + (b.twice ? 0.34 : rnd(1.8, 5.5)));
     const since = t - b.at, bl = since < 0.075 ? step(0, 0.075, since) : since < 0.105 ? 1 : 1 - step(0.105, 0.26, since);
+    // a real person's face: the one filmed with what her body does, or else a performance of the face she is making
+    const kind = PLAYED[this.state === "speaking" || her.talk ? "talk" : name] ?? (this.state === "speaking" || her.talk ? "talk" : ""), plays = !this.seen && !this.nap && !sip && !asks && !busy && !!kind && !!this.performing?.can(kind) && f === (FACES[name] ?? FACES.calm);
+    const perf = plays ? this.performing!.step(kind, dt) : (this.performing?.rest(), null), talking = kind === "talk";
+    const real = this.seen && !this.nap ? shown(this.seen.c, this.seen.mirrored) : perf ? shown(perf) : null, rw = real ? (this.seen ? this.seen.w : 1) : 0;
+    const hk = 1 - Math.exp(-dt / 0.12), hw = perf ? (talking ? 0.75 : 0.6) : 0;
+    this.headReal.nod += ((perf?.hp ?? 0) * hw - this.headReal.nod) * hk; this.headReal.look += ((perf?.hy ?? 0) * hw - this.headReal.look) * hk; this.headReal.tilt += ((perf?.hr ?? 0) * hw - this.headReal.tilt) * hk;
     const want = parts(f), low = down ? (this.rest === "bag" ? 0.4 : 0.14) : 0, drop = Math.max(low, clamp(l.gy) * 0.2);
     melt(l.top, want.top, 1 - Math.exp(-dt / 0.1)), melt(l.lidL, want.lidL, k), melt(l.lidR, want.lidR, k);
     this.droop += (drop - this.droop) * k;
     l.shutL = l.shutR = Math.max(bl, this.droop);
+    if (real) {
+      // somebody's real face goes with what her body does: brows, lids and mouth as they were seen, blinks and all
+      const to = (a: Float32Array, b: Float32Array) => a.map((x, i) => x + (b[i] - x) * rw);
+      want.top = to(want.top, real.top); want.lidL = to(want.lidL, real.lidL); want.lidR = to(want.lidR, real.lidR);
+      // while she speaks, the mouth is her own words'
+      if (!talking) want.lips = to(want.lips, real.lips);
+      melt(l.top, want.top, 0.5), melt(l.lidL, want.lidL, 0.5), melt(l.lidR, want.lidR, 0.5);
+      l.shutL = Math.max(bl, this.droop, real.shutL * rw); l.shutR = Math.max(bl, this.droop, real.shutR * rw);
+      if (Math.max(real.shutL, real.shutR) > 0.5) b.next = Math.max(b.next, t + rnd(1.6, 4));
+    }
     for (const [key, rest] of [["pupil", 1], ["browL", 0], ["browR", 0], ["blush", 0], ["tear", 0]] as const) go(key, f[key] ?? rest, key === "blush" ? slow : k);
     l.eyes = f.eyes ?? "";
     her.setLips(want.lips, dt);

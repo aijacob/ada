@@ -8,8 +8,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url), root = fileURLToPath(new URL("..", import.meta.url)), out = join(mkdtempSync(join(tmpdir(), "ada-duo-")), "duo.cjs");
-require("esbuild").buildSync({ stdin: { contents: 'export * from "./web/src/ada/speech"; export * from "./web/src/ada/acts"; export * from "./web/src/ada/face"; export * from "./web/src/ada/moves"; export * from "./web/src/ada/fingers"; export * from "./web/src/ada/acting"; export * from "./web/src/ada/build"; export { Her, STAND } from "./web/src/ada/her"; export { Corgi } from "./web/src/ada/corgi"; export { Dance } from "./web/src/ada/dance"; export { castOf, sameAs } from "./web/src/ada/crew"; export { THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } from "./web/src/ada/things";', resolveDir: root, loader: "ts" }, bundle: true, format: "cjs", platform: "node", external: ["phonemizer"], outfile: out, logLevel: "error" });
-const { fromPhonemes, fromSpelling, byClock, byModel, byEar, listen, mouthAt, SHAPES, FACES, MOODS, ACTS, LIVELY, feel, parts, lipsOf, lidsAt, mixOf, PAINTED, OPEN_MOUTH, openness, Moves, blend, Acting, SCORES, other, length, glide, ADA, MINT, heightOn, Her, STAND, Corgi, Dance, castOf, sameAs, near, HANDS, fingersOf, moved, lieOf, HandForm, Hand, THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } = require(out);
+require("esbuild").buildSync({ stdin: { contents: 'export * from "./web/src/ada/speech"; export * from "./web/src/ada/acts"; export * from "./web/src/ada/face"; export * from "./web/src/ada/moves"; export * from "./web/src/ada/fingers"; export * from "./web/src/ada/acting"; export * from "./web/src/ada/build"; export { Her, STAND } from "./web/src/ada/her"; export { Corgi } from "./web/src/ada/corgi"; export { Dance } from "./web/src/ada/dance"; export { castOf, sameAs } from "./web/src/ada/crew"; export { Takes, Living, fingers } from "./web/src/ada/takes"; export { shown, Performing, PLAYED, SEEN } from "./web/src/ada/realface"; export { THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } from "./web/src/ada/things";', resolveDir: root, loader: "ts" }, bundle: true, format: "cjs", platform: "node", external: ["phonemizer"], outfile: out, logLevel: "error" });
+const { fromPhonemes, fromSpelling, byClock, byModel, byEar, listen, mouthAt, SHAPES, FACES, MOODS, ACTS, LIVELY, feel, parts, lipsOf, lidsAt, mixOf, PAINTED, OPEN_MOUTH, openness, Moves, blend, Acting, SCORES, other, length, glide, ADA, MINT, heightOn, Her, STAND, Corgi, Dance, castOf, sameAs, near, HANDS, fingersOf, moved, lieOf, HandForm, Hand, THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP , Takes, Living, fingers, shown, Performing, PLAYED, SEEN } = require(out);
 
 test("lips close for m, b and p, and teeth meet the lip for f", () => {
   assert.deepEqual(fromPhonemes("mˈɑmə bˈɔt fˈaɪv").filter((s) => ["MBP", "FV"].includes(s.v)).map((s) => s.v), ["MBP", "MBP", "MBP", "FV", "FV"]);
@@ -205,6 +205,69 @@ test("Mint's dance: every moment can be danced, and no turn is melted into the n
     was = { p, s };
   }
   assert.deepEqual([...seen].sort(), ["back", "front", "side"]);
+});
+
+test("real people: recordings for standing, talking and what they do, on each one's own build", () => {
+  const bin = (f) => { const b = readFileSync(join(root, "web/public", f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+  for (const who of ["ada", "mint"]) {
+    const f = json(who + "/takes.json"), T = new Takes(f, bin(who + "/takes.bin"));
+    for (const kind of ["idle", "talk", "wave", "bigwave", "shrug", "laugh", "joy", "clap", "stretch", "bow", "groove"]) assert.ok(T.has(kind), `${who} ${kind}`);
+    assert.ok(f.kinds.idle.length >= 4 && f.kinds.talk.length >= 8);
+    for (const [name, [, n, fps]] of Object.entries(f.takes)) {
+      assert.ok(T.long(name) > 1.5, name);
+      let was = null;
+      for (let t = 0; t < T.long(name); t += 1 / 30) {
+        const p = T.at(name, t), q = T.at(name, t, true);
+        for (const k of f.keys) assert.ok(Number.isFinite(p[k]), `${name} ${k}`);
+        // no foot under the floor, no arm longer than it is, and the other way round is the same person mirrored
+        assert.ok(p.y1 >= -1 && p.y2 >= -1, name);
+        assert.ok(p.u1 <= 0.06 && p.l1 <= 0.06 && p.u1 >= -0.75 && p.l2 >= -0.75, name);
+        assert.ok(Math.abs(q.s2 - p.s1) < 1e-6 && Math.abs(q.lean + p.lean) < 1e-6 && Math.abs(q.x2 + p.x1) < 1e-6, name);
+        // smooth: nothing leaps from one thirtieth of a second to the next
+        if (was) for (const k of ["lean", "tilt", "low", "x1", "x2", "y1", "y2"]) assert.ok(Math.abs(p[k] - was[k]) < 22, `${who} ${name} ${k} at ${t.toFixed(2)}: ${was[k].toFixed(1)} to ${p[k].toFixed(1)}`);
+        was = p;
+        const [a, b] = fingers(p);
+        assert.ok(a && b);
+      }
+      void n; void fps;
+    }
+    // somebody who stands or talks stays where she is
+    for (const name of [...f.kinds.idle, ...f.kinds.talk]) for (let t = 0; t < T.long(name); t += 0.2) assert.ok(Math.abs(T.at(name, t).mx) <= 46 && Math.abs(T.at(name, t).yaw) <= 15, name);
+    // filmed from the waist up: the face comes with it, and the legs are left to go on standing
+    for (const name of ["clapf1", "joyf1"]) { const p = T.at(name, 2); assert.ok(p.fa > 0.5 && p.lg < 0.5 && p.x1 === 0, name); }
+    assert.ok(T.at("wave1", 1).lg > 0.5 && T.at("wave1", 1).fa < 0.5);
+    // one after the other without a seam
+    const L = new Living(T); let was = L.step("idle", 1 / 30);
+    for (let i = 0; i < 30 * 70; i++) {
+      const p = L.step(i > 900 && i < 1500 ? "talk" : "idle", 1 / 30);
+      for (const k of ["lean", "low", "x1", "y1", "tilt"]) assert.ok(Math.abs(p[k] - was[k]) < 22, `${k} at ${i}`);
+      was = p;
+    }
+    assert.ok(statSync(join(root, "web/public", who, "takes.bin")).size < 700e3);
+  }
+});
+
+test("real faces: every one of her moods that is performed has people who performed it", () => {
+  const b = readFileSync(join(root, "web/public/ada/looks.bin")), f = json("ada/looks.json"), T = new Takes(f, b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+  for (const [mood, kind] of Object.entries(PLAYED)) assert.ok(T.has(kind) && (FACES[mood] || mood === "talk"), mood);
+  assert.ok(T.has("talk"));
+  const sum = (m) => m.reduce((a, x) => a + x, 0), id = (n) => PAINTED.indexOf(n);
+  // a quiet face is her resting one; a broad smile shows teeth; a laugh opens the mouth and narrows the eyes
+  const none = Object.fromEntries(SEEN.map((k) => [k, 0])), rest = shown(none);
+  assert.ok(rest.lips[id("content")] > 0.95 && rest.top[id("smile")] > 0.95 && rest.shutL === 0);
+  const grin = shown({ ...none, fs: 0.95, ft: 0.8 }), laugh = shown({ ...none, fs: 0.95, fj: 0.7, fq: 0.8 }), startled = shown({ ...none, fj: 0.6, fu: 0.9, fw: 0.8 }), cross = shown({ ...none, fd: 0.9 });
+  assert.ok(grin.lips[id("grin")] > 0.6 && laugh.lips[id("laugh")] > 0.6 && laugh.lidL[id("laugh")] > 0.5 && startled.lips[id("surprised")] > 0.6 && startled.top[id("surprised")] > 0.5 && cross.top[id("angry")] > 0.8);
+  for (const s of [rest, grin, laugh, startled, cross]) for (const m of [s.top, s.lidL, s.lidR, s.lips]) assert.ok(Math.abs(sum(m) - 1) < 1e-4);
+  // a blink is both eyes; mirrored, left and right change places
+  assert.equal(shown({ ...none, bl: 1 }).shutR, 1); assert.equal(shown({ ...none, bl: 1 }, true).shutL, 1);
+  // a performance starts quietly, arrives, and goes on without a jump when one take hands over to the next
+  const P = new Performing(T); let was = P.step("laugh", 1 / 30); assert.ok(was.fs < 0.3, "starts from a quiet face");
+  let most = 0;
+  for (let i = 0; i < 30 * 40; i++) { const p = P.step("laugh", 1 / 30); most = Math.max(most, p.fs); for (const k of ["fs", "fj", "fu"]) assert.ok(Math.abs(p[k] - was[k]) < 0.5, `${k} at ${i}`); was = p; }
+  assert.ok(most > 0.8);
+  for (const name of Object.keys(f.takes)) for (let t = 0; t < T.long(name); t += 0.1) { const p = T.at(name, t); for (const k of SEEN) assert.ok(p[k] >= -1.3 && p[k] <= 1.3, `${name} ${k}`); }
+  for (const name of [...f.kinds.talk, ...f.kinds.calm]) assert.ok(T.at(name, 2).fj === 0, "her own words move her mouth");
+  assert.ok(b.length < 200e3);
 });
 
 test("Waffle the corgi: everything it does, on four legs", () => {

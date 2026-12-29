@@ -4,7 +4,7 @@ import { Globe, KIND_COLOR } from "./globe";
 /** The world beside ADA: the globe, what is happening on it, the places she watches, and public cameras. */
 export interface WorldEvent { id: string; kind: string; title: string; place?: string; detail?: string; lat: number; lon: number; time: number; severity: number; link?: string; source: string; trust: string }
 interface CamRef { id: string; name: string; region: string; by: string }
-export interface WorldMessage { look?: { lat: number; lon: number; name: string; wide?: boolean }; show?: string[]; cams?: CamRef[]; next?: boolean; station?: boolean; news?: boolean; close?: boolean }
+export interface WorldMessage { look?: { lat: number; lon: number; name: string; wide?: boolean }; show?: string[]; cams?: CamRef[]; next?: boolean; station?: boolean; news?: boolean; close?: boolean; open?: boolean }
 interface Host {
   get: (path: string) => Promise<any>;
   del: (path: string) => Promise<any>;

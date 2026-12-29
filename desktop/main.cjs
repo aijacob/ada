@@ -532,13 +532,13 @@ function createWindow(url) {
   });
 }
 
-function summon() {
+function summon(listen) {
   if (!win) return;
   if (compact) void setCompact(false);
   if (!win.isVisible()) win.show();
   if (win.isMinimized()) win.restore();
   win.focus();
-  win.webContents.send("summon");
+  if (listen !== false) win.webContents.send("summon");
 }
 
 /* ---------------- headset buttons and the desktop buddy ---------------- */
@@ -776,7 +776,26 @@ app.whenReady().then(async () => {
   // her name was heard while she was tucked away: appear in the corner, without taking focus
   ipcMain.handle("wake", () => {
     if (win && !win.isVisible()) {
+      // she is out on the desktop: she looks up, and no second ADA appears
+      if (buddy.isOn()) return buddy.tell("ada", "listening");
       void setCompact(true).then(() => win.showInactive());
+    }
+  });
+
+  // something to see while the window is put away: a card to answer comes up small in the corner and goes
+  // again afterwards; the globe, a camera, an exercise or the help numbers open the whole window
+  let forCard = false;
+  ipcMain.handle("attend", (e, what) => {
+    if (!win || e.sender !== win.webContents) return;
+    if (what === "show") return win.isVisible() && !compact ? undefined : summon(false);
+    if (what === "card") {
+      if (win.isVisible()) return;
+      forCard = true;
+      return void setCompact(true).then(() => win.showInactive());
+    }
+    if (what === "done" && forCard) {
+      forCard = false;
+      if (compact) win.hide();
     }
   });
 

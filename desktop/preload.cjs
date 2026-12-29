@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   compact: (on) => ipcRenderer.invoke("compact", !!on),
   stepAside: () => ipcRenderer.invoke("step-aside"),
   wake: () => ipcRenderer.invoke("wake"),
+  attend: (what) => ipcRenderer.invoke("attend", String(what)),
   orb: (state) => ipcRenderer.invoke("orb", String(state)),
   stopAll: () => ipcRenderer.invoke("stop-all"),
   keepAwake: (on, screen) => ipcRenderer.invoke("keep-awake", !!on, !!screen),

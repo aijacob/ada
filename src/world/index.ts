@@ -14,6 +14,8 @@ import { orbit, passes, spotAt, type Spot } from "./station.js";
  */
 export interface Watched { id: string; name: string; lat: number; lon: number; /** a whole country or state */ wide: boolean; kinds: Kind[]; since: number }
 export interface WorldView {
+  /** they asked to see it: the window comes up if it was put away */
+  open?: boolean;
   /** open the globe, and where to turn it */
   look?: { lat: number; lon: number; name: string; wide?: boolean };
   /** what to point out */
@@ -101,10 +103,10 @@ export class World {
       case "close":
         return { text: "Okay.", view: { close: true } };
       case "globe": {
-        if (!a.place) return { text: "Here's the world, as it is right now.", view: {} };
+        if (!a.place) return { text: "Here's the world, as it is right now.", view: { open: true } };
         const at = await this.where(a.place);
         const near = (await this.events(now)).items.filter((e) => e.severity > 0 && this.inPlace(e, at));
-        return { text: `${cap(at.name)}.${near.length ? ` ${near.length === 1 ? "One thing is" : `${near.length} things are`} going on around there: ${near.slice(0, 2).map((e) => this.line(e, now)).join("; ")}.` : ""}`, view: { look: at, show: near.slice(0, 8).map((e) => e.id) } };
+        return { text: `${cap(at.name)}.${near.length ? ` ${near.length === 1 ? "One thing is" : `${near.length} things are`} going on around there: ${near.slice(0, 2).map((e) => this.line(e, now)).join("; ")}.` : ""}`, view: { open: true, look: at, show: near.slice(0, 8).map((e) => e.id) } };
       }
       case "events":
         return this.tell(a, now);

@@ -867,12 +867,13 @@ app.link.on("notice", (e) => {
     ringLabel = String(e.title).replace(/^(?:Reminder|Alarm): /, "");
     cues.ring("alarm", stopRing);
     approvals.append(ringCard);
+    attendCards();
   }
 });
 let ringCard: HTMLElement | null = null, ringLabel = "";
 function stopRing() {
   cues.quiet();
-  ringCard?.remove();
+  if (ringCard) (ringCard.remove(), attendCards());
   ringCard = null;
 }
 function snooze() {
@@ -955,13 +956,14 @@ app.link.on("link", (e) => {
 app.link.on("care", (e) => {
   if (app.meeting.on && !e.safety) return;
   care.show(e as any);
+  if (e.safety || e.card || e.breathe || e.beats?.length || e.beat) attend("show");
   wake.lastTalk = Date.now();
 });
 
 app.link.on("home", (e: any) => {
   closePanel();
   if (e.close) homeCams.close();
-  else if (e.show) homeCams.show(e.show);
+  else if (e.show) (attend("show"), homeCams.show(e.show));
 });
 app.link.on("home-look", (e: any) => void homeCams.look(e.ask, e.cam));
 app.link.on("home-seen", (e: any) => homeCams.seen(e));
@@ -969,6 +971,8 @@ app.link.on("changed", (e: any) => e.what === "home" && void homeCams.refresh())
 app.link.on("link", (e: any) => e.up && void homeCams.refresh());
 app.link.on("world", (e) => {
   closePanel();
+  // asked to see it: the window comes up; an answer in words is enough otherwise
+  if ((e as any).open || (e as any).cams || (e as any).next) attend("show");
   world.handle(e as any);
 });
 
@@ -981,7 +985,11 @@ app.link.on("say", (e) => {
   wake.lastTalk = Date.now();
 });
 
+/** Tell the desktop app there is something to look at, for when this window is put away. */
+const attend = (what: "show" | "card" | "done") => void (window as any).adaDesktop?.attend?.(what);
+const attendCards = () => attend(approvals.childElementCount ? "card" : "done");
 app.link.on("approval", (e) => {
+  window.setTimeout(attendCards, 60);
   const c = app.char(e.characterId);
   const countdown = (e as any).countdown as number | undefined;
   if (countdown) {
@@ -1032,6 +1040,7 @@ app.link.on("approval", (e) => {
 });
 app.link.on("approval-closed", (e) => {
   $(`#ap-${e.id}`)?.remove();
+  attendCards();
   trace("approval", e.ok ? "approved" : "declined", e.ok ? "" : "err");
 });
 

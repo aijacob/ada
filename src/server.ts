@@ -74,7 +74,7 @@ import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desk
 import { frontApp, idleSeconds, warmUp } from "./hands/desktop.js";
 import { bench, configureDesktop, isStopped, prefetch, recentlyLooked, shotBytes, typeText, type DesktopHooks } from "./hands/desktop.js";
 
-export const VERSION = "1.10.0";
+export const VERSION = "1.11.0";
 
 /** 16-bit sound as it came over the wire, as numbers from -1 to 1. */
 function floats(b: Buffer): Float32Array {

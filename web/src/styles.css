@@ -699,3 +699,5 @@ h4.group { margin: 14px 0 6px; font-size: 12px; font-weight: 500; color: var(--i
 .rowx.after { margin: 8px 0 12px; }
 .sec > .feed + .feed, .sec > .in + .feed, .drop + details { margin-top: 10px; }
 @media (max-width: 420px) { .kv.four { grid-template-columns: repeat(2, 1fr); } }
+/* the buttons of the top bar don't shine through the head of an open panel */
+.drawer header { background: rgb(15, 8, 25); position: relative; }

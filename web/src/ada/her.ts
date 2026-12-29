@@ -118,6 +118,8 @@ export class Her {
     };
     add("legS", legS(9)); this.m.legS2 = new Mesh(sheet, "legS", legS(12));
     for (const n of ["faceS", "lidS", "hairS"]) add(n, () => [[2, 1]]);
+    // the hair underneath: it hardly moves, so no daylight shows between her back and the hair that swings
+    this.m.hairS2 = new Mesh(sheet, "hairS", () => [[2, 1]]);
     // three quarters and behind: hips, chest and head
     const whole = (mid: number): Weigh => (x, y) => [[2, step(452, 420, y) * step(56, 40, Math.abs(x - mid))], [1, step(800, 740, y)], [0, step(740, 800, y)]];
     add("bodyT", whole(1012)); add("bodyB", whole(-999));
@@ -126,7 +128,7 @@ export class Her {
     add("shadow");
     const mane: Record<string, Mane> = {
       hair: { mid: 362, top: 235, end: 545, face: [363, 300, 92, 112] }, hairT: { mid: 1004, top: 235, end: 560, face: [1048, 300, 74, 112] },
-      hairS: { mid: 1560, top: 235, end: 610, face: [1690, 300, 62, 118] }, hairB: { mid: 2222, top: 250, end: 610, face: null }, mane: { mid: 2222, top: 250, end: 610, face: null },
+      hairS: { mid: 1560, top: 235, end: 610, face: [1690, 300, 62, 118] }, hairS2: { mid: 1560, top: 235, end: 610, face: [1690, 300, 62, 118] }, hairB: { mid: 2222, top: 250, end: 610, face: null }, mane: { mid: 2222, top: 250, end: 610, face: null },
     };
     for (const [n, h] of Object.entries(mane)) {
       const r = this.m[n].rest, f = (this.loose[n] = new Float32Array(this.m[n].n));
@@ -426,6 +428,8 @@ export class Her {
     p.add(this.m.legS2.pose(B), mul(root, move(8, -7 * (1 - w))), 0.68);
     p.add(this.m.legS.pose(B), root);
     const mid = 1610;
+    const under = this.hairAt("hairS2", 1560, 0.16);
+    p.add(this.m.hairS2.pose(B, (x, y, o) => (under(x, y, o), void (o[0] += 24 * step(1640, 1570, x) * step(370, 440, y)))), root, 0.74);
     p.add(this.m.torsoS.pose(B, (x, y, o) => void (o[0] = x + (x > mid ? 3.2 : -1) * breath * step(760, 620, y) * step(450, 540, y))), root);
     p.add(this.m.faceS.pose(B), root);
     const shut = clamp(1 - Math.min(this.look.openL, 1));

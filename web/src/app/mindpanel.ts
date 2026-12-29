@@ -129,7 +129,7 @@ async function learning(body: HTMLElement) {
   const q = h("input", { class: "in", type: "search", placeholder: "What was said about…", "aria-label": "Search every chat" });
   q.addEventListener("input", debounce(() => void attempt(async () => {
     if (!q.value.trim()) return found.replaceChildren();
-    const r: any[] = await api.get(`mind/search?${new URLSearchParams({ q: q.value })}`);
+    const all: any[] = await api.get(`mind/search?${new URLSearchParams({ q: q.value })}`), r = all.filter((x) => x.score > all[0].score * 0.72);
     found.replaceChildren(...(r.length ? r.map((x) => it(x.title || "A chat", h("p", null, x.text), `${x.from} · ${day(x.at)}`)) : [h("p", { class: "muted" }, "Nothing like that.")]));
   }), 350));
   body.append(

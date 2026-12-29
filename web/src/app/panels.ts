@@ -998,9 +998,9 @@ function aboutTab(body: HTMLElement) {
   body.append(sec("Setup", "Walk through the first-run setup again: name, microphone, voice, brain, access, email, hands-free.", h("button", { class: "b", onclick: () => (closePanel(), (window as any).__adaRunSetup?.()) }, "Run setup again")));
   body.append(
     h("img", { src: "/brand/ada-wordmark-dark.svg", alt: "ADA", style: { height: "36px", marginBottom: "10px" } }),
-    h("p", null, "ADA · Adaptive Digital Ally. Open source under the MIT license, by Athul Iyju Jacob at Old Port Solutions."),
+    h("p", null, "ADA · Adaptive Digital Ally. Open source under the MIT license, by Athul Iyju Jacob at Old Port Solutions. The companion (src/ollie), the painted ADA and her cat are his own and not under that license."),
     h("p", { class: "muted" }, "Everything (memory, settings, keys) stays on this computer, in ADA's data folder."),
-    h("p", { class: "muted" }, "On this computer: listening by Moonshine and Whisper (MIT), her voice by Kokoro (Apache-2.0), telling voices apart by WeSpeaker ResNet34-LM (CC BY 4.0), sight by MediaPipe (Apache-2.0)."),
+    h("p", { class: "muted" }, "On this computer: listening by NVIDIA Parakeet (CC BY 4.0), Moonshine and Whisper (MIT), what words mean by BGE small (MIT), her voice by Kokoro (Apache-2.0), telling voices apart by WeSpeaker ResNet34-LM (CC BY 4.0), sight by MediaPipe (Apache-2.0)."),
     h("p", null, h("a", { href: "https://github.com/aijacob/ada", target: "_blank", rel: "noopener", style: { color: "var(--accent)" } }, "github.com/aijacob/ada")),
   );
 }

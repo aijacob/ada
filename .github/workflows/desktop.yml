@@ -70,6 +70,8 @@ jobs:
           ADA_SMOKE_MS: "15000"
           # the voice check: this recording ("Ada, what time is it?") plays as the microphone
           ADA_SMOKE_AUDIO: ${{ github.workspace }}/test/fixtures/voice-what-time.wav
+          # and the rest: her mind, her place on the desktop (with a picture), the strong recogniser
+          ADA_SMOKE_MORE: ${{ runner.temp }}/desktop.png
         run: |
           # run a copy far from the project folder, exactly like an installed ADA: nothing can be borrowed from the repo
           if [ "$RUNNER_OS" = "Windows" ]; then cp -r desktop/release/win-unpacked "$RUNNER_TEMP/app"; app="$RUNNER_TEMP/app/ADA.exe"; log="$APPDATA/ADA/logs/main.log";
@@ -81,18 +83,19 @@ jobs:
           pid=$!
           # the window, then the built-in speech (ADA says a sentence and must hear it back),
           # then a spoken command through the microphone, hands-free, then numbering the screen and reading it
-          for i in $(seq 1 720); do grep -qE "hands check (ok|FAILED)" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
+          for i in $(seq 1 720); do grep -qE "strong hearing|more checks FAILED" "$log" 2>/dev/null && break; kill -0 $pid 2>/dev/null || break; sleep 1; done
           kill $pid 2>/dev/null || true
           echo "----- main.log"; cat "$log" || true
           echo "----- stdout"; tail -40 "$RUNNER_TEMP/stdout.txt" || true
           cp "$log" "$RUNNER_TEMP/main.log" 2>/dev/null || true
-          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log" && { [ "$RUNNER_OS" != "Windows" ] || grep -q "hands check ok" "$log"; }
+          test -f "$ADA_SMOKE" && grep -q "showing the window" "$log" && grep -q "speech self-test ok" "$log" && grep -q "voice command ok" "$log" && grep -q "mind check ok" "$log" && grep -q "desktop check ok" "$log" && { [ "$RUNNER_OS" != "Windows" ] || grep -q "hands check ok" "$log"; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: smoke-${{ runner.os }}
           path: |
             ${{ runner.temp }}/smoke.png
+            ${{ runner.temp }}/desktop.png
             ${{ runner.temp }}/main.log
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4

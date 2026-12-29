@@ -865,6 +865,7 @@ app.whenReady().then(async () => {
               const buf = await ctx.decodeAudioData(bytes);
               const dest = ctx.createMediaStreamDestination();
               const play = () => { if (window.__adaSmokeStop) return; const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
+              window.__adaSmokePlay = play;
               play();
               // a fresh copy each time, like a real microphone: stopping one doesn't end the next
               navigator.mediaDevices.getUserMedia = async () => dest.stream.clone();
@@ -938,11 +939,44 @@ app.whenReady().then(async () => {
       } catch {
         /* already gone */
       }
+      if (process.env.ADA_SMOKE_MORE) await smokeMore(process.env.ADA_SMOKE_MORE).catch((e) => log("more checks FAILED:", e && e.message ? e.message : e));
       quitting = true;
       app.quit();
     }, Number(process.env.ADA_SMOKE_MS || 9000));
   }
 });
+
+/** The rest of the start-up check: her mind wakes, the strong recogniser hears the recording, and she is on the desktop. */
+async function smokeMore(picture) {
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const ask = (p, method = "GET") => js(`fetch("/api/${p}", { method: "${method}", headers: { "content-type": "application/json" }, ${method === "GET" ? "" : 'body: "{}"'} }).then((r) => r.json())`);
+  const until = async (f, seconds) => {
+    for (let i = 0; i < seconds; i++) {
+      const v = await f().catch(() => null);
+      if (v) return v;
+      await wait(1000);
+    }
+    return null;
+  };
+  const m = await until(async () => ((await ask("mind")).state === "ready" ? true : null), 60);
+  log(m ? "mind check ok: she finds things by what they mean" : `mind check FAILED: ${JSON.stringify(await ask("mind").catch(() => null)).slice(0, 300)}`);
+
+  // the desktop: her window goes away, and she and the cat come out
+  win.hide();
+  const out = await until(async () => (buddy.isOut() && buddy.boxes().length ? buddy.boxes() : null), 40);
+  await wait(4000);
+  const d = screen.getPrimaryDisplay(), [shot] = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: d.size.width, height: d.size.height } });
+  if (shot) require("node:fs").writeFileSync(picture, shot.thumbnail.toPNG());
+  log(out ? `desktop check ok: ${JSON.stringify(out)}` : "desktop check FAILED: she didn't come out");
+
+  // the strong recogniser is a large download: when it can't be had, that is no fault of the app
+  const e = await until(async () => { const s = await ask("ears"); return ["ready", "failed", "unsupported"].includes(s.state) ? s : null; }, 240);
+  if (!e || e.state !== "ready") return log(`strong hearing: not checked (${JSON.stringify(e)})`);
+  await js("window.__adaHeard.length = 0; window.__adaSmokeStop = false; window.__adaSmokePlay && window.__adaSmokePlay(); window.ada.listener.handsFree = true; window.ada.listener.start(false).then(() => true)");
+  const hit = await until(async () => (await js("JSON.stringify(window.__adaHeard || [])").then(JSON.parse)).find((x) => /time/i.test(x.text)), 60);
+  log(hit ? `strong hearing ok: heard "${hit.text}" (${hit.model || "?"}, ${hit.hearMs || "?"} ms)` : "strong hearing FAILED: it heard nothing it should");
+  await js("window.__adaSmokeStop = true; window.ada.listener.stop(); true").catch(() => {});
+}
 
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {

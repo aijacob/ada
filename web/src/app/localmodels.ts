@@ -5,6 +5,8 @@
  * and only goes online for a file that wasn't shipped.
  */
 
+import { unpackVoice } from "./voicepack";
+
 const HF = /^https:\/\/huggingface\.co\/([^/]+\/[^/]+)\/resolve\/[^/]+\/([^?#]+)/;
 
 let local: Promise<boolean> | null = null;
@@ -59,6 +61,11 @@ export function preferLocalModels(scope: any = globalThis) {
     const m = url ? HF.exec(url) : null;
     if (m && (await localModels())) {
       try {
+        // the installer carries her voices packed (voicepack.ts)
+        if (/^voices\/\w+\.bin$/.test(m[2])) {
+          const v = await plain(`/models/${m[1]}/${m[2].slice(0, -4)}.v16`);
+          if (v.ok) return new Response(unpackVoice(await v.arrayBuffer()).buffer as ArrayBuffer, { headers: { "content-type": "application/octet-stream" } });
+        }
         const r = await original(`/models/${m[1]}/${m[2]}`, init);
         if (r.ok) return r;
       } catch {

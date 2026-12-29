@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
+import { packVoice } from "./voicepack.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -33,6 +34,12 @@ if (!existsSync(join(models, "manifest.json")) || !existsSync(join(models, "visi
   execSync(`node "${join(root, "scripts", "fetch-models.mjs")}"`, { cwd: root, stdio: "inherit" });
 }
 cpSync(models, join(out, "dist", "web", "models"), { recursive: true });
+const voices = join(out, "dist", "web", "models", "onnx-community", "Kokoro-82M-v1.0-ONNX", "voices");
+for (const f of readdirSync(voices).filter((f) => f.endsWith(".bin"))) {
+  const b = readFileSync(join(voices, f));
+  writeFileSync(join(voices, f.replace(/\.bin$/, ".v16")), packVoice(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
+  rmSync(join(voices, f));
+}
 if (!existsSync(join(out, "dist", "web", "ort", "ort-wasm-simd-threaded.jsep.wasm"))) throw new Error("the speech runtime (dist/web/ort) is missing; rebuild the web app");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 writeFileSync(join(out, "package.json"), JSON.stringify({ name: pkg.name, version: pkg.version, type: "module" }, null, 2));

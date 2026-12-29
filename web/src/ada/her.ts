@@ -319,6 +319,8 @@ export class Her {
   private slab = patch(0, 0, 1, 1, [0, 0, 1, 1], 1, 1);
   private spin = new Spring(0, 70, 15);
   private faceOn = 1;
+  private cost = 0;
+  private kept = false;
   private spun = false;
   /** Draw her standing at (x, floor) in the window's own pixels. Returns true when her face was repainted. */
   draw(p: Painter, x: number, floor: number, dt: number): boolean {
@@ -660,12 +662,17 @@ export class Her {
       if (at_ > this.talk.track.dur + 0.25) this.talk = null;
     }
     this.fingers(dt);
-    so.pose(this.joints());
+    // where drawing her costs much, every other picture of her is kept for two
+    const t0 = performance.now(), keep = this.cost > 7 && (this.kept = !this.kept);
+    if (!keep) so.pose(this.joints());
     // she turns as a body turns: quickly, but through every angle on the way
     if (!this.spun) this.spin.set(this.yaw.x), (this.spun = true);
     this.spin.to(near(this.yaw.x, this.spin.x), dt);
-    const pic = so.draw(this.spin.x, s), fr = so.frame, d = this.slab;
-    p.texture(Her.SOLID, pic, false);
+    if (!keep) {
+      p.texture(Her.SOLID, so.draw(this.spin.x, s), false);
+      this.cost += (performance.now() - t0 - this.cost) * 0.05;
+    }
+    const fr = so.frame, d = this.slab;
     const x0 = x - fr.x, y0 = floor - fr.y;
     d.now.set([x0, y0, x0 + fr.w, y0, x0, y0 + fr.h, x0 + fr.w, y0 + fr.h]);
     p.add(d, ONE, 1, 1, Her.SOLID);

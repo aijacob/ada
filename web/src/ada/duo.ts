@@ -44,7 +44,7 @@ export interface DuoOptions {
   /** how much she strolls about: 0 stays put, 1 now and then, 2 often */
   roam?: () => number;
   pet?: boolean;
-  /** false: drawn from her paintings even where her body in space could be loaded */
+  /** false: drawn from her paintings even where her body in space could be loaded; true: from her body even where that is slow */
   solid?: boolean;
   drag?: boolean;
   /** resting quietly: the system asks for less movement */
@@ -211,9 +211,9 @@ export class Duo {
     this.her = new Her(sheet, art, net, hand, moves, g, k, this.me.build);
     this.acting = new Acting(this.her);
     // her body in space: once it is here she is drawn from it; without it, from her paintings as before
-    if (o.solid !== false) {
+    if (o.solid !== false && typeof document !== "undefined") {
       const D = this.me.build.D, leg = Math.hypot(D.knee[0] - D.hip[0], D.knee[1] - D.hip[1]) + Math.hypot(D.ankle[0] - D.knee[0], D.ankle[1] - D.knee[1]);
-      import("./solid").then((m) => m.Solid.load(`${o.base.replace(/ada\/$/, `${this.me.dir}/`)}body.glb`, leg)).then((so) => (this.her.solid = so), () => {});
+      import("./solid").then((m) => (o.solid === true || (globalThis as { ADA_SOLID?: boolean }).ADA_SOLID || m.drawsInSpace() ? m.Solid.load(`${o.base.replace(/ada\/$/, `${this.me.dir}/`)}body.glb`, leg) : null)).then((so) => (this.her.solid = so), () => {});
     }
     this.living = this.takes && new Living(this.takes);
     this.cat = this.me.pet === "corgi" ? new Corgi(sheet) : new Cat(sheet, g, k, fw + 4);

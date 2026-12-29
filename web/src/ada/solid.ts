@@ -55,6 +55,22 @@ export function blend3(a: Joints3, b: Joints3, w: number): Joints3 {
   };
 }
 
+/**
+ * Whether this computer draws in space with its graphics chip. Where it would have to do so by arithmetic alone
+ * (no chip, or a driver that is switched off) a body in space costs more than it should: there she stays painted.
+ */
+export function drawsInSpace(): boolean {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return false;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info"), name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return !/swiftshader|llvmpipe|software|basic render|softpipe/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 /** one place to draw for everybody: a model is drawn, and the picture handed on */
 let shared: { r: WebGLRenderer; canvas: HTMLCanvasElement } | null = null;
 const renderer = () => {

@@ -1019,7 +1019,8 @@ async function smokeMore(picture) {
   log(asks && had ? `reminder check ok: "${asks}" was pressed and counted` : `reminder check FAILED: ${JSON.stringify({ asks, had })}`);
 
   // the mouse worked by hand: the helper starts, and the pointer goes where it's told
-  await hand.check().then((r) => log(r.off.every((d) => d <= 2) ? `pointer check ok: ${JSON.stringify(r)}` : `pointer check FAILED: ${JSON.stringify(r)}`), (e) => log(`pointer check FAILED: ${e && e.message ? e.message : e}`));
+  // a busy machine can take long to start the helper the first time: it gets a second go
+  await hand.check().catch(() => hand.check()).then((r) => log(r.off.every((d) => d <= 2) ? `pointer check ok: ${JSON.stringify(r)}` : `pointer check FAILED: ${JSON.stringify(r)}`), (e) => log(`pointer check FAILED: ${e && e.message ? e.message : e}`));
 
   // what is in a picture: a mug, drawn on a plain table
   const saw = await js(`(async () => {

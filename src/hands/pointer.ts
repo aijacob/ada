@@ -128,7 +128,7 @@ export class Pointer {
         this.problem = m;
         no(new Error(m));
       };
-      const late = setTimeout(() => (failed("the mouse helper didn't start"), child.kill()), 20_000);
+      const late = setTimeout(() => (failed("the mouse helper didn't start"), child.kill()), 60_000);
       const up = () => {
         clearTimeout(late);
         this.opening = null;

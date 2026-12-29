@@ -1,0 +1,409 @@
+/**
+ * Her as a body in space: a model with a skeleton, drawn from wherever she is looked at. She turns for real,
+ * an arm that comes toward you comes toward you, and a knee that bends goes forward.
+ *
+ * What she does is still decided where it always was. This only takes where her joints should be (in her own
+ * frame: x to her left, y up, z the way she faces) and puts her bones there: the pelvis where it is told, each
+ * foot on its mark with the knee finding its place, every other bone turned the shortest way to its direction.
+ */
+import { Bone, DirectionalLight, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Quaternion, Scene, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, BufferAttribute, type Texture } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+export type V3 = [number, number, number];
+/** an arm: where upper arm, forearm and hand point, as her chest sees it; and how far each finger is curled */
+export interface Arm3 { u: V3; f: V3; h: V3 }
+/** a leg: where the ankle is (in painting pixels from where it stands at rest), which way the knee goes, and the foot */
+export interface Leg3 { at: V3; hint: V3; pitch: number; turn: number }
+export interface Joints3 {
+  /** the pelvis, in painting pixels from where it is when she stands: to her left, up, forward */
+  pelvis: V3;
+  /** each in degrees: bowing forward, leaning to her left, turning to her left */
+  pelvisRot: V3;
+  chestRot: V3;
+  /** the head, on top of what the chest does */
+  headRot: V3;
+  /** her right arm, then her left */
+  arms: [Arm3, Arm3];
+  legs: [Leg3, Leg3];
+  shrug: number;
+  /** each hand's fingers: for each from the thumb, first joint, the others, lean (degrees) */
+  fingers: [ArrayLike<number>, ArrayLike<number>];
+  /** the whole of her squashed or stretched */
+  squash: number;
+}
+
+const FORWARD = new Vector3(0, 0, 1), BACKWARD = new Vector3(0, 0, -1);
+const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), RAD = Math.PI / 180;
+/** bowing forward, leaning to her left, turning to her left */
+const turned = (r: V3, k = 1, out = new Quaternion()) => {
+  const a = new Quaternion().setFromAxisAngle(Y, r[2] * RAD * k), b = new Quaternion().setFromAxisAngle(X, r[0] * RAD * k), c = new Quaternion().setFromAxisAngle(Z, -r[1] * RAD * k);
+  return out.copy(a).multiply(b).multiply(c);
+};
+export const mix3 = (a: V3, b: V3, w: number): V3 => [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w];
+const unit = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+/** Part of the way from one way of standing to another. */
+export function blend3(a: Joints3, b: Joints3, w: number): Joints3 {
+  if (w <= 0) return a;
+  if (w >= 1) return b;
+  const arm = (p: Arm3, q: Arm3): Arm3 => ({ u: unit(mix3(p.u, q.u, w)), f: unit(mix3(p.f, q.f, w)), h: unit(mix3(p.h, q.h, w)) });
+  const leg = (p: Leg3, q: Leg3): Leg3 => ({ at: mix3(p.at, q.at, w), hint: mix3(p.hint, q.hint, w), pitch: p.pitch + (q.pitch - p.pitch) * w, turn: p.turn + (q.turn - p.turn) * w });
+  const curl = (p: ArrayLike<number>, q: ArrayLike<number>) => Array.from(p, (x, i) => x + ((q[i] ?? x) - x) * w);
+  return {
+    pelvis: mix3(a.pelvis, b.pelvis, w), pelvisRot: mix3(a.pelvisRot, b.pelvisRot, w), chestRot: mix3(a.chestRot, b.chestRot, w), headRot: mix3(a.headRot, b.headRot, w),
+    arms: [arm(a.arms[0], b.arms[0]), arm(a.arms[1], b.arms[1])], legs: [leg(a.legs[0], b.legs[0]), leg(a.legs[1], b.legs[1])],
+    shrug: a.shrug + (b.shrug - a.shrug) * w, fingers: [curl(a.fingers[0], b.fingers[0]), curl(a.fingers[1], b.fingers[1])], squash: a.squash + (b.squash - a.squash) * w,
+  };
+}
+
+/** one place to draw for everybody: a model is drawn, and the picture handed on */
+let shared: { r: WebGLRenderer; canvas: HTMLCanvasElement } | null = null;
+const renderer = () => {
+  if (shared) return shared;
+  const canvas = document.createElement("canvas"), r = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "low-power" });
+  r.outputColorSpace = SRGBColorSpace;
+  r.setClearColor(0, 0);
+  return (shared = { r, canvas });
+};
+
+const NAMES = ["Hips", "Spine02", "Spine01", "Spine", "neck", "Head", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "RightShoulder", "RightArm", "RightForeArm", "RightHand", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"] as const;
+type Name = (typeof NAMES)[number];
+/** the bone each one points along */
+const NEXT: Partial<Record<Name, string>> = { LeftArm: "LeftForeArm", LeftForeArm: "LeftHand", LeftHand: "LeftHand_End", RightArm: "RightForeArm", RightForeArm: "RightHand", RightHand: "RightHand_End", LeftUpLeg: "LeftLeg", LeftLeg: "LeftFoot", RightUpLeg: "RightLeg", RightLeg: "RightFoot" };
+
+interface Part { bone: Bone; parent: Name | null; restQ: Quaternion; restP: Vector3; restWQ: Quaternion; restWP: Vector3; axis: Vector3; q: Quaternion; p: Vector3 }
+
+export class Solid {
+  private scene = new Scene();
+  private cam = new OrthographicCamera();
+  private root: Object3D;
+  private part = {} as Record<Name, Part>;
+  /** metres to a painting pixel: her legs are as long here as they are painted */
+  readonly k: number;
+  readonly tall: number;
+  private thigh: number;
+  private shin: number;
+  /** the picture of her: its size, and where in it the floor under her middle is */
+  frame = { w: 2, h: 2, x: 1, y: 1 };
+  private mesh: SkinnedMesh | null = null;
+  private fingersOf: Fingers | null = null;
+
+  /** where her painted face lies on this head: the point between her eyes (as she stands at rest), and metres to a painting pixel there */
+  face: { at: V3; k: number } | null = null;
+  static async load(url: string, paintedLeg: number): Promise<Solid> {
+    const [g, more] = await Promise.all([new GLTFLoader().loadAsync(url), fetch(url.replace(/\.glb$/, ".json")).then((r) => (r.ok ? r.json() : null), () => null)]);
+    const so = new Solid(g.scene, paintedLeg);
+    so.face = more?.face ?? null;
+    return so;
+  }
+  /**
+   * Her head as the eye sees it now, for the face that is painted on it: where the point between her eyes is in the
+   * picture, how many picture pixels a painting pixel is there, how the head is turned (a painting's x, y and depth
+   * toward you, turned), how much it faces you, and whether a hand is before it.
+   */
+  plate(scale: number) {
+    const f = this.face;
+    if (!f) return null;
+    const h = this.part.Head, local = new Vector3(...f.at).sub(h.restWP).applyQuaternion(h.restWQ.clone().invert());
+    const view = new Matrix4().copy(this.cam.matrixWorldInverse).multiply(new Matrix4().makeRotationY(this.root.rotation.y));
+    const at = local.clone().applyQuaternion(h.q).add(h.p), seen = at.clone().applyMatrix4(view);
+    const r = new Matrix4().extractRotation(view).multiply(new Matrix4().makeRotationFromQuaternion(h.q.clone().multiply(h.restWQ.clone().invert()))).elements;
+    const ppm = scale / this.k, p = seen.clone().applyMatrix4(this.cam.projectionMatrix);
+    let hidden = false;
+    for (const n of ["LeftHand", "RightHand"] as const) {
+      const b = this.part[n], w = b.p.clone().add(new Vector3(0, 0.06, 0).applyQuaternion(b.q)).applyMatrix4(view);
+      if (Math.hypot(w.x - seen.x, w.y - (seen.y - 0.03)) < 0.13 && w.z > seen.z - 0.05) hidden = true;
+    }
+    // painting: x to the right, y down, depth away from you. The model: x to the right, y up, z toward you
+    const R = [r[0], -r[4], -r[8], -r[1], r[5], r[9]];
+    return { x: (p.x * 0.5 + 0.5) * this.frame.w, y: (0.5 - p.y * 0.5) * this.frame.h, k: f.k * ppm, R, facing: r[10], hidden };
+  }
+
+  constructor(model: Object3D, paintedLeg: number) {
+    this.root = model;
+    this.scene.add(model);
+    // her paintings carry their own light and shade: here she is lit evenly, with only a little from one side to round her
+    this.scene.add(new HemisphereLight(0xffffff, 0xb9b0c8, 2.75));
+    const sun = new DirectionalLight(0xfff4e6, 0.75);
+    sun.position.set(-1.2, 2.2, 3);
+    this.scene.add(sun);
+    model.updateMatrixWorld(true);
+    const bones: Record<string, Object3D> = {};
+    model.traverse((o) => {
+      bones[o.name] = o;
+      if ((o as SkinnedMesh).isSkinnedMesh) this.mesh = o as SkinnedMesh;
+      if ((o as Mesh).isMesh) {
+        const m = (o as Mesh).material as MeshStandardMaterial;
+        m.roughness = 0.82; m.metalness = 0;
+        (o as Mesh).frustumCulled = false;
+      }
+    });
+    for (const n of NAMES) {
+      const b = bones[n] as Bone, parent = (NAMES as readonly string[]).includes(b.parent?.name ?? "") ? (b.parent!.name as Name) : null;
+      const restWQ = b.getWorldQuaternion(new Quaternion()), restWP = b.getWorldPosition(new Vector3());
+      const next = NEXT[n] ? bones[NEXT[n]!] : null, axis = next ? next.getWorldPosition(new Vector3()).sub(restWP).normalize().applyQuaternion(restWQ.clone().invert()) : new Vector3(0, 1, 0);
+      this.part[n] = { bone: b, parent, restQ: b.quaternion.clone(), restP: b.position.clone(), restWQ, restWP, axis, q: restWQ.clone(), p: restWP.clone() };
+    }
+    // a bone's place among the named ones (the armature above them stands still)
+    for (const n of NAMES) if (!this.part[n].parent) (this.part[n].restP = this.part[n].restWP.clone()), (this.part[n].restQ = this.part[n].restWQ.clone());
+    const P = this.part;
+    this.thigh = P.LeftUpLeg.restWP.distanceTo(P.LeftLeg.restWP);
+    this.shin = P.LeftLeg.restWP.distanceTo(P.LeftFoot.restWP);
+    this.k = (this.thigh + this.shin) / paintedLeg;
+    this.tall = (bones.head_end ?? bones.Head).getWorldPosition(new Vector3()).y;
+    if (this.mesh) this.fingersOf = Fingers.make(this.mesh, bones);
+  }
+
+  /** what the bone would be if it only went along with the one above it */
+  private carried(n: Name, out: Quaternion) {
+    const b = this.part[n];
+    return b.parent ? out.copy(this.part[b.parent].q).multiply(b.restQ) : out.copy(b.restQ);
+  }
+  private put(n: Name, world: Quaternion) {
+    const b = this.part[n];
+    b.q.copy(world);
+    if (b.parent) {
+      const up = this.part[b.parent];
+      b.bone.quaternion.copy(up.q).invert().multiply(world);
+      b.p.copy(b.restP).applyQuaternion(up.q).add(up.p);
+    } else b.bone.quaternion.copy(world);
+  }
+  /**
+   * Turn a bone the shortest way so that it points there; and round itself so that its joint bends the way such a
+   * joint does: an elbow brings the forearm forward, a knee takes the shin back (`bends`, as she stands at rest).
+   */
+  private aim(n: Name, to: Vector3, then?: Vector3, bends?: Vector3, much = 1) {
+    const b = this.part[n], q = this.carried(n, new Quaternion()), now = b.axis.clone().applyQuaternion(q);
+    q.premultiply(new Quaternion().setFromUnitVectors(now, to));
+    if (then && bends) {
+      const was = bends.clone().applyQuaternion(b.restWQ.clone().invert()).applyQuaternion(q);
+      const a = was.addScaledVector(to, -was.dot(to)), d = then.clone().addScaledVector(to, -then.dot(to)), la = a.length(), ld = d.length();
+      if (la > 1e-4 && ld > 1e-4) {
+        const ang = Math.atan2(new Vector3().crossVectors(a, d).dot(to), a.dot(d)), sure = Math.min(1, ld / 0.35) * much;
+        q.premultiply(new Quaternion().setFromAxisAngle(to, ang * sure * sure * (3 - 2 * sure)));
+      }
+    }
+    this.put(n, q);
+  }
+
+  /** Put her bones where her joints should be. */
+  pose(j: Joints3) {
+    const P = this.part, k = this.k;
+    const qp = turned(j.pelvisRot), qc = turned(j.chestRot), qh = turned(j.headRot);
+    const hips = P.Hips;
+    hips.p.set(hips.restWP.x + j.pelvis[0] * k, hips.restWP.y + j.pelvis[1] * k, hips.restWP.z + j.pelvis[2] * k);
+    hips.q.copy(qp).multiply(hips.restWQ);
+    hips.bone.quaternion.copy(hips.q);
+    hips.bone.position.copy(hips.p);
+    const sp = (n: Name, w: number) => this.put(n, new Quaternion().copy(qp).slerp(qc, w).multiply(P[n].restWQ));
+    sp("Spine02", 0.34); sp("Spine01", 0.67); sp("Spine", 1);
+    this.put("neck", new Quaternion().copy(qc).multiply(turned(j.headRot, 0.4)).multiply(P.neck.restWQ));
+    this.put("Head", new Quaternion().copy(qc).multiply(qh).multiply(P.Head.restWQ));
+    const v = (a: V3) => new Vector3(a[0], a[1], a[2]).normalize();
+    for (const [i, side] of [[0, "Right"], [1, "Left"]] as const) {
+      const a = j.arms[i], sd = i ? 1 : -1, u = v(a.u).applyQuaternion(qc), f = v(a.f).applyQuaternion(qc), h = v(a.h).applyQuaternion(qc);
+      // a shoulder goes up with its arm, and with a shrug
+      const lift = Math.max(0, a.u[1] + 0.25) * 16 + j.shrug * 13;
+      this.put(`${side}Shoulder` as Name, new Quaternion().copy(qc).multiply(new Quaternion().setFromAxisAngle(Z, sd * lift * RAD)).multiply(P[`${side}Shoulder` as Name].restWQ));
+      this.aim(`${side}Arm` as Name, u, f, FORWARD, 0.85);
+      this.aim(`${side}ForeArm` as Name, f);
+      this.aim(`${side}Hand` as Name, h);
+    }
+    for (const [i, side] of [[0, "Right"], [1, "Left"]] as const) {
+      const l = j.legs[i], up = `${side}UpLeg` as Name, lo = `${side}Leg` as Name, ft = `${side}Foot` as Name, toe = `${side}ToeBase` as Name;
+      const hip = P[up].restP.clone().applyQuaternion(hips.q).add(hips.p), to = P[ft].restWP.clone().add(new Vector3(l.at[0] * k, l.at[1] * k, l.at[2] * k));
+      const d = to.clone().sub(hip), far = this.thigh + this.shin;
+      let len = d.length();
+      // a leg is as long as it is: further than that the foot leaves its mark
+      if (len > far * 0.9995) d.multiplyScalar((far * 0.9995) / len), (len = far * 0.9995);
+      if (len < Math.abs(this.thigh - this.shin) + 0.01) d.setLength((len = Math.abs(this.thigh - this.shin) + 0.01));
+      const along = d.clone().normalize(), a = (this.thigh * this.thigh - this.shin * this.shin + len * len) / (2 * len), high = Math.sqrt(Math.max(0, this.thigh * this.thigh - a * a));
+      const bend = new Vector3(l.hint[0], l.hint[1], l.hint[2]);
+      bend.addScaledVector(along, -bend.dot(along));
+      if (bend.lengthSq() < 1e-6) bend.set(0, 0, 1).addScaledVector(along, -along.z);
+      bend.normalize();
+      const knee = hip.clone().addScaledVector(along, a).addScaledVector(bend, high), ankle = hip.clone().add(d);
+      const t1 = knee.clone().sub(hip).normalize(), t2 = ankle.clone().sub(knee).normalize();
+      this.aim(up, t1, t2, BACKWARD);
+      this.aim(lo, t2);
+      // a foot lies as it is told, whatever the shin does
+      this.put(ft, new Quaternion().setFromAxisAngle(Y, l.turn * RAD).multiply(new Quaternion().setFromAxisAngle(X, l.pitch * RAD)).multiply(P[ft].restWQ));
+      this.put(toe, this.carried(toe, new Quaternion()));
+    }
+    this.fingersOf?.curl(j.fingers);
+    this.root.scale.set(1 - j.squash * 0.6, 1 + j.squash, 1 - j.squash * 0.6);
+  }
+
+  /**
+   * Draw her, turned this far (degrees; 90 looks to your right), at so many screen pixels to a painting pixel.
+   * The picture is on the shared canvas until the next one is drawn.
+   */
+  draw(yaw: number, scale: number): HTMLCanvasElement {
+    const { r, canvas } = renderer(), ppm = scale / this.k, wide = this.tall * 2.5, high = this.tall * 1.5, under = this.tall * 0.14;
+    const w = Math.ceil(wide * ppm), h = Math.ceil(high * ppm);
+    if (canvas.width !== w || canvas.height !== h) r.setSize(w, h, false);
+    const c = this.cam;
+    c.left = -wide / 2; c.right = wide / 2; c.top = high - under; c.bottom = -under; c.near = -10; c.far = 10;
+    // from a little above, the way one looks at somebody standing on a desk
+    c.position.set(0, 0, 0);
+    c.rotation.set(-4 * RAD, 0, 0);
+    c.updateProjectionMatrix();
+    this.root.rotation.y = yaw * RAD;
+    r.render(this.scene, c);
+    this.frame = { w, h, x: w / 2, y: h - under * ppm };
+    return canvas;
+  }
+
+  /** where a point of her is in that picture: a bone, and a little way from it in the bone's own measure */
+  spot(n: Name, off?: V3): [number, number] {
+    const b = this.part[n], p = b.p.clone();
+    if (off) p.add(new Vector3(...off).applyQuaternion(b.q));
+    p.applyMatrix4(new Matrix4().makeRotationY(this.root.rotation.y)).applyMatrix4(this.cam.matrixWorldInverse).applyMatrix4(this.cam.projectionMatrix);
+    return [(p.x * 0.5 + 0.5) * this.frame.w, (0.5 - p.y * 0.5) * this.frame.h];
+  }
+  get texture(): Texture | null {
+    return (this.mesh?.material as MeshStandardMaterial | undefined)?.map ?? null;
+  }
+  get skinned() {
+    return this.mesh;
+  }
+}
+
+/**
+ * Fingers. The model comes with a hand in one piece, so each hand gets its own joints here: the points of the
+ * hand are sorted into thumb and four fingers by where they lie across the palm, and every finger gets three
+ * joints along its length. Closing a hand then rolls each finger up from its knuckle to its tip.
+ */
+export class Fingers {
+  private bones: [Bone[][], Bone[][]] = [[], []];
+  private axes: [Vector3[], Vector3[]] = [[], []];
+  static make(mesh: SkinnedMesh, bones: Record<string, Object3D>): Fingers | null {
+    try {
+      return new Fingers(mesh, bones);
+    } catch {
+      return null;
+    }
+  }
+  constructor(mesh: SkinnedMesh, all: Record<string, Object3D>) {
+    const g = mesh.geometry, pos = g.getAttribute("position") as BufferAttribute, si = g.getAttribute("skinIndex") as BufferAttribute, sw = g.getAttribute("skinWeight") as BufferAttribute, sk = mesh.skeleton;
+    const index = new Uint16Array(si.count * 4), weight = new Float32Array(sw.count * 4);
+    for (let i = 0; i < si.count; i++) for (let c = 0; c < 4; c++) (index[i * 4 + c] = si.getComponent(i, c)), (weight[i * 4 + c] = sw.getComponent(i, c));
+    const toWorld = mesh.matrixWorld;
+    ["Right", "Left"].forEach((side, s) => {
+      const hand = all[`${side}Hand`] as Bone, fore = all[`${side}ForeArm`] as Bone, hi = sk.bones.indexOf(hand);
+      const wp = hand.getWorldPosition(new Vector3()), along = wp.clone().sub(fore.getWorldPosition(new Vector3())).normalize();
+      // the points that belong to the hand, as the hand lies: along it, across it, through it
+      const mine: number[] = [], P: Vector3[] = [];
+      for (let i = 0; i < pos.count; i++) {
+        let w = 0;
+        for (let c = 0; c < 4; c++) if (index[i * 4 + c] === hi) w += weight[i * 4 + c];
+        if (w < 0.5) continue;
+        mine.push(i);
+        P.push(new Vector3().fromBufferAttribute(pos, i).applyMatrix4(toWorld).sub(wp));
+      }
+      if (mine.length < 200) throw new Error("no hand");
+      // across the palm: the direction, square to the arm, in which the hand is widest
+      let best = new Vector3(), most = 0;
+      for (let a = 0; a < 180; a += 5) {
+        const ref = Math.abs(along.y) < 0.9 ? Y : X, e1 = new Vector3().crossVectors(along, ref).normalize(), e2 = new Vector3().crossVectors(along, e1), d = e1.clone().multiplyScalar(Math.cos(a * RAD)).addScaledVector(e2, Math.sin(a * RAD));
+        let lo = 1e9, hiV = -1e9;
+        for (const p of P) { const x = p.dot(d); if (x < lo) lo = x; if (x > hiV) hiV = x; }
+        if (hiV - lo > most) (most = hiV - lo), (best = d);
+      }
+      const across = best, through = new Vector3().crossVectors(along, across).normalize();
+      const L = Math.max(...P.map((p) => p.dot(along)));
+      // fingers start where the hand stops being one piece: past the middle of its length
+      const knuckle = L * 0.5, tips = P.map((p, i) => ({ i, t: p.dot(along), x: p.dot(across) })).filter((p) => p.t > knuckle * 1.25);
+      if (tips.length < 60) throw new Error("no fingers");
+      // four fingers side by side: four clusters across the palm
+      const xs = tips.map((p) => p.x).sort((a, b) => a - b), lo = xs[Math.floor(xs.length * 0.02)], hiX = xs[Math.floor(xs.length * 0.98)];
+      let centres = [0.125, 0.375, 0.625, 0.875].map((f) => lo + (hiX - lo) * f);
+      for (let it = 0; it < 12; it++) {
+        const sum = [0, 0, 0, 0], n = [0, 0, 0, 0];
+        for (const p of tips) { let b = 0; for (let c = 1; c < 4; c++) if (Math.abs(p.x - centres[c]) < Math.abs(p.x - centres[b])) b = c; sum[b] += p.x; n[b]++; }
+        centres = centres.map((c, i) => (n[i] ? sum[i] / n[i] : c));
+      }
+      // the thumb leaves the hand early and to one side: the side on which points lie far out before the knuckles
+      const early = P.map((p) => ({ t: p.dot(along), x: p.dot(across) })).filter((p) => p.t > knuckle * 0.3 && p.t < knuckle * 0.95);
+      const left = Math.min(...early.map((p) => p.x)) - centres[0], right = Math.max(...early.map((p) => p.x)) - centres[3];
+      const thumbSide = Math.abs(left) > Math.abs(right) ? -1 : 1;
+      const edge = thumbSide < 0 ? centres[0] - (centres[1] - centres[0]) * 0.75 : centres[3] + (centres[3] - centres[2]) * 0.75;
+      // joints: every finger bends round the line across the palm, at its knuckle and twice more on the way to its tip
+      const made: Bone[][] = [], inv = sk.boneInverses, handInvW = hand.getWorldQuaternion(new Quaternion()).invert();
+      const bend = across.clone().multiplyScalar(-thumbSide * (s ? 1 : -1));
+      const cuts = (len: number) => [knuckle, knuckle + (len - knuckle) * 0.42, knuckle + (len - knuckle) * 0.72];
+      const lens = [0, 1, 2, 3].map((f) => Math.max(...tips.filter((p) => Math.abs(p.x - centres[f]) < (centres[1] - centres[0]) * 0.5).map((p) => p.t), knuckle * 1.5));
+      const add = (at: Vector3, parent: Bone) => {
+        const b = new Bone();
+        parent.add(b);
+        b.position.copy(parent.worldToLocal(at.clone()));
+        b.updateMatrixWorld(true);
+        sk.bones.push(b);
+        inv.push(b.matrixWorld.clone().invert());
+        return b;
+      };
+      for (let f = 0; f < 4; f++) {
+        let parent: Bone = hand;
+        const row: Bone[] = [];
+        for (const t of cuts(lens[f])) row.push((parent = add(wp.clone().addScaledVector(along, t).addScaledVector(across, centres[f]), parent)));
+        made.push(row);
+      }
+      // the thumb: from the heel of the hand out to its side
+      const thumbAt = wp.clone().addScaledVector(along, knuckle * 0.35).addScaledVector(across, (thumbSide < 0 ? centres[0] : centres[3]) + thumbSide * (centres[1] - centres[0]) * 0.2);
+      const t1 = add(thumbAt, hand), t2 = add(thumbAt.clone().addScaledVector(along, knuckle * 0.5).addScaledVector(across, thumbSide * (centres[1] - centres[0]) * 0.9), t1);
+      made.push([t1, t2]);
+      // every point of the hand goes with the joints of its finger, softly from one to the next
+      const soft = (L - knuckle) * 0.07, half = (centres[1] - centres[0]) * 0.5;
+      mine.forEach((vi, n) => {
+        const p = P[n], t = p.dot(along), x = p.dot(across);
+        const isThumb = thumbSide < 0 ? x < edge + (knuckle - t) * 0.2 : x > edge - (knuckle - t) * 0.2;
+        const put = (pairs: [Bone, number][]) => {
+          const live = pairs.filter((q) => q[1] > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = live.reduce((s2, q) => s2 + q[1], 0) || 1;
+          for (let c = 0; c < 4; c++) (index[vi * 4 + c] = live[c] ? sk.bones.indexOf(live[c][0]) : 0), (weight[vi * 4 + c] = live[c] ? live[c][1] / sum : 0);
+        };
+        const ramp = (a: number, v: number) => Math.min(1, Math.max(0, (v - a) / (2 * soft) + 0.5));
+        if (isThumb && t > knuckle * 0.2 && t < knuckle * 1.5) {
+          const far = (thumbSide < 0 ? edge - x : x - edge) / (half * 2), w2 = Math.min(1, Math.max(0, far - 0.5)), w1 = Math.min(1, Math.max(0, (far + 0.4) / 0.8)) * (1 - w2);
+          return put([[hand, 1 - w1 - w2], [t1, w1], [t2, w2]]);
+        }
+        if (t < knuckle - soft) return;
+        let f = 0;
+        for (let c = 1; c < 4; c++) if (Math.abs(x - centres[c]) < Math.abs(x - centres[f])) f = c;
+        const c3 = cuts(lens[f]), a = ramp(c3[0], t), b = ramp(c3[1], t), c = ramp(c3[2], t);
+        put([[hand, 1 - a], [made[f][0], a * (1 - b)], [made[f][1], b * (1 - c)], [made[f][2], c]]);
+      });
+      this.bones[s] = made;
+      this.order[s] = thumbSide < 0 ? [0, 1, 2, 3] : [3, 2, 1, 0];
+      this.thumbWay[s] = thumbSide;
+      // bending is round the line across the palm, as each joint sees it
+      this.axes[s] = [bend.clone().applyQuaternion(handInvW).normalize(), through.clone().applyQuaternion(handInvW).normalize()];
+    });
+    g.setAttribute("skinIndex", new BufferAttribute(index, 4));
+    g.setAttribute("skinWeight", new BufferAttribute(weight, 4));
+    sk.boneMatrices = new Float32Array(sk.bones.length * 16);
+    sk.boneTexture?.dispose();
+    sk.boneTexture = null;
+    sk.init?.();
+    this.sign = [1, 1];
+  }
+  /** which way a hand closes: toward its palm. Found by trying (the palm is the hollow side). */
+  sign: [number, number];
+  /** Bend each hand's fingers: for each finger from the thumb, its first joint, its others, and how far it leans (degrees). */
+  curl(c: [ArrayLike<number>, ArrayLike<number>]) {
+    for (const s of [0, 1] as const) {
+      const row = this.bones[s], ax = this.axes[s], a = c[s], k = this.sign[s] * RAD;
+      if (!row.length || !a) continue;
+      for (let f = 1; f < 5; f++) {
+        const b = row[this.order[s][f - 1]];
+        b[0].quaternion.setFromAxisAngle(ax[0], a[f * 3] * k);
+        b[1].quaternion.setFromAxisAngle(ax[0], a[f * 3 + 1] * k);
+        b[2].quaternion.setFromAxisAngle(ax[0], a[f * 3 + 1] * 0.7 * k);
+      }
+      row[4][0].quaternion.setFromAxisAngle(ax[1], (a[2] - 10) * this.thumbWay[s] * this.lean[s] * RAD).multiply(new Quaternion().setFromAxisAngle(ax[0], a[0] * 0.6 * k));
+      row[4][1].quaternion.setFromAxisAngle(ax[0], a[1] * 0.8 * k);
+    }
+  }
+  lean: [number, number] = [1, 1];
+  /** index, middle, ring, little: which cluster each is, counted across the palm from the thumb's side */
+  order: [number[], number[]] = [[0, 1, 2, 3], [0, 1, 2, 3]];
+  thumbWay: [number, number] = [1, 1];
+}

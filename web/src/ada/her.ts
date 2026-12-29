@@ -11,6 +11,7 @@ import { cuff, farLie, Hand, HandForm, lieOf, type HandLike, type V3 } from "./f
 import { mouthAt, type Track } from "./speech";
 import { ADA, heightOn, type Build, type P } from "./build";
 import { LAP_GRIP, SIDE_GRIP, THINGS, THINGS_SIZE, type Grip } from "./things";
+import { blend3, type Arm3, type Joints3, type Leg3, type Solid } from "./solid";
 
 const PI = Math.PI, rad = (d: number) => (d * PI) / 180;
 /** where the ground is on the painting, and how tall she stands above it */
@@ -311,8 +312,17 @@ export class Her {
     }
   }
 
+  /** her body in space, when it has been loaded: then she is drawn from it, and not from her paintings */
+  solid: Solid | null = null;
+  /** which of the painter's pictures is the one of her body */
+  static readonly SOLID = 4;
+  private slab = patch(0, 0, 1, 1, [0, 0, 1, 1], 1, 1);
+  private spin = new Spring(0, 70, 15);
+  private faceOn = 1;
+  private spun = false;
   /** Draw her standing at (x, floor) in the window's own pixels. Returns true when her face was repainted. */
   draw(p: Painter, x: number, floor: number, dt: number): boolean {
+    if (this.solid) return this.drawSolid(p, x, floor, dt);
     const { view, flip, thin } = this.side(), s = this.scale, { F, mid: MID, neckT, face: C } = this.b, Y = this.y;
     // seen from behind, what is left and right changes places
     const back = view === "B" && !!this.m.torsoB, q = back ? behind(this.pose) : this.pose;
@@ -529,6 +539,184 @@ export class Her {
       h.ease(busy ?? (typeof this.way === "string" ? { loose: 1 - k, [this.way]: k } : { loose: 1 - k, ...Object.fromEntries(Object.entries(this.way).map(([n, x]) => [n, x! * k])) }), dt, w.sweep, busy ? 130 : 60, curl);
     });
   }
+  /** Her joints in space, read from the same pose she is painted from when she faces you (or shows her back). */
+  private front3(q: Pose): Joints3 {
+    const { F } = this.b, P = this.palms;
+    const arm = (sd: 1 | -1, S: number, E: number, H: number, U: number, V: number, z: number, f: number, sh: P, el: P, wr: P): Arm3 => {
+      const a = rad(S) * sd, b = a + rad(E) * sd, c = b + rad(H) * sd, front = clamp(f);
+      const on = (ang: number, p: P, r: P, len: number, depth: number): [number, number, number] => {
+        const l = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1, x = (r[0] - p[0]) / l, y = (r[1] - p[1]) / l, co = Math.cos(ang), si = Math.sin(ang);
+        return [(co * x - si * y) * len, -(si * x + co * y) * len, depth];
+      };
+      const lu = clamp(1 + U, 0.2, 1), lf = clamp(1 + V, 0.15, 1);
+      // an arm seen shorter comes toward you (or, with the forearm pointing away, goes back)
+      let zu = Math.sqrt(1 - lu * lu) * clamp(1 + Math.min(0, z) * 2.2 + front, -1, 1), zf = Math.abs(z) > 0.001 ? z : Math.sqrt(1 - lf * lf);
+      // held before her, an arm is before her: it doesn't pass through her body
+      zu += front * Math.max(0, 0.22 - zu); zf += front * Math.max(0, 0.5 - zf);
+      // hanging, an arm hangs a little away from her, and a little before her
+      const hang = step(0.8, 0.97, Math.cos(a)) * (1 - front);
+      zu += hang * Math.max(0, 0.1 - zu); zf += hang * Math.max(0, 0.2 - zf);
+      const u = on(a, sh, el, Math.sqrt(Math.max(0.02, 1 - zu * zu)), zu), fo = on(b, el, wr, Math.sqrt(Math.max(0.02, 1 - zf * zf)), zf), h = on(c, el, wr, Math.sqrt(Math.max(0.02, 1 - zf * zf * 0.5)), zf * 0.7);
+      return { u, f: fo, h };
+    };
+    const drop = q.low + q.floor * 470 - q.up;
+    const leg = (sd: 1 | -1, h: P, a: P, lift: number, sw: number, fx: number, fy: number, jx: number, g: number): Leg3 => {
+      let x = -sd * q.wide * 16 + fx, y = q.up + lift * 60 + fy, z = 0, hint: [number, number, number] = [(-sd * Math.min(26, (q.low + lift * 60) * 0.22) + jx) / 70, 0, 1];
+      if (q.edge > 0.001) {
+        // on an edge: thighs come toward you, shins hang and swing
+        const len = 200 - Math.abs(sw) * 12;
+        x = mix(x, h[0] + q.hip - sd * 15 + sw * 22 + sd * 9 - a[0], q.edge); y = mix(y, a[1] - (h[1] + drop + 62 + len), q.edge); z = mix(z, 190, q.edge);
+      }
+      if (q.floor > 0.001) {
+        // on the floor: knees up in front of her
+        x = mix(x, q.hip - sd * 4 + sw * 5, q.floor); y = mix(y, -4, q.floor); z = mix(z, 165, q.floor); hint = [hint[0], q.floor * 1.2, 1];
+      }
+      // her legs are not as far apart as a recording's: a stance narrows, and each knee goes the way its foot stands
+      const wide = x * sd < 0 ? x * 0.62 : x;
+      return { at: [wide, y, z], hint: [hint[0] + wide / 150, hint[1], hint[2]], pitch: 0, turn: -g * 0.6 + wide * 0.12 };
+    };
+    return {
+      pelvis: [q.hip, -drop, 0], pelvisRot: [0, q.pel * 0.8, 0], chestRot: [0, q.lean + q.sho * 0.85, 0], headRot: [q.nod * 9, q.tilt, q.look * 36],
+      arms: [arm(1, q.s1, q.e1, q.h1, q.u1, q.l1, q.z1, q.f1, F.s1, F.e1, F.w1), arm(-1, q.s2, q.e2, q.h2, q.u2, q.l2, q.z2, q.f2, F.s2, F.e2, F.w2)],
+      legs: [leg(1, F.h1, F.a1, q.k1, q.sw1, q.x1, q.y1, q.i1, q.g1), leg(-1, F.h2, F.a2, q.k2, q.sw2, q.x2, q.y2, q.i2, q.g2)],
+      shrug: q.shrug, fingers: [P[0].now, P[1].now], squash: q.sq,
+    };
+  }
+  /** The same from the pose she is painted from when seen from the side: walking, sitting, leaning back. */
+  private side3(q: Pose): Joints3 {
+    const w = q.walk, ph = this.phase, { D } = this.b, W = this.walk, P = this.palms;
+    const TH = Math.hypot(D.knee[0] - D.hip[0], D.knee[1] - D.hip[1]), SH = Math.hypot(D.ankle[0] - D.knee[0], D.ankle[1] - D.knee[1]);
+    const sit = q.floor, bag = clamp(q.bag, 0, 1.15), resting = Math.max(sit, bag);
+    const real = (what: Exclude<keyof Walk, "stride">, f = ph) => at_(W[what], f);
+    const down = ([x, y]: P, l: number, a: number): P => [x - Math.sin(a) * l, y + Math.cos(a) * l], lies = (a: P, b: P) => Math.atan2(a[0] - b[0], b[1] - a[1]);
+    const leg = (f: number, back: number) => {
+      const lean = back / (TH + SH), th = mix(lies(D.hip, D.knee) - lean, rad(-real("hip", f)), w), sh = mix(lies(D.knee, D.ankle) - lean, rad(real("knee", f) - real("hip", f)), w), ft = w * rad(real("knee", f) - real("hip", f) - real("ankle", f));
+      const hp: P = [D.hip[0] + w * real("px", f), D.hip[1] + w * real("py", f)], kn = down(hp, TH, th), an = down(kn, SH, sh), c = Math.cos(ft), n = Math.sin(ft);
+      const under = ([x, y]: P): P => [an[0] + (x - D.ankle[0]) * c - (y - D.ankle[1]) * n, an[1] + (x - D.ankle[0]) * n + (y - D.ankle[1]) * c];
+      return { hp, an, ft, low: Math.max(under(D.heel)[1], under(D.ball)[1]) };
+    };
+    const one = leg(ph, 10), two = leg(ph + 0.5, -14);
+    const drop = (1 - resting) * (D.ball[1] - Math.max(one.low, two.low));
+    const px = q.hip - bag * 300, py = q.low + drop - q.up + sit * 452 + bag * 262, pitch = q.bend * 0.25 + w * 1.5 - bag * 30;
+    const legs = (near: boolean, f: typeof one, back: number): Leg3 => {
+      const [fx, fy, g] = near ? [q.x1, q.y1, q.g1] : [q.x2, q.y2, q.g2];
+      let an: P = [f.an[0] + q.hip, f.an[1] + drop + q.low - q.up], ft = f.ft, hint: [number, number, number] = [0, 0, 1];
+      if (resting > 0.01 || q.low > 1 || q.free > 0.01) {
+        an = [D.ankle[0] + back + fx, D.ankle[1] - q.up - fy];
+        if (sit > 0.01) (an = [mix(an[0], D.hip[0] + 392 - back * 2.2, sit), mix(an[1], D.ankle[1] + 32 - Math.abs(back) * 0.2, sit)]), (hint = [0, sit * 2, 1]);
+        const t = near ? Math.max(0, q.tap) : 0;
+        if (bag > 0.01) (an = [mix(an[0], D.ankle[0] + (near ? 66 : 4), bag), mix(an[1], D.ankle[1] - t * 6, bag)]), (hint = [0, Math.max(hint[1], bag * 1.5), 1]);
+        ft = rad(g - 78 * sit - (near ? 13 * Math.max(0, q.tap) + 3 : 0) * bag);
+      }
+      // on the painting she looks to the right: that way is forward, and down the page is down
+      return { at: [0, -(an[1] - D.ankle[1]), an[0] - D.ankle[0] - back * (1 - w) * (1 - resting)], hint, pitch: (ft / PI) * 180, turn: 0 };
+    };
+    const arms = (first: boolean, s: number, e: number, h: number): Arm3 => {
+      const f = q.free;
+      if (f > 0) (s = mix(s, -(first ? q.s1 : q.s2), f)), (e = mix(e, -(first ? q.e1 : q.e2), f)), (h *= 1 - f);
+      const a0 = lies(D.sh, D.el), b0 = lies(D.el, D.wr), out = first ? -0.1 : 0.1;
+      const dir = (a: number): [number, number, number] => [out, -Math.cos(a), -Math.sin(a)];
+      return { u: dir(-a0 + rad(s)), f: dir(-b0 + rad(s + e)), h: dir(-b0 + rad(s + e + h)) };
+    };
+    const chest = pitch + w * (2.2 + real("lean")) + q.lean + q.bend - bag * 9, head = q.tilt - w * (2.6 - real("head") * 0.7) - q.bend * 0.55 + bag * 21 + q.nod * 8;
+    return {
+      pelvis: [0, -py - (w * (real("py", ph) + real("py", ph + 0.5))) / 2, px + (w * (real("px", ph) + real("px", ph + 0.5))) / 2], pelvisRot: [pitch, 0, 0], chestRot: [chest, 0, w * real("sn") * 0.22], headRot: [head, 0, q.look * 30 - w * real("sn") * 0.2],
+      arms: [arms(true, mix(2, real("sn") * 1.15, w) - q.reach * 62 + sit * 30 * (1 - q.reach) - bag * q.s1, mix(-6, real("en"), w) - q.reach * 12 - sit * 12 * (1 - q.reach) - bag * q.e1, real("sn", ph - 0.09) * 0.3 * w + sit * 26 * (1 - q.reach) - bag * q.h1),
+        arms(false, mix(-3, real("sx") * 1.15, w) + sit * 26 - bag * q.s2, mix(-9, real("ex"), w) - sit * 10 - bag * q.e2, real("sx", ph - 0.09) * 0.3 * w - bag * q.h2)],
+      legs: [legs(true, one, 10), legs(false, two, -14)],
+      shrug: q.shrug, fingers: [P[0].now, P[1].now], squash: q.sq,
+    };
+  }
+  /** her left for her right: what the side view shows nearest is the other side of her when she looks the other way */
+  private static mirror3(j: Joints3): Joints3 {
+    const fx = (v: [number, number, number]): [number, number, number] => [-v[0], v[1], v[2]], ro = (v: [number, number, number]): [number, number, number] => [v[0], -v[1], -v[2]];
+    const arm = (a: Arm3): Arm3 => ({ u: fx(a.u), f: fx(a.f), h: fx(a.h) }), leg = (l: Leg3): Leg3 => ({ at: fx(l.at), hint: fx(l.hint), pitch: l.pitch, turn: -l.turn });
+    return { ...j, pelvis: fx(j.pelvis), pelvisRot: ro(j.pelvisRot), chestRot: ro(j.chestRot), headRot: ro(j.headRot), arms: [arm(j.arms[1]), arm(j.arms[0])], legs: [leg(j.legs[1]), leg(j.legs[0])], fingers: [j.fingers[1], j.fingers[0]] };
+  }
+  /** Where all of her is in space right now, whichever way she is turned. */
+  joints(): Joints3 {
+    let a = ((((this.yaw.x + 180) % 360) + 360) % 360) - 180;
+    const left = a < 0;
+    a = Math.abs(a);
+    // facing you or showing her back her pose is read one way, from the side another; in between she is on her way from one to the other
+    const sideways = step(24, 62, a) * (1 - step(118, 142, a));
+    let j = this.front3(this.pose);
+    if (sideways > 0.001) {
+      const s = this.side3(this.pose);
+      j = blend3(j, left ? Her.mirror3(s) : s, sideways);
+    }
+    return j;
+  }
+  /** Draw her from her body in space. */
+  private drawSolid(p: Painter, x: number, floor: number, dt: number): boolean {
+    const so = this.solid!, s = this.scale, { F, D, mid: MID } = this.b;
+    const a0 = ((((this.yaw.x + 180) % 360) + 360) % 360) - 180, a = Math.abs(a0);
+    this.view = a < 22 ? "F" : a < 66 ? "T" : a < 122 ? "S" : "B";
+    this.away = this.view === "B";
+    this.flip = this.view === "F" ? 1 : a0 < 0 ? -1 : 1;
+    if (this.talk) {
+      const at_ = this.talk.now() - this.talk.from, open = mouthAt(this.talk.track, at_ + 0.03), lm = this.look.mouth, quick = 1 - Math.exp(-dt / 0.028);
+      for (const k of ["o", "w", "r", "up", "lo", "t", "f", "p"] as const) lm[k] += (open[k] - lm[k]) * quick;
+      if (at_ > this.talk.track.dur + 0.25) this.talk = null;
+    }
+    this.fingers(dt);
+    so.pose(this.joints());
+    // she turns as a body turns: quickly, but through every angle on the way
+    if (!this.spun) this.spin.set(this.yaw.x), (this.spun = true);
+    this.spin.to(near(this.yaw.x, this.spin.x), dt);
+    const pic = so.draw(this.spin.x, s), fr = so.frame, d = this.slab;
+    p.texture(Her.SOLID, pic, false);
+    const x0 = x - fr.x, y0 = floor - fr.y;
+    d.now.set([x0, y0, x0 + fr.w, y0, x0, y0 + fr.h, x0 + fr.w, y0 + fr.h]);
+    p.add(d, ONE, 1, 1, Her.SOLID);
+    // her face: the painted one, with all it can do, laid on the head wherever that has turned to. Seen too much from
+    // the side, or behind a hand, the head shows the face it carries itself
+    const pl = so.plate(s);
+    this.faceOn += ((pl && pl.facing > 0.74 && !pl.hidden ? 1 : 0) - this.faceOn) * (dt > 0 ? 1 - Math.exp(-dt / 0.05) : 1);
+    if (pl && this.faceOn > 0.5) {
+      const F = this.b.fit?.F ?? ONE, det = F[0] * F[3] - F[1] * F[2], fs = Math.sqrt(Math.abs(det)), R = pl.R;
+      const placed = (net: Float32Array) => {
+        const ax = net[168 * 3], ay = net[168 * 3 + 1], az = net[168 * 3 + 2];
+        return (px: number, py: number, pz: number): [number, number] => {
+          // as it is painted on this figure; turned with her head round the point between her eyes; and back
+          const dx = F[0] * (px - ax) + F[2] * (py - ay), dy = F[1] * (px - ax) + F[3] * (py - ay), dz = (pz - az) * fs;
+          const X = R[0] * dx + R[1] * dy + R[2] * dz, Y = R[3] * dx + R[4] * dy + R[5] * dz;
+          return [ax + (F[3] * X - F[2] * Y) / det, ay + (-F[1] * X + F[0] * Y) / det];
+        };
+      };
+      const n = this.mask.net, a = at(F, n[168 * 3] || 362.3, n[168 * 3 + 1] || 274.7), to = mul(mul(move(x0 + pl.x, y0 + pl.y), mul(grow(pl.k, pl.k), move(-a[0], -a[1]))), F);
+      this.mask.draw(p, this.look, to, 0, 0, 0, pl.k, 3, placed);
+      if (this.m.glasses) {
+        // her glasses, flat before her eyes, turned as her head is
+        const g = this.m.glasses.pose([ONE, ONE, ONE]), turnM: M = [R[0], R[3], R[1], R[4], 0, 0];
+        p.add(g, mul(move(x0 + pl.x, y0 + pl.y), mul(grow(pl.k, pl.k), mul(turnM, move(-a[0], -a[1])))));
+      }
+    }
+    const on = (n: Parameters<Solid["spot"]>[0], off?: [number, number, number]): [number, number] => { const [u, v] = so.spot(n, off); return [x0 + u, y0 + v]; };
+    const head = on("Head", [0, 0.16, 0.02]), chest = on("Spine", [0, -0.02, 0]), hip = on("Hips"), right = on("RightHand", [0, 0.07, 0]), left = on("LeftHand", [0, 0.07, 0]);
+    // the hand that is nearer to you is the one things are done with
+    this.spots = { head, chest, hand: this.view === "S" && this.flip < 0 ? left : right, hip };
+    // where her wrists are on her painting, for what she holds
+    const root = mul(move(x, floor), mul(grow(s, s), move(-MID.F, -FLOOR))), back = (q: [number, number]): [number, number] => [(q[0] - x) / s + MID.F, (q[1] - floor) / s + FLOOR];
+    const w1 = back(on("RightHand")), w2 = back(on("LeftHand")), e1 = back(on("RightForeArm")), e2 = back(on("LeftForeArm"));
+    this.wrist(0, e1, w1, 0, dt); this.wrist(1, e2, w2, 0, dt);
+    const c = back(chest), h = back(on("Head")), chestM = move(c[0] - MID.F, c[1] - this.y(560)), headM = move(h[0] - F.neck[0], h[1] - (F.neck[1] - 60));
+    if (this.view === "S" || this.view === "T") {
+      const bag = clamp(this.pose.bag, 0, 1.15);
+      if (this.holds && bag > 0.3) {
+        const B: M[] = [], near = this.flip < 0 ? "Left" : "Right", k = back(on(`${near}UpLeg`)), wr = back(on(`${near}Hand`));
+        // on the side painting she looks to the right: a thing in her lap or her hand goes where those are now
+        B[9] = move(k[0] - D.hip[0], k[1] - D.hip[1]); B[5] = move(wr[0] - D.wr[0], wr[1] - D.wr[1] - 30);
+        this.holding(p, mul(root, grow(this.flip, 1, MID.F, 0)), B.map((m) => (m ? mul(grow(this.flip, 1, MID.F, 0), m) : m)), step(0.45, 0.95, bag));
+      }
+    } else if (this.view === "F") {
+      this.holdingFront(p, root, chestM, headM, false);
+      this.holdingFront(p, root, chestM, headM, true);
+    }
+    this.headX = head[0]; this.headY = head[1];
+    return false;
+  }
+
   /** An arm and its hand: the hand comes out of the sleeve, or stands before it when the arm points at you. */
   private arm(p: Painter, root: M, i: 0 | 1, sleeve: () => void, light = 1) {
     const w = this.wrists[i], z = w.arm[2], at: [number, number] = [w.at[0] - w.arm[0] * 7 * Math.abs(z), w.at[1] - w.arm[1] * 7 * Math.abs(z)], first = z < 0.6;

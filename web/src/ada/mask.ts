@@ -29,7 +29,7 @@ export class Mask {
   private deep: Float32Array;
   private index: Uint16Array;
   /** the net now (x, y, depth), and as you see it */
-  private net = new Float32Array(V * 3);
+  readonly net = new Float32Array(V * 3);
   private seen = new Float32Array(V * 2);
   private share: Float32Array[] = PAINTED.map(() => new Float32Array(V));
   private layer: Shaded;
@@ -85,7 +85,7 @@ export class Mask {
   }
 
   /** Lay her face down. `turned` is how far she is painted turned: 0 facing you, 1 three quarters. */
-  draw(p: Painter, l: Look, to: M, turned: 0 | 1, look: number, nod: number, scale: number, tex: number) {
+  draw(p: Painter, l: Look, to: M, turned: 0 | 1, look: number, nod: number, scale: number, tex: number, placed?: (net: Float32Array) => (x: number, y: number, z: number) => [number, number]) {
     const { net, seen, share, m } = this, L = this.lids(l, false), R = this.lids(l, true), N = PAINTED.length;
     const on: number[] = [];
     for (let n = 0; n < N; n++) if (l.top[n] + L[n] + R[n] + l.lips[n] > 0.006) on.push(n);
@@ -99,7 +99,7 @@ export class Mask {
     }
     const [tx, ty] = m.turn, cx = turned ? 1050 : 363, tuck = Math.min(1, 23 / Math.max(1, net[152 * 3 + 1] - 390));
     /** where a point of the net shows, with her head turned a little further */
-    const show = (x: number, y: number, z: number, deep: number): [number, number] => {
+    let show = (x: number, y: number, z: number, deep: number): [number, number] => {
       if (turned) z *= 1 - 0.2 * Math.max(0, deep);
       const X = turned ? tx[0] * x + tx[1] * y + tx[2] * z + tx[3] : x;
       let Y = turned ? ty[0] * x + ty[1] * y + ty[2] * z + ty[3] : y;
@@ -108,6 +108,9 @@ export class Mask {
       const d = clamp(1 - ((X - cx) / 104) ** 2) * clamp(1 - ((Y - 300) / 130) ** 2);
       return [X + look * (9 * d + 5 * Math.max(0, deep) * d), Y + nod * (7 * d + 3 * Math.max(0, deep) * d)];
     };
+    // on a head that stands in space each point of her face is put where that head has it
+    const put = placed?.(net);
+    if (put) show = (x, y, z) => put(x, y, z);
     for (let v = 0; v < V; v++) {
       const y = net[v * 3 + 1] - (l.browL * this.brow[0][v] + l.browR * this.brow[1][v]) * 6.5;
       [seen[v * 2], seen[v * 2 + 1]] = show(net[v * 3], y, net[v * 3 + 2], this.deep[v]);

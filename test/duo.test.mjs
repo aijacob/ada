@@ -361,3 +361,19 @@ test("everything she can hold has its pictures, and she knows how to hold it", (
   assert.ok(PASTIMES.filter((p) => p.where.includes("bag")).length >= 10);
   for (const [k, n] of Object.entries(NUDGES)) assert.ok((n.use ? n.use === "glass" || PASTIMES.some((p) => p.art.includes(n.use)) : n.pose) && (!n.face || FACES[n.face]), k);
 });
+
+test("bodies in space: each figure has a model with a skeleton, and a place on its head for her painted face", () => {
+  for (const who of ["ada", "mint"]) {
+    const b = readFileSync(join(root, "web/public", who, "body.glb")), len = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + len).toString("utf8"));
+    assert.equal(b.subarray(0, 4).toString(), "glTF");
+    const names = j.nodes.map((n) => n.name);
+    for (const n of ["Hips", "Spine", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightUpLeg", "RightLeg", "RightFoot"]) assert.ok(names.includes(n), `${who} has ${n}`);
+    assert.equal(j.skins.length, 1);
+    const p = j.meshes[0].primitives[0].attributes;
+    for (const a of ["POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"]) assert.ok(a in p, a);
+    assert.ok(b.length < 3.5e6, "small enough to ship");
+    const f = JSON.parse(readFileSync(join(root, "web/public", who, "body.json"), "utf8")).face;
+    // between her eyes: in the middle, high up, at the front of her head; a painting pixel is about a millimetre there
+    assert.ok(Math.abs(f.at[0]) < 0.02 && f.at[1] > 1.2 && f.at[1] < 1.6 && f.at[2] > 0.1 && f.k > 0.0009 && f.k < 0.002);
+  }
+});

@@ -5,7 +5,7 @@
  * each have their own blend. Behind the openings of the net are her eyeballs and the inside of her mouth.
  */
 import { clamp, mix, step, type M, type MaskMeta, type Painter, type Shaded } from "./gl";
-import { OPEN_MOUTH, PAINTED, type Look } from "./face";
+import { PAINTED, type Look } from "./face";
 
 const V = 468, ALL = 478, WARM: [number, number, number] = [0.2, 0.09, 0.07];
 /** a grid of points from one edge to another, with room for its colours */
@@ -35,6 +35,8 @@ export class Mask {
   private layer: Shaded;
   private eyes: { ids: [number[], number[]]; iris: [number, number]; ball: Shaded; shade: Shaded; sight: Shaded; rim: Shaded; wet: Shaded }[];
   private mouth: Shaded;
+  /** the paintings with an open mouth: something to see behind the lips */
+  private agape: number[];
   private skirt: Shaded;
   private jaw: number[];
   private drop = strip(2, 2);
@@ -66,6 +68,7 @@ export class Mask {
       return { ids, iris: [this.at[i * 3], this.at[i * 3 + 1]], ball: strip(9, 5), shade: strip(9, 3), sight: strip(2, 2), rim: strip(9, 3), wet: strip(9, 3) };
     });
     this.mouth = strip(11, 3);
+    this.agape = PAINTED.map((_, q) => q).filter((q) => m.up.some((a, i) => this.at[(q * ALL + m.low[i]) * 3 + 1] - this.at[(q * ALL + a) * 3 + 1] > 2.5));
     this.jaw = m.oval.filter((v) => this.at[v * 3 + 1] > 300);
     // the outline runs round; start it at one ear
     const cut = this.jaw.findIndex((v, i) => m.oval.indexOf(v) !== (m.oval.indexOf(this.jaw[(i + this.jaw.length - 1) % this.jaw.length]) + 1) % m.oval.length);
@@ -194,7 +197,10 @@ export class Mask {
     const drift = (seen[up[0] * 2] + seen[up[8] * 2]) / 2, z = this.net[up[4] * 3 + 2], rest = (this.at[up[0] * 3] + this.at[up[8] * 3]) / 2;
     const [x0] = show(rest, e.iris[1], z, 0.5), [x, y] = show(e.iris[0] + l.gx * 7.4, e.iris[1] + l.gy * 5, z, 0.5), r = m.iris, thin = (turned ? 0.93 : 1) * (1 - 0.1 * Math.abs(l.gx)), size = l.eyes === "dizzy" ? 1.25 : l.eyes ? 1.3 : mix(1, l.pupil, 0.7);
     const art = l.eyes ? m.extra[l.eyes] : m.extra.iris;
-    this.quad(e.sight, x + (drift - x0), y, r * size * thin, r * size, art, [squeezed, squeezed, squeezed, 1]);
+    // wide open downwards: the eye doesn't stay up under the lid, it sits in the middle of what is open
+    const hi = up[4] * 3 + 1, lo = low[4] * 3 + 1, tall0 = this.at[lo] - this.at[hi], [, y0] = show(rest, (this.at[lo] + this.at[hi]) / 2, z, 0.5);
+    const sink = Math.max(0, (seen[up[4] * 2 + 1] + seen[low[4] * 2 + 1]) / 2 - y0) * clamp((tall / tall0 - 1.1) / 0.4) * 0.85;
+    this.quad(e.sight, x + (drift - x0), y + sink, r * size * thin, r * size, art, [squeezed, squeezed, squeezed, 1]);
     p.shaded(e.sight, to, tex);
     // the lid throws its shadow on both
     const dark = 0.5 + 0.2 * clamp(lids[PAINTED.indexOf("sleepy")] + lids[PAINTED.indexOf("smug")]);
@@ -240,9 +246,9 @@ export class Mask {
     };
     lay(null, [0.16, 0.06, 0.055, 1]);
     let sum = 0;
-    for (const name of OPEN_MOUTH) {
+    for (const q of this.agape) {
       // one row of teeth, not two half seen: the painting that has most to say wins quickly
-      const q = PAINTED.indexOf(name), w = l.lips[q] ** 3;
+      const w = l.lips[q] ** 3;
       if (l.lips[q] < 0.03) continue;
       sum += w;
       const base = q * ALL * 3, uv = q * V * 2, own = up.map((a, i) => Math.abs(this.at[base + low[i] * 3 + 1] - this.at[base + a * 3 + 1])), f = this.tint[(q * V + 4) * 3];

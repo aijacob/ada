@@ -630,7 +630,7 @@ function syncVoice() {
     if (!v.buddy?.met) return setVoice({ buddy: { ...(v.buddy ?? {}), enabled: true, met: true } });
     const b = () => voice()?.buddy ?? {};
     const set = (p) => (setVoice({ buddy: { ...b(), ...p } }), buddy.reloadPack());
-    if (v.buddy?.enabled && !buddy.isOn() && origin) buddy.create({ url: () => `${origin}/buddy.html?token=${ada.token ?? buddyToken}`, pack: () => b().pack || "", pet: () => b().pet || "cat", bag: () => b().bag || "violet", bagAt: () => b().bagAt ?? 1, setBag: (p) => set(p), size: () => b().size || 1, roam: () => b().roam ?? 2, setPet: (p) => set({ pet: p }), setPack: (n) => set({ pack: n }), setSize: (n) => set({ size: n }), setRoam: (n) => set({ roam: n }), open: summon, settings: () => (summon(), win?.webContents.send("panel", "look")), hide: () => set({ enabled: false }) });
+    if (v.buddy?.enabled && !buddy.isOn() && origin) buddy.create({ url: () => `${origin}/buddy.html?token=${ada.token ?? buddyToken}&who=${b().who || "both"}`, who: () => b().who || "both", bag2: () => b().bag2 || "teal", bag2At: () => b().bag2At ?? 0, pack: () => b().pack || "", pet: () => b().pet || "cat", bag: () => b().bag || "violet", bagAt: () => b().bagAt ?? 1, setBag: (p) => set(p), size: () => b().size || 1, roam: () => b().roam ?? 2, setPet: (p) => set({ pet: p }), setPack: (n) => set({ pack: n }), setSize: (n) => set({ size: n }), setRoam: (n) => set({ roam: n }), open: summon, settings: () => (summon(), win?.webContents.send("panel", "look")), hide: () => set({ enabled: false }) });
     else if (v.buddy?.enabled) {
       const now = JSON.stringify(b());
       if (now !== buddyWas) buddy.reloadPack();
@@ -653,7 +653,7 @@ function buildTray() {
       { label: "Small, in the corner", type: "checkbox", checked: compact, click: (i) => (i.checked ? (win.isVisible() || win.showInactive(), setCompact(true)) : summon()) },
       { label: "Full screen", type: "checkbox", checked: !!win?.isFullScreen(), click: () => win?.setFullScreen(!win.isFullScreen()) },
       { label: "Start with my computer", type: "checkbox", checked: startup.isOn(), click: (i) => void setStartAtLogin(i.checked) },
-      { label: "ADA on the desktop", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
+      { label: "ADA and Mint on the desktop", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
       { label: "Headset buttons", type: "checkbox", checked: !!voice()?.remote?.enabled, click: (i) => setVoice({ remote: { ...(voice()?.remote ?? {}), enabled: i.checked } }) },
       ...(eyeText ? [{ label: "Turn the camera off", click: () => win?.webContents.send("hand", "camera-off") }] : []),
       { type: "separator" },
@@ -857,7 +857,7 @@ app.whenReady().then(async () => {
   ipcMain.on("eye", (e, text) => mine(e) && ((eyeText = String(text || "").slice(0, 60)), syncEye()));
   app.on("before-quit", () => hand.quit());
   // what the ADA in the window says and does, the one on the desktop does too
-  ipcMain.on("buddy-tell", (e, what, v) => win && e.sender === win.webContents && ["ada", "talk", "do", "mood", "say", "look", "nudge", "nudge-over", "give"].includes(what) && buddy.tell(what, v));
+  ipcMain.on("buddy-tell", (e, what, v) => win && e.sender === win.webContents && ["ada", "talk", "do", "do-ada", "do-mint", "mood", "say", "look", "nudge", "nudge-over", "give", "sees"].includes(what) && buddy.tell(what, v));
   syncVoice();
   setInterval(syncVoice, 3000).unref?.();
 

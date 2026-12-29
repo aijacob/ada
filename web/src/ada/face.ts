@@ -86,7 +86,7 @@ export function lidsAt(open: number, from: Mix = mixOf("smile"), to: Painted = "
  * Which of her painted mouths make this shape. The closed one is the mood she speaks in: the open
  * ones follow it, so that sad words don't come out of a grin.
  */
-export function lipsOf(m: Partial<Mouth>, closed: Mix = mixOf("content")): Mix {
+export function lipsOf(m: Partial<Mouth>, closed: Mix = mixOf("content"), toothy: Painted = "smile", alsoOpen?: Painted): Mix {
   const { o = 0, w = 0, r = 0, up = 0, lo = 0, f = 0 } = m, out = new Float32Array(PAINTED.length);
   const gloomy = clamp(closed[ID.sad] + closed[ID.angry] + closed[ID.confused] * 0.6 + closed[ID.disgusted] + closed[ID.scared]), glad = 1 - gloomy;
   let round = clamp(r) * clamp(0.08 + o * 1.5), jaw = (1 - clamp(r)) * clamp(o * 1.15);
@@ -102,11 +102,11 @@ export function lipsOf(m: Partial<Mouth>, closed: Mix = mixOf("content")): Mix {
   out[ID.surprised] += round + jaw * glad * 0.35;
   out[ID.excited] += jaw * glad * 0.65;
   out[ID.scared] += jaw * gloomy + teeth * gloomy;
-  out[ID.smile] += teeth * glad;
+  out[ID[toothy]] += teeth * glad;
   out[ID.confused] += pout;
   let shut = 0;
-  for (const [i, n] of PAINTED.entries()) if (!OPEN_MOUTH.includes(n)) shut += closed[i];
-  if (shut > 0.05) for (const [i, n] of PAINTED.entries()) if (!OPEN_MOUTH.includes(n)) out[i] += (left * closed[i]) / shut;
+  for (const [i, n] of PAINTED.entries()) if (!OPEN_MOUTH.includes(n) && n !== alsoOpen) shut += closed[i];
+  if (shut > 0.05) for (const [i, n] of PAINTED.entries()) if (!OPEN_MOUTH.includes(n) && n !== alsoOpen) out[i] += (left * closed[i]) / shut;
   if (shut <= 0.05) out[gloomy > 0.5 ? ID.sad : ID.content] += left;
   return out;
 }

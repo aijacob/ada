@@ -1,6 +1,6 @@
-// ADA on the desktop: the painted ADA and her cat walk along the top of the taskbar, sit, nap and play.
+// ADA and Mint on the desktop: they walk along the top of the taskbar with the cat and the corgi, sit, nap and play.
 // They live in a see-through window along the bottom of the screen that lets every click through,
-// except on the two of them. Pick her up and the window grows, so she can be carried anywhere;
+// except on them. Pick her up and the window grows, so she can be carried anywhere;
 // let go over another screen and she lives there from then on.
 const { BrowserWindow, screen, ipcMain, Menu, dialog, app } = require("electron");
 const fs = require("node:fs");
@@ -159,7 +159,7 @@ function setAda(state) {
   tell("ada", s);
 }
 
-const conf = () => ({ size: size(), roam: hooks.roam?.() ?? 2, pet: hooks.pet?.() ?? "cat", tall: TALL, bag: hooks.bag?.() ?? "violet", bagAt: hooks.bagAt?.() ?? 1 });
+const conf = () => ({ size: size(), roam: hooks.roam?.() ?? 2, pet: hooks.pet?.() ?? "cat", tall: TALL, bag: hooks.bag?.() ?? "violet", bagAt: hooks.bagAt?.() ?? 1, who: hooks.who?.() ?? "both", bag2: hooks.bag2?.() ?? "teal", bag2At: hooks.bag2At?.() ?? 0 });
 /** Her settings changed: a new size or no cat straight away, a sprite pack with a fresh window. */
 function reloadPack() {
   if (!win || win.isDestroyed()) return;
@@ -234,28 +234,30 @@ function wire() {
       win.setPosition(b.x + q.x - p.x, b.y + q.y - p.y);
     }, 16);
   });
-  ipcMain.on("buddy-bag", (e, at) => mine(e) && Number.isFinite(at) && hooks.setBag?.({ bagAt: Math.min(1, Math.max(0, at)) }));
+  ipcMain.on("buddy-bag", (e, at, whose) => mine(e) && Number.isFinite(at) && hooks.setBag?.({ [whose === "mint" ? "bag2At" : "bagAt"]: Math.min(1, Math.max(0, at)) }));
   ipcMain.on("buddy-open", (e) => mine(e) && hooks.open?.());
-  ipcMain.on("buddy-menu", (e) => {
+  ipcMain.on("buddy-menu", (e, whose) => {
     if (!mine(e)) return;
-    const s = size(), roam = hooks.roam?.() ?? 2;
+    const s = size(), roam = hooks.roam?.() ?? 2, who = hooks.who?.() ?? "both", mint = whose === "mint", to = mint ? "do-mint" : "do-ada", bagKey = mint ? "bag2" : "bag", bagNow = (mint ? hooks.bag2?.() : hooks.bag?.()) ?? (mint ? "teal" : "violet");
     Menu.buildFromTemplate([
       { label: "Open ADA", click: () => hooks.open?.() },
       ...(packed
         ? []
         : [
-            { label: "Do something", submenu: ACTS.map(([id, label]) => ({ label, click: () => tell("do", id) })) },
-            { label: "Make a face", submenu: FACES.map(([id, label]) => ({ label, click: () => tell("do", `face ${id}`) })) },
-            { label: "Give her something", submenu: GIVE.map(([id, label]) => (id ? { label, click: () => tell("give", id) } : { type: "separator" })) },
-            { label: "Rest in the beanbag", enabled: hooks.bag?.() !== "none", click: () => tell("do", "bag") },
-            { label: "Sit down", click: () => tell("do", "sit") },
-            { label: "Take a nap", click: () => tell("do", "nap") },
-            { label: "Play with the cat", enabled: hooks.pet?.() !== "none", click: () => tell("do", "cat") },
+            { label: "Do something", submenu: ACTS.map(([id, label]) => ({ label, click: () => tell(to, id) })) },
+            { label: "Make a face", submenu: FACES.map(([id, label]) => ({ label, click: () => tell(to, `face ${id}`) })) },
+            { label: "Give her something", submenu: GIVE.map(([id, label]) => (id ? { label, click: () => tell(to, `give ${id}`) } : { type: "separator" })) },
+            { label: "Rest in the beanbag", enabled: bagNow !== "none", click: () => tell(to, "bag") },
+            { label: "Sit down", click: () => tell(to, "sit") },
+            { label: "Take a nap", click: () => tell(to, "nap") },
+            { label: mint ? "Play with the corgi" : "Play with the cat", enabled: hooks.pet?.() !== "none", click: () => tell(to, "cat") },
+            ...(who === "both" ? [{ label: mint ? "Visit ADA" : "Visit Mint", click: () => tell(to, "visit") }] : []),
             { type: "separator" },
+            { label: "Who is here", submenu: [["both", "ADA and Mint"], ["ada", "Only ADA"], ["mint", "Only Mint"]].map(([v, label]) => ({ label, type: "radio", checked: who === v, click: () => hooks.setBag?.({ who: v }) })) },
             { label: "Size", submenu: [[0.7, "Small"], [1, "Medium"], [1.35, "Large"], [1.7, "Extra large"]].map(([v, label]) => ({ label, type: "radio", checked: Math.abs(s - v) < 0.1, click: () => hooks.setSize?.(v) })) },
             { label: "Walking about", submenu: [[0, "Stays put"], [1, "Now and then"], [2, "Often"]].map(([v, label]) => ({ label, type: "radio", checked: roam === v, click: () => hooks.setRoam?.(v) })) },
-            { label: "Beanbag", submenu: [["violet", "Violet"], ["clay", "Clay"], ["teal", "Teal"], ["mustard", "Mustard"], ["slate", "Slate"], ["none", "No beanbag"]].map(([v, label]) => ({ label, type: "radio", checked: (hooks.bag?.() ?? "violet") === v, click: () => hooks.setBag?.({ bag: v }) })).concat([{ type: "separator" }, { label: "Left corner", click: () => hooks.setBag?.({ bagAt: 0 }) }, { label: "Right corner", click: () => hooks.setBag?.({ bagAt: 1 }) }]) },
-            { label: "Cat", type: "checkbox", checked: hooks.pet?.() !== "none", click: (i) => hooks.setPet?.(i.checked ? "cat" : "none") },
+            { label: "Beanbag", submenu: [["violet", "Violet"], ["clay", "Clay"], ["teal", "Teal"], ["mustard", "Mustard"], ["slate", "Slate"], ["none", "No beanbag"]].map(([v, label]) => ({ label, type: "radio", checked: bagNow === v, click: () => hooks.setBag?.({ [bagKey]: v }) })).concat([{ type: "separator" }, { label: "Left corner", click: () => hooks.setBag?.({ [`${bagKey}At`]: 0 }) }, { label: "Right corner", click: () => hooks.setBag?.({ [`${bagKey}At`]: 1 }) }]) },
+            { label: "Pets", type: "checkbox", checked: hooks.pet?.() !== "none", click: (i) => hooks.setPet?.(i.checked ? "cat" : "none") },
           ]),
       { type: "separator" },
       { label: "Use my own sprite pack…", click: async () => { const n = await importPack(); if (n) hooks.setPack?.(n); } },

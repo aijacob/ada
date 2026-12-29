@@ -92,26 +92,28 @@ export type Puff = "heart" | "star" | "note" | "z" | "!" | "?" | "drop" | "dots"
 
 const env = (u: number, a = 0.18, b = 0.82) => step(0, a, u) * (1 - step(b, 1, u));
 
+/** Some of these are played from a score (acting.ts); here they have their face, their puffs and how long they are. */
 export const ACTS: Record<string, Act> = {
-  wave: { hands: ["open", null], long: 2.6, face: "grin", real: ["wave1", "wave2", "wave3"] },
-  bigwave: { hands: ["open", "open"], long: 5, face: "excited", real: ["bigwave"] },
+  wave: { long: 2.6, face: "grin" },
+  bigwave: { long: 5, face: "excited" },
   hop: { long: 0.95, face: "happy", stiff: 260, pose: (_t, u) => { const c = step(0, 0.2, u) * (1 - step(0.2, 0.32, u)), a = Math.sin(PI * clamp((u - 0.24) / 0.52)), l = step(0.74, 0.8, u) * (1 - step(0.8, 1, u)); return { low: 62 * c + 40 * l, up: 150 * a, s1: 20 * c + 95 * a, e1: 30 * a, s2: 20 * c + 95 * a, e2: 30 * a, sq: -0.03 * c + 0.03 * a - 0.04 * l, k1: a * 0.4, k2: a * 0.4 }; } },
   cheer: { hands: (t) => (Math.sin(t * 6.4) > 0 ? ["fist", "fist"] : [{ fist: 0.7, open: 0.3 }, { fist: 0.7, open: 0.3 }]), long: 2.4, face: "amazed", stiff: 200, puffs: [[0.15, "star"], [0.35, "spark"], [0.5, "star"], [0.7, "spark"]], pose: (t, u) => { const e = env(u, 0.12), b = Math.abs(Math.sin(t * 6.4)); return { up: 90 * b * e, low: 30 * (1 - b) * e, s1: 152 * e, e1: 14 * e, s2: 152 * e, e2: 14 * e, sq: 0.02 * (b - 0.5) * e, tilt: Math.sin(t * 3.2) * 5 * e }; } },
   dance: { long: 7, face: "grin", puffs: [[0.1, "note"], [0.3, "note"], [0.5, "note"], [0.72, "note"], [0.9, "note"]], real: ["twist", "twist", "groove"] },
   twirl: { long: 1.7, face: "happy", spin: 360, stiff: 120, pose: (_t, u) => { const e = env(u, 0.2, 0.75); return { s1: 58 * e, e1: 20 * e, s2: 58 * e, e2: 20 * e, up: 14 * Math.sin(PI * u), low: 8 * (1 - e) }; } },
   nod: { long: 1.1, face: "smile", stiff: 200, pose: (t, u) => ({ nod: Math.sin(t * 11) * 1.5 * env(u, 0.1, 0.9) + 0.5 * env(u) }) },
   shake: { long: 1.3, face: "firm", stiff: 200, pose: (t, u) => ({ look: Math.sin(t * 11) * 0.95 * env(u, 0.1, 0.9), tilt: Math.sin(t * 11) * -2 * env(u) }) },
-  shrug: { hands: ["open", "open"], long: 2.1, face: "doubtful", puffs: [[0.3, "?"]], real: ["shrug"] },
+  shrug: { long: 2.1, face: "doubtful", puffs: [[0.3, "?"]] },
   think: { hands: (t) => ["grip", moved("point", [1, 8 + 6 * Math.max(0, Math.sin(t * 2.6)), 14], [0, 6, 0])], long: 0, face: "thinking", stiff: 80, pose: (t) => ({ s2: -13, e2: -163 + Math.sin(t * 2.1) * 2, h2: -20 + Math.sin(t * 5) * 3, f2: 1, s1: 14, e1: -100, f1: 1, tilt: -7 + Math.sin(t * 0.8) * 1.5, lean: 1 }) },
   hips: { hands: ["grip", "grip"], long: 4.5, face: "proud", pose: (t, u) => { const e = env(u, 0.12, 0.9); return { s1: 46 * e, e1: -92 * e, h1: -14 * e, s2: 46 * e, e2: -92 * e, h2: -14 * e, lean: Math.sin(t * 1.1) * 2 * e, tilt: 4 * e }; } },
   stretch: { hands: (_t, u) => (u > 0.3 && u < 0.62 ? ["open", "open"] : ["fist", "fist"]), long: 3, face: "yawn", real: ["stretch1", "stretch2"] },
   kiss: { hands: (_t, u) => [u < 0.44 ? { flat: 0.7, pinch: 0.3 } : "open", null], long: 2, face: "kiss", stiff: 130, puffs: [[0.42, "heart"], [0.5, "heart"], [0.6, "heart"]], pose: (_t, u) => { const a = step(0, 0.25, u) * (1 - step(0.4, 0.55, u)), b = step(0.4, 0.58, u) * (1 - step(0.8, 1, u)); return { s1: 16 * a + 62 * b, e1: -158 * a + 48 * b, h1: -16 * a, f1: u < 0.45 ? 1 : 0, tilt: -6 * (a + b), lean: -3 * b }; } },
   gasp: { hands: ["flat", "flat"], long: 1.6, face: "surprised", stiff: 240, puffs: [[0.05, "!"]], pose: (_t, u) => { const e = env(u, 0.1, 0.7); return { s1: 12 * e, e1: -166 * e, h1: -10 * e, f1: 1, s2: 12 * e, e2: -166 * e, h2: -10 * e, f2: 1, up: 26 * Math.sin(PI * clamp(u / 0.22)), shrug: 0.5 * e }; } },
   giggle: { long: 5.6, face: "laugh", real: ["laugh2"] },
-  laugh: { hands: ["easy", "easy"], long: 7, face: "laugh", real: ["laugh1", "laugh2"] },
+  laugh: { long: 7, face: "laugh" },
+  clap: { long: 2.1, face: "grin", puffs: [[0.3, "spark"], [0.7, "spark"]] },
   hairflip: { hands: ["easy", null], long: 1.8, face: "proud", stiff: 170, pose: (_t, u) => { const a = step(0, 0.3, u) * (1 - step(0.42, 0.7, u)); return { s1: 40 * a, e1: 140 * a, h1: 20 * a, tilt: mix(-14, 12, step(0.3, 0.5, u)) * env(u, 0.15, 0.7), look: mix(-0.6, 0.7, step(0.3, 0.5, u)) * env(u, 0.15, 0.7) }; } },
   bow: { long: 2.5, face: "happy", real: ["curtsey"] },
-  joy: { hands: (t) => (Math.sin(t * 3.1) > 0.2 ? ["fist", "fist"] : ["open", "open"]), long: 6.4, face: "excited", puffs: [[0.12, "star"], [0.5, "spark"], [0.55, "star"]], real: ["happy"] },
+  joy: { long: 6.4, face: "excited", puffs: [[0.12, "star"], [0.5, "spark"], [0.55, "star"]] },
   thumbs: { hands: ["thumb", null], long: 2.2, face: "grin", stiff: 170, pose: (t, u) => { const e = env(u, 0.14, 0.82), b = Math.sin(clamp(t / 0.5) * PI) * 6; return { s1: 26 * e, e1: (72 + b) * e, l1: -0.3 * e, z1: 0.5 * e, f1: 1, r1: 60 * e, b1: 30 * e, tilt: -4 * e, nod: 0.7 * e }; } },
   peace: { hands: ["two", null], long: 2.4, face: "playful", stiff: 150, pose: (t, u) => { const e = env(u, 0.14, 0.84); return { s1: 22 * e, e1: (146 + Math.sin(t * 5) * 3) * e, r1: -32 * e, h1: 6 * e, tilt: -8 * e, lean: -2.5 * e, hip: 8 * e }; } },
   okay: { hands: ["okay", null], long: 2.2, face: "smile", stiff: 160, pose: (t, u) => { const e = env(u, 0.14, 0.82); return { s1: 18 * e, e1: (142 + Math.sin(t * 6) * 2) * e, r1: 34 * e, f1: 1, tilt: 4 * e, nod: 0.6 * Math.max(0, Math.sin(t * 7)) * e }; } },

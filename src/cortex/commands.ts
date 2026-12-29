@@ -53,6 +53,8 @@ const GESTURE: [RegExp, string, string][] = [
   [/^(?:please )?(?:blow (?:me )?a kiss)\b/, "kiss", "Mwah."],
   [/^(?:please )?(?:give me a hug|hug me)\b/, "hug", "Come here."],
   [/^(?:please )?(?:pet|stroke|play with) (?:the |your )?cat\b/, "cat", "Come here, you."],
+  [/^(?:please )?(?:pet|stroke|play with) (?:the |mint's |your )?(?:corgi|dog|waffle)\b/, "mint:cat", "Waffle! Who is a good dog?"],
+  [/^(?:please )?(?:(?:go (?:and )?)?(?:visit|say (?:hi|hello) to|talk to|go to|walk over to|join) mint)$/, "visit", "Hey, Mint!"],
   [/^(?:please )?shrug\b/, "shrug", "Like this."],
   [/^(?:please )?(?:salute)\b/, "salute", "Yes, chief."],
   [/^(?:please )?(?:(?:give me|show me|do) (?:a |the )?)?thumbs? up$/, "thumbs", "All good."],
@@ -77,7 +79,16 @@ const FACES: Record<string, [string, string]> = {
 };
 const FACE = /^(?:please )?(?:(?:make|pull|do|show|give)(?: me)? (?:a|an|your|the) (?:very |really )?(\w+)(?: |-)(?:face|look|expression)|(?:look|act) (?:very |really )?(\w+)|(smile|grin|wink|laugh|frown|pout))(?: (?:for|at) me)?$/;
 
+/** "Mint, dance", "tell Mint to wave", "sit down, Mint": it is for the other one. */
+const FOR_MINT = /^(?:hey |hi |okay |ok )?mint[,:]?\s+(.{2,})$|^(?:tell|ask|let|have|make|get) mint (?:to )?(.{2,})$|^(.{2,}?),?\s+mint[.!]?$/;
+
 export function parseBodyCommand(text: string): BodyCommand | null {
+  const other = FOR_MINT.exec(text.toLowerCase().replace(/^ada,\s*/, "").trim()), said = other && (other[1] ?? other[2] ?? other[3]);
+  if (said && !/\b(?:to|with|visit|join|about|and|or|of|for)$/.test(said)) {
+    const c = parseBodyCommand(said);
+    // faces, moves and things to hold; where to look is only ADA's
+    if (c?.kind === "gesture" && !c.value.startsWith("mint:")) return { ...c, value: `mint:${c.value}`, ack: "Mint, your turn." };
+  }
   const t = text.toLowerCase().replace(/^[a-z]+,\s*/, "").trim();
   // Only treat short imperative utterances as commands; "what's on the left?" is a question.
   if (t.length > 70 || /\?$/.test(t) || /^(what|why|how|who|where|is|are|do|does|can you tell)\b/.test(t)) return null;

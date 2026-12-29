@@ -9,33 +9,46 @@ import { clamp, mix, step, type M, type Painter, type Shaded } from "./gl";
 export interface HandMeta { points: number; tris: number; /** the first points and the last triangles are a simpler hand, for when she is small */ light: [points: number, tris: number]; joints: V3[]; axes: V3[]; spread: V3[] }
 export type V3 = [number, number, number];
 
-/** For each finger from the thumb: how far its first joint bends, how far the others do, and how far it leans toward the thumb. */
+/**
+ * For each finger from the thumb: how far its first joint bends, how far the others do, and how far it
+ * leans toward the thumb. Leaning 0, the fingers lie side by side: hands are rarely spread. The thumb
+ * leans the other way: 0 stands off from the hand, 25 lies along it.
+ */
 export type Fingers = readonly (readonly [number, number, number])[];
 export const HANDS = {
-  /** hanging, doing nothing */
-  loose: [[20, 14, 4], [16, 26, 2], [22, 32, 0], [29, 37, -1], [34, 40, -2]],
+  /** hanging, doing nothing: each finger a little more curled than the one before */
+  loose: [[2, 14, 23], [13, 20, 0], [17, 25, 0], [21, 29, 0], [25, 32, 0]],
   /** open to somebody: talking, showing, offering */
-  easy: [[-8, 8, 7], [5, 15, 2], [10, 19, 0], [16, 23, -1], [19, 27, -3]],
-  open: [[-27, 1, 9], [-3, 7, 6], [-1, 7, 1], [1, 8, -4], [4, 10, -8]],
-  flat: [[8, 6, 2], [2, 5, -6], [3, 6, 0], [4, 6, 6], [5, 7, 13]],
-  fist: [[40, 52, -20], [78, 96, 0], [82, 98, 0], [84, 96, 0], [82, 92, 2]],
-  point: [[38, 50, -18], [2, 6, 0], [70, 94, 0], [78, 94, 0], [78, 90, 2]],
-  thumb: [[-14, -8, 24], [76, 94, 0], [80, 96, 0], [82, 95, 0], [80, 92, 2]],
+  easy: [[-6, 14, 13], [9, 17, 2], [14, 21, 0], [19, 25, -1], [23, 29, -2]],
+  open: [[-14, 2, -4], [1, 8, 6], [2, 9, 1], [4, 10, -4], [7, 12, -10]],
+  flat: [[-2, 8, 24], [2, 6, 0], [3, 7, 0], [4, 7, 0], [6, 8, 0]],
+  fist: [[40, 52, -20], [78, 96, 0], [82, 98, 0], [84, 96, 0], [82, 92, 0]],
+  point: [[36, 48, -18], [3, 8, 0], [66, 90, 0], [76, 92, 0], [78, 90, 0]],
+  thumb: [[-18, -4, -30], [76, 94, 0], [80, 96, 0], [82, 95, 0], [80, 92, 0]],
   /** thumb and forefinger meeting: something exact, or "okay" */
-  pinch: [[36, 32, -2], [48, 50, 0], [30, 34, 0], [20, 26, -3], [12, 20, -8]],
-  okay: [[36, 50, 4], [56, 62, 2], [12, 16, 0], [4, 12, -5], [0, 10, -12]],
-  two: [[42, 52, -18], [0, 4, 8], [0, 4, -8], [80, 94, 0], [80, 90, 2]],
-  three: [[42, 52, -18], [0, 4, 9], [0, 4, 0], [2, 6, -9], [80, 90, 2]],
+  pinch: [[36, 48, 4], [54, 60, 2], [38, 40, 0], [32, 36, -1], [26, 32, -3]],
+  okay: [[36, 50, 4], [56, 62, 2], [14, 18, 2], [6, 14, -2], [2, 12, -7]],
+  two: [[42, 52, -18], [1, 6, 13], [1, 6, -8], [78, 92, 0], [80, 90, 0]],
+  three: [[42, 52, -18], [1, 6, 11], [1, 6, 0], [3, 8, -10], [80, 90, 0]],
   /** round a cup, a phone, the neck of a ukulele */
-  hold: [[38, 18, 8], [34, 46, 2], [38, 50, 0], [42, 52, 0], [46, 54, -2]],
+  hold: [[38, 18, 8], [34, 46, 2], [38, 50, 0], [42, 52, 0], [46, 54, 0]],
   /** round something thin: a pen, a strap, the edge of a book */
   grip: [[30, 20, 0], [54, 64, 0], [58, 68, 0], [62, 70, 0], [64, 70, 0]],
 } satisfies Record<string, Fingers>;
+/** what brings the fingers of the model side by side */
+const CLOSE = [0, -6.5, 0, 5.5, 11];
 export type HandShape = keyof typeof HANDS;
 /** One of the shapes, or some of several. */
 export type HandLike = HandShape | Partial<Record<HandShape, number>> | Fingers;
 /** A shape with one finger moved: 0 the thumb, 4 the little one. For keys, buttons and strings. */
-export const moved = (n: HandShape, ...by: [finger: number, first: number, others: number, lean?: number][]): Fingers => HANDS[n].map((f, i) => { const m = by.find((b) => b[0] === i); return m ? [f[0] + m[1], f[1] + m[2], f[2] + (m[3] ?? 0)] : f; });
+export const moved = (n: HandShape, ...by: [finger: number, first: number, others: number, lean?: number][]): Fingers =>
+  HANDS[n].map((f, i) => {
+    const m = by.find((b) => b[0] === i), out: [number, number, number] = m ? [f[0] + m[1], f[1] + m[2], f[2] + (m[3] ?? 0)] : [f[0], f[1], f[2]];
+    // no finger moves quite alone: the ones beside it come along a little, the ring finger most of all
+    if (i) for (const b of by) if (b[0] && Math.abs(b[0] - i) === 1) (out[0] += b[1] * PULL[i]), (out[1] += b[2] * PULL[i]);
+    return out;
+  });
+const PULL = [0, 0.08, 0.16, 0.26, 0.2];
 export function fingersOf(h: HandLike, out: Float32Array = new Float32Array(15)): Float32Array {
   out.fill(0);
   const add = (n: HandShape, w: number) => HANDS[n].forEach((f, i) => f.forEach((a, k) => (out[i * 3 + k] += a * w)));
@@ -53,14 +66,19 @@ const unit = (a: V3): V3 => { const l = Math.hypot(...a) || 1; return [a[0] / l,
 /**
  * From the forearm. `roll` turns it about itself: at 0 the palm is where it falls when the arm swings up
  * from the side (behind her while it hangs, down when it points at you, toward you when it is raised),
- * 90 has the thumb on top, 180 the palm. `bend` folds the wrist toward the palm, `turn` turns it on the screen.
+ * 90 has the thumb on top, 180 the palm. `bend` folds the wrist toward the palm, `turn` turns it on the
+ * screen, `droop` lets it hang toward the little finger.
  */
-export function lieOf(arm: V3, roll: number, bend: number, turn: number, right: boolean): Lie {
+export function lieOf(arm: V3, roll: number, bend: number, turn: number, right: boolean, droop = 0): Lie {
   const f = unit(arm), c = Math.max(-0.96, f[2]), v: V3 = [-f[1], f[0], 0], y: V3 = [0, 1, 0], vy = cross(v, y), vvy = cross(v, vy);
   const p0: V3 = [y[0] + vy[0] + vvy[0] / (1 + c), y[1] + vy[1] + vvy[1] / (1 + c), y[2] + vy[2] + vvy[2] / (1 + c)], q = cross(f, p0), s = right ? -1 : 1, r = (roll * Math.PI) / 180, b = (bend * Math.PI) / 180, t = (turn * Math.PI) / 180;
   const p: V3 = [0, 1, 2].map((i) => p0[i] * Math.cos(r) + q[i] * s * Math.sin(r)) as V3;
   const spin = (a: V3): V3 => [a[0] * Math.cos(t) - a[1] * Math.sin(t), a[0] * Math.sin(t) + a[1] * Math.cos(t), a[2]];
   const along = spin(unit([0, 1, 2].map((i) => f[i] * Math.cos(b) + p[i] * Math.sin(b)) as V3)), palm = spin(unit([0, 1, 2].map((i) => p[i] * Math.cos(b) - f[i] * Math.sin(b)) as V3)), th = cross(palm, along);
+  if (droop) {
+    const d = ((droop * Math.PI) / 180) * (right ? -1 : 1), c1 = Math.cos(d), s1 = Math.sin(d), a1 = along.map((x, i) => x * c1 + th[i] * s1) as V3, t1 = th.map((x, i) => x * c1 - along[i] * s1) as V3;
+    return { along: a1, palm, thumb: right ? t1 : [-t1[0], -t1[1], -t1[2]] };
+  }
   return { along, palm, thumb: right ? th : [-th[0], -th[1], -th[2]] };
 }
 
@@ -78,6 +96,7 @@ const SUN = unit([-0.42, -0.62, 0.66]);
 /** The form itself, shared by both hands. */
 export class HandForm {
   readonly rest: Float32Array;
+  readonly joints: V3[];
   readonly who: Uint8Array;
   readonly how: Float32Array;
   readonly air: Float32Array;
@@ -94,7 +113,7 @@ export class HandForm {
   readonly front: Uint16Array;
   readonly deep: Uint16Array;
   readonly count = new Uint32Array(257);
-  constructor(readonly meta: HandMeta, bin: ArrayBuffer, readonly uv: [number, number]) {
+  constructor(readonly meta: HandMeta, bin: ArrayBuffer, readonly uv: [number, number], readonly skin: V3[] = [SHADE, SKIN, LIGHT]) {
     const N = meta.points, u = (o: number, n: number) => new Uint8Array(bin, o, n);
     this.rest = Float32Array.from(new Int16Array(bin, 0, N * 3), (x) => x / 8192);
     // her wrists are a little stronger than the model's, and fill the cuff
@@ -105,6 +124,10 @@ export class HandForm {
       this.rest[i * 3 + 1] *= w;
       this.rest[i * 3 + 2] *= w;
     }
+    // and her hands are slimmer, the fingers a little longer, as they are painted
+    const slim = (v: V3): V3 => [v[0] > 0.46 ? 0.46 + (v[0] - 0.46) * 1.14 : v[0], v[1], v[2] * (1 - 0.1 * step(0.1, 0.4, v[0]))];
+    for (let i = 0; i < N; i++) this.rest.set(slim([this.rest[i * 3], this.rest[i * 3 + 1], this.rest[i * 3 + 2]]), i * 3);
+    this.joints = meta.joints.map(slim);
     this.who = u(N * 6, N * 3).slice();
     this.how = Float32Array.from(u(N * 9, N * 3), (x) => x / 255);
     this.air = Float32Array.from(u(N * 12, N), (x) => x / 255);
@@ -119,7 +142,7 @@ export class HandForm {
       let j = 0;
       for (let k = 0; k < 3; k++) if (this.how[i * 3 + k] > 0.5) j = this.who[i * 3 + k];
       if (!j) continue;
-      const a = meta.joints[j], last = j % 3 === 0, b = last ? meta.joints[j - 1] : meta.joints[j + 1], d = unit([0, 1, 2].map((c) => (last ? a[c] - b[c] : b[c] - a[c])) as V3), t = [0, 1, 2].reduce((n, c) => n + (this.rest[i * 3 + c] - a[c]) * d[c], 0);
+      const a = this.joints[j], last = j % 3 === 0, b = last ? this.joints[j - 1] : this.joints[j + 1], d = unit([0, 1, 2].map((c) => (last ? a[c] - b[c] : b[c] - a[c])) as V3), t = [0, 1, 2].reduce((n, c) => n + (this.rest[i * 3 + c] - a[c]) * d[c], 0);
       for (let c = 0; c < 3; c++) {
         const m = a[c] + d[c] * t;
         this.rest[i * 3 + c] = m + (this.rest[i * 3 + c] - m) * 1.16;
@@ -145,10 +168,12 @@ export class Hand {
   /**
    * Fingers going toward a shape. The forefinger starts, the little one comes last, and each is a
    * little loose in its joints. `sweep` is how fast the hand moves toward its palm: fingers trail.
+   * `curl`: the weight of a resting hand's own fingers opens or closes it, as it lies.
    */
-  ease(shape: HandLike, dt: number, sweep = 0, stiff = 120) {
+  ease(shape: HandLike, dt: number, sweep = 0, stiff = 120, curl = 1) {
     this.t += dt;
     fingersOf(shape, this.to);
+    if (curl !== 1) for (let i = 1; i < 5; i++) (this.to[i * 3] *= curl), (this.to[i * 3 + 1] *= curl);
     this.drag += (clamp(sweep, -1, 1) - this.drag) * (1 - Math.exp(-dt / 0.07));
     for (let left = dt; left > 0; left -= 0.016) {
       const h = Math.min(0.016, left);
@@ -166,13 +191,13 @@ export class Hand {
 
   /** Bend it, light it, and lay it down with its wrist at `at`. `size` is its length on the painting. */
   draw(p: Painter, to: M, at: [number, number], lie: Lie, size: number, tex: number, light = 1, thumbOnly = false) {
-    const f = this.form, { m, rest, who, how, at: X, n: Nn, out, front, deep } = f, { joints: J, axes: A, spread: S } = f.meta, small = Math.hypot(to[0], to[1]) * size < SMALL, tris = small ? f.fewer : f.tris, N = (out.n = small ? f.meta.light[0] : f.meta.points);
+    const f = this.form, { m, rest, who, how, at: X, n: Nn, out, front, deep } = f, { axes: A, spread: S } = f.meta, J = f.joints, small = Math.hypot(to[0], to[1]) * size < SMALL, tris = small ? f.fewer : f.tris, N = (out.n = small ? f.meta.light[0] : f.meta.points);
     // the joints, each turning everything beyond it
     m.set([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
     for (let j = 1; j < 16; j++) {
       const i = Math.floor((j - 1) / 3), k = (j - 1) % 3, parent = k ? j - 1 : 0, bend = k ? this.now[i * 3 + 1] * (k === 1 ? 1 : i ? 0.66 : 0.8) : this.now[i * 3];
       let R = about(A[j], bend);
-      if (!k) R = times(about(S[j], this.now[i * 3 + 2] * (i ? -1 : 1)), R);
+      if (!k) R = times(about(S[j], (this.now[i * 3 + 2] + CLOSE[i]) * (i ? -1 : 1)), R);
       const q = J[j], o = parent * 12, d = j * 12;
       const t0 = q[0] - (R[0] * q[0] + R[1] * q[1] + R[2] * q[2]), t1 = q[1] - (R[3] * q[0] + R[4] * q[1] + R[5] * q[2]), t2 = q[2] - (R[6] * q[0] + R[7] * q[1] + R[8] * q[2]);
       for (let r = 0; r < 3; r++) {
@@ -217,12 +242,12 @@ export class Hand {
     const col = out.col, { air, nail } = f;
     for (let i = 0; i < N; i++) {
       const l = Math.hypot(Nn[i * 3], Nn[i * 3 + 1], Nn[i * 3 + 2]) || 1, nx = Nn[i * 3] / l, ny = Nn[i * 3 + 1] / l, nz = Nn[i * 3 + 2] / l;
-      const k = clamp((nx * SUN[0] + ny * SUN[1] + nz * SUN[2]) * 0.62 + 0.42, 0, 1.05), rim = 1 - 0.34 * Math.pow(1 - clamp(nz), 2.2), a = 1 - air[i];
+      const k = clamp((nx * SUN[0] + ny * SUN[1] + nz * SUN[2]) * 0.56 + 0.48, 0, 1.05), rim = 1 - 0.27 * Math.pow(1 - clamp(nz), 2.2), a = 1 - air[i];
       for (let c = 0; c < 3; c++) {
-        let v = k < 0.58 ? mix(SHADE[c], SKIN[c], k / 0.58) : mix(SKIN[c], LIGHT[c], (k - 0.58) / 0.47);
+        let v = k < 0.58 ? mix(f.skin[0][c], f.skin[1][c], k / 0.58) : mix(f.skin[1][c], f.skin[2][c], (k - 0.58) / 0.47);
         if (nail[i] > 0.01) v = mix(v, NAIL[c] * (0.72 + 0.32 * k), nail[i] * 0.55);
         // between the fingers the light is warmer as it gets less
-        col[i * 4 + c] = (v / 255) * rim * (1 - a * (c ? 0.5 + c * 0.05 : 0.36)) * light;
+        col[i * 4 + c] = (v / 255) * rim * (1 - a * (c ? 0.36 + c * 0.04 : 0.24)) * light;
       }
     }
     // what is nearer goes over what is further away

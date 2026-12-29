@@ -12,7 +12,8 @@ export class Eyes {
   /** how long the last look took, in milliseconds */
   lastMs = 0;
 
-  constructor(private camera: () => Camera) {}
+  /** `recognised` gets the names of what was found, the surest and nearest first. */
+  constructor(private camera: () => Camera, private recognised: (names: string[]) => void = () => {}) {}
 
   /** The person's own model changed (or went). */
   forgetOwn() {
@@ -40,9 +41,14 @@ export class Eyes {
       };
     }
     const id = ++this.seq, own = await this.ownModel();
-    return new Promise((ok, no) => {
+    return new Promise<Saw>((ok, no) => {
       this.waits.set(id, { ok, no });
       this.worker!.postMessage({ id, img, hand: o.hand ?? null, kind: o.kind ?? "see", of: o.of ?? "", own }, [img]);
+    }).then((saw) => {
+      // the painted ones hear of it: they may have one of those as well (web/src/ada/crew.ts)
+      const sure = (l: Saw["things"] | null | undefined, from: number) => (l ?? []).filter((t) => t.score >= from).map((t) => t.name);
+      this.recognised([...sure(saw.held?.slice(0, 1), 0.16), ...sure(saw.own?.items?.slice(0, 1), 0.5), ...(o.hand ? [] : [...sure(saw.things, 0.6), ...sure(saw.whole.slice(0, 1), 0.3)])]);
+      return saw;
     });
   }
 

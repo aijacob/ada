@@ -293,25 +293,27 @@ const top = h(
     iconBtn("studio", "Studio: characters and scenes", () => openPanel("studio")),
     iconBtn("memory", "Memory", () => openPanel("memory")),
     iconBtn("commands", "Commands", () => openPanel("commands")),
-    iconBtn("look", "Look: ADA and her cat, the mountains, the ring", () => openPanel("look")),
+    iconBtn("look", "Look: ADA and Mint, the mountains, the ring", () => openPanel("look")),
     iconBtn("settings", "Settings", () => openPanel("settings")),
     iconBtn("expand", "Full screen (F11)", () => toggleFullscreen()),
   ),
 );
 
-/** The painted ADA and her cat (web/src/ada). */
+/** The painted ADA and Mint, with the cat and the corgi (web/src/ada). */
 const duo = new HomeDuo({
   inset: () => app.stage?.inset ?? 0,
   settings: () => openPanel("look"),
   desktop: (window as any).adaDesktop ? () => void api.put("config", { voice: { ...voiceCfg(), buddy: { ...(voiceCfg() as any).buddy, enabled: true } } }).then((r: any) => ((app.config = r.config), toast("I'm on your desktop now, just above the taskbar.")), (e: Error) => toast(e.message)) : undefined,
   ready: () => showDuo(),
 });
-/** She stands in for the figure of light when ADA is alone on stage; the others keep their light. */
+/** The two who are painted. */
+const PAINTED_ONES = ["ada", "mint"];
+/** They stand in for the figures of light when nobody else is on stage; the others keep their light. */
 export function showDuo() {
   const cast = app.stage ? app.cast() : [];
   // one ADA at a time: while she walks on the desktop (in front of every window), she isn't in this one too
   const out = !!(window as any).adaDesktop && !!(voiceCfg() as any).buddy?.enabled;
-  const want = app.look.body === "ada" && cast.length === 1 && cast[0].id === "ada" && !document.body.classList.contains("compact");
+  const want = app.look.body === "ada" && cast.length > 0 && cast.every((c) => PAINTED_ONES.includes(c.id)) && !document.body.classList.contains("compact");
   void duo.show(want && !out && app.entered);
   app.stage?.setStoodIn(want && !duo.failed);
 }
@@ -612,14 +614,14 @@ function toggleFullscreen() {
  * for her without her name (the nine seconds after she spoke), or while you speak then.
  */
 let attendTimer = 0, painted = "", pressed = false;
-function paintedState(v: string) {
+function paintedState(v: string, who = "ada") {
   const left = 9000 - (Date.now() - wake.lastTalk), on = v === "talking" ? "speaking" : v !== "listening" ? v : left > 0 || pressed ? "listening" : "idle";
   clearTimeout(attendTimer);
-  if (on === "listening") attendTimer = window.setTimeout(() => paintedState("listening"), pressed ? 1500 : left + 60);
-  if (on === painted) return;
-  painted = on;
-  duo.tell("state", on);
-  (window as any).adaDesktop?.buddy?.("ada", on);
+  if (on === "listening") attendTimer = window.setTimeout(() => paintedState("listening", who), pressed ? 1500 : left + 60);
+  if (`${who} ${on}` === painted) return;
+  painted = `${who} ${on}`;
+  duo.tell("state", on, who);
+  (window as any).adaDesktop?.buddy?.("ada", { state: on, who });
 }
 let capTimer = 0;
 /** you asked something, and its answer hasn't come yet */
@@ -1043,7 +1045,7 @@ app.link.on("home", (e: any) => {
   if (e.close) homeCams.close();
   else if (e.show) (attend("show"), homeCams.show(e.show));
 });
-const eyes = new Eyes(() => app.camera);
+const eyes = new Eyes(() => app.camera, (names) => (duo.sees(names), (window as any).adaDesktop?.buddy?.("sees", names.slice(0, 12))));
 (window as any).__adaEyes = eyes;
 (window as any).__adaThings = THINGS;
 app.link.on("eyes-look", (e: any) => void eyes.answer(e));
@@ -1145,9 +1147,10 @@ app.speaker.onStart = (id) => {
 app.speaker.onLevel = (id, level) => app.stage.get(id)?.setTalk(level);
 app.speaker.wantMouth = () => duo.showing || !!(window as any).adaDesktop?.mouth;
 app.speaker.onMouth = (id, track, text, clock) => {
-  if (id === app.cast()[0]?.id) duo.speak(track, text, clock);
+  const who = id === "mint" ? "mint" : "ada";
+  if (id === app.cast()[0]?.id || PAINTED_ONES.includes(id)) duo.speak(track, text, clock, who);
   // the one on the desktop says it too
-  (window as any).adaDesktop?.mouth?.({ at: track.at, v: track.v, word: track.word, dur: track.dur, from: clock(), text: text.slice(0, 300) });
+  (window as any).adaDesktop?.mouth?.({ at: track.at, v: track.v, word: track.word, dur: track.dur, from: clock(), text: text.slice(0, 300), who });
 };
 app.speaker.onEnd = (id) => app.stage.get(id)?.setState("idle");
 app.speaker.onIdle = () => {
@@ -1550,12 +1553,14 @@ async function boot() {
   app.stage.setPerformance(store.get("perf", "light"));
   app.stage.setLook(app.look);
   app.stage.onTell = (id, what, value) => {
-    if (id !== "ada") return;
+    if (!PAINTED_ONES.includes(id)) return;
+    // "Mint, dance": said to ADA, meant for the other one
+    if (what === "gesture" && String(value).startsWith("mint:")) (id = "mint"), (value = String(value).slice(5));
     // and the one on the desktop
     const d = (window as any).adaDesktop;
-    if (what === "state") return void paintedState(String(value));
-    duo.tell(what, value);
-    if (what === "gesture") d?.buddy?.("do", { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" }[String(value)] ?? value);
+    if (what === "state") return void paintedState(String(value), id);
+    duo.tell(what, value, id);
+    if (what === "gesture") d?.buddy?.(id === "mint" ? "do-mint" : "do", { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" }[String(value)] ?? value);
     else if (what === "mood") d?.buddy?.("mood", value);
   };
   app.stage.mic = () => app.listener?.level ?? 0;

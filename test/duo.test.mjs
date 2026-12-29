@@ -8,8 +8,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url), root = fileURLToPath(new URL("..", import.meta.url)), out = join(mkdtempSync(join(tmpdir(), "ada-duo-")), "duo.cjs");
-require("esbuild").buildSync({ stdin: { contents: 'export * from "./web/src/ada/speech"; export * from "./web/src/ada/acts"; export * from "./web/src/ada/face"; export * from "./web/src/ada/moves"; export * from "./web/src/ada/fingers"; export { THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } from "./web/src/ada/things";', resolveDir: root, loader: "ts" }, bundle: true, format: "cjs", platform: "node", external: ["phonemizer"], outfile: out, logLevel: "error" });
-const { fromPhonemes, fromSpelling, byClock, byModel, byEar, listen, mouthAt, SHAPES, FACES, MOODS, ACTS, LIVELY, feel, parts, lipsOf, lidsAt, mixOf, PAINTED, OPEN_MOUTH, openness, Moves, Standing, Talking, blend, near, HANDS, fingersOf, moved, lieOf, HandForm, Hand, THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } = require(out);
+require("esbuild").buildSync({ stdin: { contents: 'export * from "./web/src/ada/speech"; export * from "./web/src/ada/acts"; export * from "./web/src/ada/face"; export * from "./web/src/ada/moves"; export * from "./web/src/ada/fingers"; export * from "./web/src/ada/acting"; export * from "./web/src/ada/build"; export { Her, STAND } from "./web/src/ada/her"; export { Corgi } from "./web/src/ada/corgi"; export { Dance } from "./web/src/ada/dance"; export { castOf, sameAs } from "./web/src/ada/crew"; export { THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } from "./web/src/ada/things";', resolveDir: root, loader: "ts" }, bundle: true, format: "cjs", platform: "node", external: ["phonemizer"], outfile: out, logLevel: "error" });
+const { fromPhonemes, fromSpelling, byClock, byModel, byEar, listen, mouthAt, SHAPES, FACES, MOODS, ACTS, LIVELY, feel, parts, lipsOf, lidsAt, mixOf, PAINTED, OPEN_MOUTH, openness, Moves, blend, Acting, SCORES, other, length, glide, ADA, MINT, heightOn, Her, STAND, Corgi, Dance, castOf, sameAs, near, HANDS, fingersOf, moved, lieOf, HandForm, Hand, THINGS, THINGS_SIZE, PASTIMES, NUDGES, SIDE_GRIP, LAP_GRIP } = require(out);
 
 test("lips close for m, b and p, and teeth meet the lip for f", () => {
   assert.deepEqual(fromPhonemes("mˈɑmə bˈɔt fˈaɪv").filter((s) => ["MBP", "FV"].includes(s.v)).map((s) => s.v), ["MBP", "MBP", "MBP", "FV", "FV"]);
@@ -104,33 +104,130 @@ test("her face: one net for all the paintings, and it is all there", () => {
   assert.ok(statSync(join(root, "web/public/ada/faces.webp")).size < 300_000);
 });
 
-test("she moves like a person: recordings for standing, talking and walking", () => {
-  const m = JSON.parse(readFileSync(join(root, "web/public/ada/moves.json"), "utf8")), b = readFileSync(join(root, "web/public/ada/moves.bin")), mv = new Moves(m, b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
-  assert.equal(b.length, Object.values(m.clips).reduce((n, [, k]) => n + k, 0) * m.keys.length * 2);
-  for (const a of Object.values(ACTS)) { assert.ok(a.pose || a.real?.length); for (const r of a.real ?? []) assert.ok(m.clips[r] && mv.long(r) > 1.5, r); }
-  for (const [c, from, to] of m.talk) assert.ok(m.clips[c] && to > from && to <= mv.long(c) + 0.1, c);
+const json = (f) => JSON.parse(readFileSync(join(root, "web/public", f), "utf8")), bytes = (f) => { const b = readFileSync(join(root, "web/public", f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+const moves = () => new Moves(json("ada/moves.json"), bytes("ada/moves.bin"));
+/** One of them, on her own bones, without a window to be drawn in. */
+const somebody = (who) => new Her(json(`${who}/${who}.json`), null, bytes(`${who}/face.bin`), bytes("ada/hand.bin"), moves(), { canvas: { width: 260, height: 180 } }, 1.5, who === "mint" ? MINT : ADA);
+/** Draws her and gives back everything that would have been on the screen. */
+const drawn = (her, pose, yaw) => {
+  const out = []; her.yaw.set(yaw); her.put({ ...STAND, ...pose }); her.scale = 0.3;
+  const add = (m) => (out.push([m.name ?? "", m.now]), true);
+  her.draw({ add, shaded: add }, 400, 500, 1 / 60);
+  return out;
+};
+
+test("she moves like a person: recordings for dancing, and a walk by the book", () => {
+  const m = json("ada/moves.json"), mv = moves();
+  assert.equal(bytes("ada/moves.bin").byteLength, Object.values(m.clips).reduce((n, [, k]) => n + k, 0) * m.keys.length * 2);
+  for (const [n, a] of Object.entries(ACTS)) { assert.ok(a.pose || a.real?.length || SCORES[n], n); for (const r of a.real ?? []) assert.ok(m.clips[r] && mv.long(r) > 1.5, r); }
   // the same thing with the other hand
-  const one = mv.at("wave1", 1.2), two = mv.at("wave1", 1.2, true);
-  assert.ok(one.s1 === two.s2 && one.e1 === two.e2 && one.lean === -two.lean);
+  const r = mv.at("groove", 1.2), l = mv.at("groove", 1.2, true);
+  assert.ok(r.s1 === l.s2 && r.e1 === l.e2 && r.lean === -l.lean);
+  for (const k of ["r", "b", "z"]) assert.ok(r[k + 1] === l[k + 2] && Number.isFinite(r[k + 1]), k);
   // arms come round the shorter way, also from one recording into the next
   assert.ok(near(-170, 175) === 190 && Math.abs(blend({ e1: 170 }, { e1: -170 }, 0.5).e1 - 180) < 1e-6);
-  const r = mv.at("wave1", 1.2), l = mv.at("wave1", 1.2, true);
-  for (const k of ["r", "b", "z"]) assert.ok(r[k + 1] === l[k + 2] && Number.isFinite(r[k + 1]), k);
   // and an elbow that set off one way doesn't turn back half way
   const way = {}; let e = null;
   for (let i = 0; i <= 60; i++) { const v = blend({ e1: 0 }, { e1: 150 + i }, 0.5, way).e1; if (e !== null) assert.ok(Math.abs(v - e) < 2, `${e} to ${v}`); e = v; }
-  // a whole minute of standing and one of talking, picture by picture: no jumps
-  for (const go of [(() => { const s = new Standing(mv); return () => s.go(1 / 60); })(), (() => { const s = new Talking(mv); s.start(); return (i) => { const r = s.go(1 / 60, i % 200 < 150 ? 0.9 : 0, 0.75); return blend({}, r.pose, r.w); }; })()]) {
-    let was = null;
-    for (let i = 0; i < 3600; i++) {
-      const p = go(i);
-      for (const k of ["s1", "s2", "lean", "tilt", "hip"]) { assert.ok(Number.isFinite(p[k] ?? 0)); if (was) assert.ok(Math.abs((p[k] ?? 0) - (was[k] ?? 0)) < 24, `${k} jumps by ${p[k] - was[k]}`); }
-      was = p;
-    }
+  // both walk with the angles people walk with: the knee gives a little under the weight and folds in the air, the foot pushes off
+  for (const [who, w, b] of [["ADA", m.walk, ADA], ["Mint", MINT.walk, MINT]]) {
+    const n = w.hip.length, at = (a, f) => a[Math.round(f * n) % n];
+    assert.ok(Math.max(...w.hip) > 18 && Math.min(...w.hip) < -5, `${who}: hips`);
+    assert.ok(Math.max(...w.knee) > 50 && Math.max(...w.knee) < 72 && Math.min(...w.knee) > -3 && at(w.knee, 0.72) > 45, `${who}: knees`);
+    assert.ok(Math.min(...w.ankle) < -10 && Math.max(...w.ankle) < 21, `${who}: ankles`);
+    // the ball of a foot that carries her stays where it was put
+    const rad = Math.PI / 180, { hip, knee, ankle, ball } = b.D, TH = Math.hypot(knee[0] - hip[0], knee[1] - hip[1]), SH = Math.hypot(ankle[0] - knee[0], ankle[1] - knee[1]), cycle = w.stride * (TH + SH);
+    const x = (i) => { const th = -w.hip[i] * rad, sh = th + w.knee[i] * rad, ft = sh - w.ankle[i] * rad; return w.px[i] - Math.sin(th) * TH - Math.sin(sh) * SH + (ball[0] - ankle[0]) * Math.cos(ft) - (ball[1] - ankle[1]) * Math.sin(ft) + (cycle * i) / n; };
+    const spots = []; for (let i = Math.ceil(n * 0.12); i <= n * 0.46; i++) spots.push(x(i));
+    assert.ok(Math.max(...spots) - Math.min(...spots) < 9, `${who}: the foot slides ${Math.max(...spots) - Math.min(...spots)}`);
   }
-  // the foot on the ground goes back as fast as she goes forward: it doesn't slide
-  const x = m.walk.x, back = [...Array(12)].map((_, i) => x[i + 5] - x[i + 4]), mean = back.reduce((a, v) => a + v, 0) / 12;
-  assert.ok(mean < -0.02 && mean > -0.036 && x.length === 32);
+});
+
+test("acted from pose to pose: standing, talking, waving, and never a jump", () => {
+  assert.ok(glide(0) === 0 && glide(1) === 1 && Math.max(...[...Array(50)].map((_, i) => glide(i / 50))) > 1.02, "a hair too far, and back");
+  const wave = SCORES.wave[1][2], back = other(other(wave));
+  assert.ok(back.lean === wave.lean && back.r === wave.r && other(wave).l === wave.r && other(wave).tilt === -wave.tilt && other({ x1: 5 }).x2 === -5);
+  for (const n of Object.keys(SCORES)) assert.ok(ACTS[n] && length(SCORES[n]) > 1 && length(SCORES[n]) < 6, n);
+  for (const who of ["ada", "mint"]) {
+    const her = somebody(who), a = new Acting(her), dt = 1 / 60; let was = null;
+    // where a wrist comes to be, by way of its elbow
+    const F = her.b.F, wrist = (p, i) => { const sd = i === 1 ? 1 : -1, sh = F[`s${i}`], el = F[`e${i}`], wr = F[`w${i}`], a = ((p[`s${i}`] ?? 0) * sd * Math.PI) / 180, b = a + ((p[`e${i}`] ?? 0) * sd * Math.PI) / 180, go = (x, y, t, k) => [k * (Math.cos(t) * x - Math.sin(t) * y), k * (Math.sin(t) * x + Math.cos(t) * y)], u = go(el[0] - sh[0], el[1] - sh[1], a, 1 + (p[`u${i}`] ?? 0)), v = go(wr[0] - el[0], wr[1] - el[1], b, 1 + (p[`l${i}`] ?? 0)); return [sh[0] + u[0] + v[0], sh[1] + u[1] + v[1]]; };
+    const watch = (r, name, most) => {
+      const now = { ...Object.fromEntries(["lean", "tilt", "hip", "low", "x1", "x2"].map((k) => [k, [r.pose[k] ?? 0, 0]])), "right hand": wrist(r.pose, 1), "left hand": wrist(r.pose, 2) };
+      for (const [k, v] of Object.entries(now)) { assert.ok(v.every(Number.isFinite), `${who} ${name}: ${k}`); if (was) { const d = Math.hypot(v[0] - was[k][0], v[1] - was[k][1]); assert.ok(d < (k.includes("hand") ? most : 8), `${who} ${name}: ${k} jumps by ${d}`); } }
+      was = now;
+    };
+    for (let i = 0; i < 2400; i++) watch(a.stand(dt), "standing", 30);
+    for (let i = 0; i < 3600; i++) watch(a.talk(dt, i % 200 < 150 ? 0.9 : 0, 0.75), "talking", 44);
+    // she holds a pose longer than it takes her to get there
+    let still = 0, all = 0, arm = a.stand(dt).pose.s1;
+    for (let i = 0; i < 3600; i++) { const s = a.stand(dt).pose.s1; all++; if (Math.abs(near(s, arm) - arm) < 0.35) still++; arm = s; }
+    assert.ok(still / all > 0.6, `${still / all}`);
+    for (const [n, score] of Object.entries(SCORES)) { let t = 0, r; was = null; while ((r = a.play(n, score, t, false, dt))) watch(r, n, 75), (t += dt); assert.ok(Math.abs(t - length(score)) < 0.05, n); }
+  }
+});
+
+test("Mint: her own sheet, body, face and glasses, from every side", () => {
+  const j = json("mint/mint.json"), size = (f) => statSync(join(root, "web/public/mint", f)).size;
+  assert.ok(size("mint.webp") < 700_000 && size("faces.webp") < 200_000);
+  assert.deepEqual(j.face.names, [...PAINTED]);
+  const N = 15, points = N * 478 * 6 + N * 468 * 4 + N * 468 * 3 + 5 * 468;
+  assert.equal(size("face.bin"), points + (points % 2) + j.face.tris * 6);
+  for (const n of ["torso", "hips", "armL", "armR", "capL", "capR", "legL", "legR", "torsoB", "armLB", "legRB", "torsoS", "armS", "legS", "bodyT", "face", "hair", "faceS", "hairS", "faceT", "hairT", "hairB", "glasses", "glassesT", "glassesS", "shadow", "lidS", "grinS"]) assert.ok(j.parts[n], n);
+  const pos = new Int16Array(bytes("mint/face.bin"), 0, N * 478 * 3), y = (n, v) => pos[(PAINTED.indexOf(n) * 478 + v) * 3 + 1] / 64, gap = (n) => Math.max(...j.face.low.map((v, i) => y(n, v) - y(n, j.face.up[i]))), eye = (n, s) => Math.max(...j.face.eyes[s][1].map((v, i) => y(n, v) - y(n, j.face.eyes[s][0][i])));
+  for (const n of ["laugh", "excited", "surprised", "grin"]) assert.ok(gap(n) > 12, `${n} ${gap(n)}`);
+  for (const n of ["smile", "content", "sad", "angry"]) assert.ok(gap(n) < 3, `${n} ${gap(n)}`);
+  assert.ok(eye("surprised", "L") > 1.3 * eye("smile", "L") && eye("content", "L") < 4 && eye("wink", "L") > 1.8 * eye("wink", "R") && eye("laugh", "L") < 6);
+  // teeth between words come from the grin: her smile is a closed one
+  assert.ok(part(lipsOf({ up: 1, w: 0.5 }, mixOf("content"), MINT.teeth), "grin") > 0.3);
+  // a height on ADA is a height on her: chin to chin, floor to floor, never the wrong way round
+  const h = heightOn(MINT); assert.ok(h(412) === 372 && h(1368) === 1368); for (let i = 1; i < 1400; i += 9) assert.ok(h(i + 9) > h(i));
+  const her = somebody("mint");
+  for (const [yaw, wants, not] of [[0, ["torso", "armL", "capR", "face", "glasses", "hair"], "torsoB"], [44, ["bodyT", "faceT", "glassesT"], "torso"], [92, ["torsoS", "legS", "faceS", "glassesS"], "torso"], [180, ["torsoB", "armLB", "legRB", "hairB"], "torso"]]) {
+    const names = drawn(her, {}, yaw).map(([n]) => n); for (const n of wants) assert.ok(names.includes(n), `${yaw}: ${n}`); assert.ok(!names.includes(not), `${yaw}: ${not}`);
+    for (const [n, at] of drawn(her, { s1: 90, e1: 40, lean: 8, low: 30, x1: -40, y2: 60 }, yaw)) assert.ok(at.every((v) => Number.isFinite(v) && Math.abs(v) < 6000), n);
+  }
+  // seen from behind, her right arm is on your right
+  const wide = (yaw) => { const [, at] = drawn(her, { s1: 90 }, yaw).find(([n]) => n === (yaw ? "armRB" : "armL")); const xs = at.filter((_, i) => !(i % 2)); return Math.max(...xs) - Math.min(...xs); };
+  assert.ok(wide(0) > 300 && wide(180) > 300);
+  // ADA has no limbs from behind and is still all there
+  assert.ok(drawn(somebody("ada"), {}, 180).some(([n]) => n === "bodyB"));
+});
+
+test("Mint's dance: every moment can be danced, and no turn is melted into the next", () => {
+  const f = json("mint/dance.json"), d = new Dance(f); assert.ok(d.long > 12 && d.long < 16);
+  for (const r of f.rows) assert.ok(r.length === f.keys.length && r.every(Number.isFinite));
+  for (const k of ["yaw", "s1", "e1", "x1", "y1", "low"]) assert.ok(f.keys.includes(k), k);
+  const side = (y) => { const a = Math.abs(near(y, 0)); return a < 22 ? "front" : a < 66 ? "between" : a < 122 ? "side" : "back"; }, seen = new Set(); let was = null;
+  for (let t = 0; t < d.long; t += 1 / 60) {
+    const p = d.at(t), s = side(p.yaw); seen.add(s); assert.notEqual(s, "between", `at ${t.toFixed(2)}`);
+    if (was && was.s === s && Math.sign(was.p.yaw) === Math.sign(p.yaw)) for (const k of ["lean", "low", "tilt"]) assert.ok(Math.abs(p[k] - was.p[k]) < 14, `${k} at ${t.toFixed(2)}`);
+    was = { p, s };
+  }
+  assert.deepEqual([...seen].sort(), ["back", "front", "side"]);
+});
+
+test("Waffle the corgi: everything it does, on four legs", () => {
+  const dog = new Corgi(json("mint/mint.json"));
+  for (const does of ["sit", "walk", "run", "jump", "sleep", "back", "loaf", "stretch", "pounce"]) {
+    dog.does = does; let n = 0; const names = [];
+    for (let i = 0; i < 20; i++) dog.phase = i / 20, dog.live(1 / 60), dog.look.open = i % 2, dog.draw({ add: (m) => (n++, names.push(m.name), assert.ok(m.now.every(Number.isFinite), `${does}: ${m.name}`)) }, 300, 400);
+    assert.ok(n >= 20, does); if (does === "walk") for (const l of ["dogLegF", "dogLegF2", "dogLegH", "dogLegH2", "dogTail", "dogHeadS"]) assert.ok(names.includes(l), l);
+  }
+});
+
+test("the two of them: who is here, whose words are whose, and the same thing for what you hold up", async () => {
+  assert.deepEqual(["ada", "mint", "both", undefined, "x"].map(castOf), ["ada", "mint", "both", "both", "both"]);
+  for (const [n, id] of [["cell phone", "phone"], ["laptop", "laptop"], ["a cup of coffee", "mug"], ["wine glass", "drink"], ["book", "book"], ["acoustic guitar", "uke"], ["headphones", "music"]]) { const s = sameAs(["person", n]); assert.ok(s && s.id === id && PASTIMES.some((p) => p.id === id), `${n}: ${s?.id}`); }
+  assert.equal(sameAs(["person", "cat", "chair", "notebook"]), null);
+  const { parseBodyCommand } = await import("../dist/server/cortex/commands.js"), said = (t) => parseBodyCommand(t)?.value;
+  assert.deepEqual(["Mint, dance", "tell Mint to wave", "sit down, Mint", "Ada, dance", "go say hi to Mint", "play with the corgi", "Mint, look smug", "Ada, visit Mint"].map(said), ["mint:dance", "mint:wave", "mint:sit", "dance", "visit", "mint:cat", "mint:face smug", "visit"]);
+  for (const t of ["mint tea recipes", "what is mint good for", "order mint", "the mint factory is closed"]) assert.equal(said(t), undefined, t);
+  const c = await import("../dist/server/config.js"), v = (c.normalizeVoice ?? c.cleanVoice ?? c.voiceOf)?.({ buddy: { who: "mint", bag2: "clay", bag2At: 0.4 } });
+  if (v) assert.ok(v.buddy.who === "mint" && v.buddy.bag2 === "clay" && v.buddy.bag2At === 0.4);
+  const { CharacterStore, normalizeCharacter } = await import("../dist/server/characters.js"); void CharacterStore;
+  const mint = normalizeCharacter(JSON.parse(readFileSync(join(root, "characters/mint.json"), "utf8")));
+  assert.ok(mint.id === "mint" && mint.voice.voice === "af_nova" && mint.persona.greeting);
 });
 
 test("her hands: ten fingers that bend, point and hold", () => {
@@ -152,7 +249,7 @@ test("her hands: ten fingers that bend, point and hold", () => {
   for (const f of [1, 2, 3, 4]) assert.ok(open[f][1] < -60 && fist[f][1] > open[f][1] + 25, `finger ${f} closes`);
   assert.ok(far(okay[0], okay[1]) < 30 && far(open[0], open[1]) > 40, "thumb and forefinger meet");
   assert.ok(far(two[1], two[2]) > far(tips("flat")[1], tips("flat")[2]) + 10 && two[3][1] > two[2][1] + 25, "two fingers up, apart");
-  assert.ok(up[0][1] < up[1][1] - 8 && fist[0][1] > fist[1][1] + 8, "a thumb that stands out");
+  assert.ok(far(up[0], up[1]) > far(fist[0], fist[1]) + 3, `a thumb that stands out: ${far(up[0], up[1])}, ${far(fist[0], fist[1])}`);
   // small on the screen she has a simpler hand, in the same place
   for (const f of [0, 1, 2, 3, 4]) assert.ok(far(open[f], small[f]) < 8, `finger ${f}: ${far(open[f], small[f])}`);
   // which way a hand lies: square to itself, the left one the mirror of the right

@@ -7,7 +7,7 @@
 
 <p align="center"><b>Adaptive Digital Ally</b><br>
 Companions made of light that think, remember and get things done on your computer.<br>
-Someone to talk to, a mind that learns from you, a team of specialists, your whole computer by voice, your home, the news of the world, and a desktop app where she lives above your taskbar with her cat.</p>
+Someone to talk to, a mind that learns from you, a team of specialists, your whole computer by voice, your home, the news of the world, and a desktop app where she lives above your taskbar with her cat, next to Mint and a corgi.</p>
 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
@@ -92,25 +92,27 @@ The desktop app opens full screen, lives in the system tray and starts with your
 | **Work that runs on its own** | **The console** |
 | <img src="docs/screenshots/automations.webp" alt="Automations panel with scheduled tasks and long-running loops"> | <img src="docs/screenshots/console.webp" alt="Console panel with brain health, tools, MCP servers and the audit trail"> |
 
-## She lives on your desktop
+## They live on your desktop
 
-<p align="center"><img src="docs/screenshots/desktop.webp" width="900" alt="ADA, a young woman with long dark curls and a leather jacket, stands on the taskbar next to her orange cat, waves, and says in a speech bubble: Your lease summary looks done. Shall I send it to Neha?"></p>
+<p align="center"><img src="docs/screenshots/desktop.webp" width="900" alt="ADA, a young woman with long dark curls and a leather jacket, stands on the taskbar next to her orange cat, waves, and says in a speech bubble: Your lease summary looks done. Shall I send it to Neha? Beside her stand Mint, in a black hoodie and gold-rimmed glasses, and a corgi"></p>
 
-While her full window is away, ADA and her cat live just above your taskbar. They walk about, play and rest; clicks go through everywhere except on the two of them.
+While her full window is away, ADA and her cat live just above your taskbar, and so do Mint and Waffle the corgi. They walk about, play, rest and call on each other; clicks go through everywhere except on them. Have both, only ADA or only Mint.
 
-- **A place of her own.** A beanbag in the corner, for when nobody needs her. She plays on her games console, reads, draws, works on her laptop, plays the ukulele, listens to music, has a coffee, or strokes the cat. Drag the beanbag along the floor, change its colour, or give her something to do.
-- **A real face.** Fifteen painted expressions on one net of 468 points, so one melts into the next instead of replacing it: brows, lids and mouth each go their own way. Lids come down over real eyes with their lashes on, and the eyes jump and rest the way eyes do. Her voice model tells her how long it holds each sound, so lips close on *m*, *b* and *p* when you hear them, and sad words don't come out of a grin.
-- **She moves like a person,** because people showed her how. Standing about, waving, laughing, shrugging, dancing, walking, and what her hands do while she talks come from recordings of real people. Her hands follow her voice and rest when it pauses.
-- **Hands with fingers.** Sixteen joints in each, bent and lit fresh for every picture. She points, counts, makes a peace sign, gives you a thumbs up, taps her phone, types, presses the buttons of her games console and strums the ukulele, and her fingers trail a little when her arm swings. Give the camera a thumbs up or a peace sign and she makes it back.
+- **Mint** is the second one: a black hoodie, gold-rimmed glasses, a short cut, a dry sense of humour and a whole dance of her own, fourteen seconds long, seen from the front, the side and the back. "Mint, dance." She has a voice and a character too, so you can talk to her, or to both.
+- **A place of their own.** A beanbag each, for when nobody needs them. They play on a games console, read, draw, work on a laptop, play the ukulele, listen to music, have a coffee, or stroke the cat. Drag a beanbag along the floor, change its colour, or give them something to do.
+- **A real face.** Fifteen painted expressions each, on one net of 468 points, so one melts into the next instead of replacing it: brows, lids and mouth each go their own way. Lids come down over real eyes with their lashes on, and the eyes jump and rest the way eyes do. Her voice model tells her how long it holds each sound, so lips close on *m*, *b* and *p* when you hear them, and sad words don't come out of a grin.
+- **They move like people.** From one clear pose to the next, with a moment of holding still in between: weight goes onto a leg, a foot steps instead of sliding, the back leans and the head tilts against it, the hands travel in arcs and arrive last. The walk keeps to the hip, knee and ankle angles measured in people, and a foot that is on the floor stays there. Shoulders are one piece of cloth from the chest into the sleeve. ADA's dances are recordings of real people.
+- **Hands with fingers.** Sixteen joints in each, bent and lit fresh for every picture. A resting hand gives at the wrist and curls with its own weight. She points, counts, makes a peace sign, gives you a thumbs up, taps her phone, types, presses the buttons of her games console and strums the ukulele, and her fingers trail a little when her arm swings. Give the camera a thumbs up or a peace sign and she makes it back.
 - **She looks after you.** A glass of water, a proper break, eyes off the screen, bed. She counts the time you're really at the computer, waits while you're in a call or have something full screen, and shows it herself: "Stretch with me" and she does.
-- **She follows you.** With the camera on she keeps her eyes on you and comes over to your side of the screen.
-- **Play with them.** Point at her and she looks at you; pick her up and put her down anywhere, also on another screen; stroke the cat; move the mouse quickly along the floor and the cat hunts it. Double-click ADA for her window, right-click for the rest.
-- **Say it**: "wave", "dance", "go to your beanbag", "play your game", "read your book", "play the ukulele", "take a nap", "come here", "play with your cat", "make a scared face", "wink at me", "give me a thumbs up", "wiggle your fingers".
+- **They notice.** With the camera on they keep their eyes on you and come over to your side of the screen. Hold up a mug and ask what it is, and one of them takes out a mug as well; the same for a phone, a book, a laptop, headphones and more.
+- **Play with them.** Point at them and they look at you; pick them up and put them down anywhere, also on another screen; stroke the cat or the corgi; move the mouse quickly along the floor and they chase it. Double-click for ADA's window, right-click for the rest.
+- **Say it**: "wave", "dance", "Mint, dance", "tell Mint to wave", "play with the corgi", "go to your beanbag", "play your game", "read your book", "play the ukulele", "take a nap", "come here", "play with your cat", "make a scared face", "wink at me", "give me a thumbs up", "wiggle your fingers".
 - **Or use your own drawings**: a folder of PNG frames, Shimeji-style packs included.
 
-<p align="center"><img src="docs/screenshots/moving.webp" width="560" alt="ADA in motion: she waves, talks with her hands, walks along the taskbar and dances"></p>
-<p align="center"><img src="docs/screenshots/desktop-life.webp" width="900" alt="Four moments on the desktop: ADA plays a games console in her violet beanbag, plays the ukulele on the floor, holds up a glass of water with a bubble that says Time for some water, and naps in the beanbag with the cat curled up at her feet"></p>
+<p align="center"><img src="docs/screenshots/moving.webp" width="760" alt="ADA and Mint walk in from both sides; then Mint dances, seen from the side, the front and the back, while ADA claps and joins in"></p>
+<p align="center"><img src="docs/screenshots/desktop-life.webp" width="900" alt="Four moments on the desktop: Mint works on her laptop in a teal beanbag with the corgi beside her; Mint and ADA dance; ADA holds up a glass of water with a bubble that says Time for some water while Mint sits with the corgi; ADA naps in her violet beanbag with the cat curled up at her feet"></p>
 <p align="center"><img src="docs/screenshots/expressions.webp" width="900" alt="ADA's fifteen expressions: smiling, grinning, content with her eyes closed, winking, surprised, laughing, sad, angry, skeptical, sleepy, confused, excited, disgusted, scared and smug"></p>
+<p align="center"><img src="docs/screenshots/expressions-mint.webp" width="900" alt="Mint's fifteen expressions, with her glasses on: smiling, grinning, content with her eyes closed, winking, surprised, laughing, sad, angry, skeptical, sleepy, confused, excited, disgusted, scared and smug"></p>
 
 ## A mind that learns
 
@@ -268,7 +270,7 @@ ada help headset buttons # how any feature works
 
 ### Characters and scenes
 
-Every character has a persona (role, traits, speaking style, expertise, boundaries, greeting), a voice, a look, its own memory settings, its own abilities and, if you like, its own brain. Four come with ADA:
+Every character has a persona (role, traits, speaking style, expertise, boundaries, greeting), a voice, a look, its own memory settings, its own abilities and, if you like, its own brain. Five come with ADA:
 
 | | Role | Look |
 |---|---|---|
@@ -276,6 +278,7 @@ Every character has a persona (role, traits, speaking style, expertise, boundari
 | **Orion** | strategist: plans, numbers, pricing, marketing | cyan, short hair |
 | **Juno** | creative partner: ideas, names, design, stories | pink and amber, a bun |
 | **Sage** | patient teacher: science, history, habits | green, flowing hair, halo |
+| **Mint** | easygoing maker: gadgets, code, music | mint and gold, a short cut; painted on the desktop |
 
 Put up to four on stage together. A scene decides who answers: whoever you're talking to, whoever fits the question best, or everyone in turn. Say a name ("Juno, what do you think?") to pick someone, or "everyone" to hear them all. Characters on stage hear each other, turn to look at whoever is speaking, hand the floor over when someone else knows better, and can quietly consult each other before they answer.
 
@@ -543,7 +546,7 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 ```bash
 npm run dev:web     # Vite with hot reload on :5173 (start the server with npm run dev)
-npm test            # 301 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
+npm test            # 306 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
                     # companion side, the learning network, skills, helpers, the world, the home,
                     # full server e2e, and everything that talks to the outside (tool servers,
                     # Home Assistant, Telegram, Discord) against a stand-in of its own
@@ -566,7 +569,7 @@ src/                 server (TypeScript, 4 runtime dependencies: ws, imapflow, n
   discord/           looking after a Discord server: the rules, the connection, what she does
 web/src/
   figure/            the light figures: body mesh, genome, shaders, stage (three.js)
-  ada/               the painted ADA and her cat: rig, face, recorded movement, mouth shapes, her things, her beanbag
+  ada/               the painted ADA and Mint, the cat and the corgi: rig, face, acting, walking, dancing, mouth shapes, their things
   eyes/              knowing what is in a picture
   world/ home/ ollie/  the globe; cameras at home; the companion's side of the window
   app/               voice, in-window model, panels
@@ -592,6 +595,6 @@ The mark is the orb ADA is born from: a spiral of violet and gold around a white
 
 MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. The shape of the desktop ADA's hands comes from the same place. Hands, faces and what a camera sees are read by [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its models (Apache-2.0); things in pictures by [RF-DETR](https://huggingface.co/onnx-community/rfdetr_small-ONNX) and [SigLIP 2](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX) (Apache-2.0) through [transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0), with names drawn in part from [LVIS](https://www.lvisdataset.org) (CC BY 4.0); described and read by [Qwen3-VL](https://ollama.com/library/qwen3-vl) (Apache-2.0) when you fetch it. How ADA moves was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), a database created with funding from NSF EIA-0196217, in Bruce Hahne's BVH conversion; both are free to use for anything.
 
-**Not under the MIT license:** the folders `src/ollie` and `web/src/ollie` (someone to talk to) are © Athul Iyju Jacob, all rights reserved: you may read them and run them inside ADA, not use them elsewhere ([terms](src/ollie/LICENSE)). The painted ADA and her cat (`web/public/ada`), the ADA name and the logo belong to the author too.
+**Not under the MIT license:** the folders `src/ollie` and `web/src/ollie` (someone to talk to) are © Athul Iyju Jacob, all rights reserved: you may read them and run them inside ADA, not use them elsewhere ([terms](src/ollie/LICENSE)). The painted ADA and her cat (`web/public/ada`), Mint and the corgi (`web/public/mint`), the ADA name and the logo belong to the author too.
 
 What others made, with thanks: listening by [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), Moonshine and Whisper (MIT); her voice by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), sounds by [phonemizer.js](https://github.com/xenova/phonemizer.js) (Apache-2.0, built on eSpeak NG, GPL-3.0); telling voices apart by WeSpeaker (CC BY 4.0); meaning by [BGE small](https://huggingface.co/BAAI/bge-small-en-v1.5) (MIT) on [ONNX Runtime](https://onnxruntime.ai) (MIT); orbits by [satellite.js](https://github.com/shashwatak/satellite-js) (MIT); land outlines from [Natural Earth](https://www.naturalearthdata.com) (public domain); roles from [awesome-chatgpt-prompts](https://huggingface.co/datasets/fka/awesome-chatgpt-prompts) (CC0). News and events come from their publishers, GDELT, Wikipedia (CC BY-SA), USGS, NOAA, GDACS, NASA EONET, The Space Devs, adsb.lol (ODbL) and the road and city agencies whose cameras are shown. Medicines and health pages: openFDA and MedlinePlus. The PHQ-9 and GAD-7 are by Drs. Spitzer, Williams, Kroenke and colleagues, free to use.

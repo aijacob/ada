@@ -322,16 +322,18 @@ Every job asks first. It runs in the background with that agent's own permission
   },
   {
     id: "buddy",
-    title: "ADA on your desktop",
-    keys: ["buddy", "beanbag", "bean bag", "desktop figure", "character", "walk", "mascot", "sprite", "shimeji", "pet", "the cat", "your cat", "on my desktop"],
-    say: "I live just above your taskbar with my cat. We walk about, play, read and rest in the beanbag while you work, and I step aside while my full window is open. Drag me anywhere, double-click me to open my window, or right-click me for more.",
-    body: `When ADA's full window isn't in front, she and her cat live along the bottom of the screen. Clicks go through everywhere except on the two of them.
+    title: "ADA and Mint on your desktop",
+    keys: ["buddy", "mint", "corgi", "waffle", "dog", "second character", "beanbag", "bean bag", "desktop figure", "character", "walk", "mascot", "sprite", "shimeji", "pet", "the cat", "your cat", "on my desktop"],
+    say: "I live just above your taskbar with my cat, and Mint lives there too, with a corgi called Waffle. We walk about, play, read and rest while you work, and step aside while my full window is open. Drag us anywhere, double-click to open my window, or right-click for more, also for who is here.",
+    body: `When ADA's full window isn't in front, she and her cat live along the bottom of the screen, and so do Mint (hoodie, glasses) and Waffle, a corgi. Clicks go through everywhere except on them. Right-click, "Who is here", for both, only ADA or only Mint; the same choice is in Look.
+Speak to Mint by name: "Mint, dance", "tell Mint to wave", "Mint, use your laptop", "sit down, Mint", "play with the corgi", "visit Mint". Without a name, both of them wave and dance. Mint is also a character you can talk to (Studio), and the scene "ADA and Mint" has both.
+Hold something up to the camera and ask "what am I holding?": when they have one as well (a mug, a phone, a book, a laptop...), one of them takes it out.
 Point at her and she looks at you; click her, or pick her up and put her down anywhere, also on another screen. Stroke the cat. Move the mouse quickly along the floor and the cat hunts it. Double-click ADA to open her window.
-When nobody needs her she has her own corner: a beanbag, where she plays on her games console, reads, draws, listens to music, has a coffee, or strokes the cat. Drag it along the floor, or change its colour with a right-click.
+When nobody needs them each has a corner of her own: a beanbag, where ADA and Mint play on a games console, read, draw, use a laptop, listen to music, have a coffee, or stroke the cat. Drag it along the floor, or change its colour with a right-click.
 Say "wave", "dance", "twirl", "jump", "sit down", "take a nap", "come here", "go for a walk", "play with your cat", "blow me a kiss", "cheer me up". Ask for a face: "make a scared face", "look smug", "wink at me". Or for her hands: "give me a thumbs up", "show me a peace sign", "okay sign", "count on your fingers", "wiggle your fingers". With hand signs on in Camera, a thumbs up, a peace sign or a wave gets one back.
 Give her something to do: "play your game", "read your book", "check your phone", "play the ukulele", "put your headphones on", "have a coffee", "put that away", or right-click, "Give her something".
-When she talks, her mouth makes the sounds she is saying: her own voice tells her exactly when each one comes. Her hands talk along, and rest when she pauses. The way she stands, waves, laughs, walks and dances was recorded from real people, and every finger bends by itself.
-Right-click for her size, how much she walks, the cat, and Hide. The tray menu has "ADA on the desktop" to bring her back.
+When she talks, her mouth makes the sounds she is saying: her own voice tells her exactly when each one comes. Her hands talk along, and rest when she pauses. They go from one clear pose to the next and hold it for a moment, weight on one leg, elbows by the ribs. The walk has the angles people walk with, and every finger bends by itself.
+Right-click for the size, how much they walk, the pets, and Hide. The tray menu has "ADA and Mint on the desktop" to bring them back.
 Your own drawings: right-click, "Use my own sprite pack", and choose a folder of PNG frames. Shimeji-style packs (shime1.png and on) work as they are, or name the frames stand, walk1, walk2, sit, sleep, drag.`,
   },
   {

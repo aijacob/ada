@@ -252,7 +252,8 @@ export class Breaks {
     return this.recent && now - this.recent.at < 4 * MIN ? this.recent.kinds : null;
   }
   /** "Had some", "later", "no". Returns what she says to it. */
-  answer(what: "done" | "later" | "skip", kinds = this.asking() ?? [], now = Date.now(), minutes = 10): string {
+  answer(what: "done" | "later" | "skip", which?: BreakKind[], now = Date.now(), minutes = 10): string {
+    const kinds = which ?? this.asking(now) ?? [];
     this.close();
     this.recent = null;
     if (what === "later") {

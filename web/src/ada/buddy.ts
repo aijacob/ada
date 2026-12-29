@@ -80,6 +80,7 @@ b.on((what, v) => {
     else if (v === "bag") d.settle("bag");
     else if (v === "nap") d.settle("nap");
     else if (String(v).startsWith("give ")) d.give(String(v).slice(5));
+    else if (String(v).startsWith("face ")) d.face(String(v).slice(5));
     else if (v === "stand") d.settle("stand");
     else if (v === "cat") d.settle("side");
     else if (v === "come") d.walkTo(innerWidth / 2, () => d.do("wave"));

@@ -1,45 +1,71 @@
 /** Everything she can do and every face she can make, as numbers over time. */
 import { clamp, mix, step } from "./gl";
-import type { Look, Mouth } from "./face";
+import { lidsAt, lipsOf, mixOf, type Blend, type Look, type Mix, type Mouth } from "./face";
 import type { Pose } from "./her";
 
-export type Face = Partial<Omit<Look, "mouth" | "lips">> & { mouth?: Partial<Mouth> };
+/** A face: one of her painted expressions, or a blend, and what is different about its parts. */
+export interface Face extends Partial<Pick<Look, "gx" | "gy" | "pupil" | "browL" | "browR" | "blush" | "tear" | "eyes">> {
+  as?: Blend;
+  top?: Blend;
+  lids?: Blend;
+  /** one eye on its own (the left one is on your left) */
+  lidL?: Blend;
+  lidR?: Blend;
+  /** lids this far down: 1 as they are, 0 shut */
+  open?: number;
+  lips?: Blend;
+  /** a mouth nobody painted: lips pushed out, a sip */
+  mouth?: Partial<Mouth>;
+}
 const PI = Math.PI;
 
-/** Her faces. What isn't named stays relaxed. */
+/** What a face asks of her brows, her lids and her mouth. What isn't named stays relaxed. */
+export function parts(f: Face): { top: Mix; lidL: Mix; lidR: Mix; lips: Mix } {
+  const lid = (one?: Blend) => {
+    const m = mixOf(one ?? f.lids ?? f.as ?? "smile");
+    return f.open === undefined ? m : lidsAt(f.open, m);
+  };
+  return { top: mixOf(f.top ?? f.as ?? "smile"), lidL: lid(f.lidL), lidR: lid(f.lidR), lips: f.mouth ? lipsOf(f.mouth) : mixOf(f.lips ?? f.as ?? "content") };
+}
+
+/** Her faces. */
 export const FACES: Record<string, Face> = {
-  calm: { mouth: { s: 0.5 } },
-  smile: { cheek: 0.35, blush: 0.12, browL: 0.15, browR: 0.15, mouth: { s: 0.95 } },
-  grin: { cheek: 0.55, blush: 0.25, browL: 0.25, browR: 0.25, mouth: { s: 1, o: 0.34, up: 1, w: 0.45 } },
-  laugh: { openL: 0, openR: 0, happy: 1, blush: 0.5, browL: 0.45, browR: 0.45, mouth: { s: 1, o: 0.72, up: 1, w: 0.55 } },
-  happy: { openL: 0, openR: 0, happy: 1, blush: 0.45, browL: 0.3, browR: 0.3, mouth: { s: 1 } },
-  surprised: { openL: 1.35, openR: 1.35, pupil: 0.82, browL: 1, browR: 1, mouth: { s: 0, o: 0.55, r: 0.9, w: -0.4 } },
-  amazed: { openL: 1.3, openR: 1.3, pupil: 1.12, eyes: "star", browL: 0.8, browR: 0.8, blush: 0.3, mouth: { s: 0.9, o: 0.55, up: 0.9, w: 0.2 } },
-  love: { openL: 1.1, openR: 1.1, eyes: "heart", blush: 0.8, browL: 0.35, browR: 0.35, mouth: { s: 1, o: 0.22, up: 1, w: 0.3 } },
-  shy: { openL: 0.72, openR: 0.72, gx: -0.5, gy: 0.5, blush: 1, worry: 0.35, mouth: { s: 0.7, p: 0.5 } },
-  sad: { openL: 0.93, openR: 0.93, gy: 0.2, worry: 1, browL: 0.1, browR: 0.1, mouth: { s: -0.75 } },
-  tearful: { openL: 0.8, openR: 0.8, worry: 1.1, tear: 0.6, blush: 0.3, mouth: { s: -0.9, p: 0.3 } },
-  worried: { openL: 1.05, openR: 1.05, pupil: 0.92, worry: 0.9, browL: 0.35, browR: 0.35, mouth: { s: -0.35, sk: 0.2 } },
-  tender: { openL: 0.88, openR: 0.88, worry: 0.6, browL: 0.15, browR: 0.15, blush: 0.15, mouth: { s: 0.55 } },
-  cross: { openL: 0.8, openR: 0.8, worry: -1, mouth: { s: -0.5, p: 0.4 } },
-  firm: { openL: 0.9, openR: 0.9, worry: -0.55, mouth: { s: 0.05, p: 0.3 } },
-  thinking: { openL: 0.95, openR: 0.95, gx: 0.6, gy: -0.8, browL: 0.6, browR: 0.05, worry: -0.15, mouth: { s: 0.15, sk: 0.6, p: 0.3 } },
-  curious: { openL: 1.12, openR: 1.12, browL: 0.75, browR: 0.3, mouth: { s: 0.55, sk: 0.25 } },
-  doubtful: { openL: 0.8, openR: 0.92, gx: 0.75, gy: 0, browL: -0.35, browR: 1, worry: -0.2, mouth: { s: -0.1, sk: 0.7 } },
-  confused: { openL: 1.05, openR: 0.85, browL: 0.8, browR: 0, worry: 0.3, mouth: { s: -0.2, sk: -0.6 } },
-  proud: { openL: 0.55, openR: 0.55, happy: 0.3, browL: 0.55, browR: 0.55, cheek: 0.4, mouth: { s: 0.95, sk: 0.35 } },
-  playful: { openL: 0, openR: 1.05, happy: 1, browR: 0.5, blush: 0.25, mouth: { s: 1, sk: 0.5, o: 0.12, up: 0.9 } },
-  focused: { openL: 0.8, openR: 0.8, gy: 0.4, worry: -0.4, mouth: { s: 0.2, p: 0.4 } },
-  sleepy: { openL: 0.36, openR: 0.32, browL: 0.3, browR: 0.25, mouth: { s: 0.2, o: 0.05 } },
-  asleep: { openL: 0, openR: 0, mouth: { s: 0.3 } },
-  yawn: { openL: 0, openR: 0, browL: 0.8, browR: 0.8, worry: 0.3, mouth: { s: 0, o: 0.95, r: 0.55, t: 0.05 } },
-  kiss: { openL: 0, openR: 0, happy: 1, blush: 0.7, mouth: { s: 0.2, r: 1, w: -0.7, o: 0.03 } },
-  dizzy: { openL: 1.2, openR: 1.2, eyes: "dizzy", worry: 0.4, mouth: { s: -0.2, o: 0.25, sk: 0.5 } },
-  silly: { openL: 1.2, openR: 0, happy: 1, browL: 0.6, blush: 0.2, mouth: { s: 1, o: 0.35, t: 0.9, up: 0.5 } },
+  calm: { lips: { content: 0.85, smug: 0.15 } },
+  smile: { as: "smile", blush: 0.1 },
+  grin: { as: "grin", blush: 0.2 },
+  laugh: { as: "laugh", blush: 0.35 },
+  happy: { lids: { laugh: 0.85, content: 0.15 }, top: { laugh: 0.6, smile: 0.4 }, lips: { content: 0.75, smile: 0.25 }, blush: 0.35 },
+  surprised: { as: "surprised" },
+  excited: { as: "excited", blush: 0.25 },
+  amazed: { as: "excited", eyes: "star", pupil: 1.12, blush: 0.3 },
+  love: { as: { excited: 0.35, grin: 0.65 }, lids: { excited: 0.7, smile: 0.3 }, eyes: "heart", blush: 0.8 },
+  shy: { as: "content", top: { sad: 0.4, smile: 0.6 }, lids: "smile", open: 0.62, gx: -0.5, gy: 0.5, blush: 1 },
+  sad: { as: "sad", gy: 0.15 },
+  tearful: { as: "sad", tear: 0.6, blush: 0.3, open: 0.85, gy: 0.2 },
+  worried: { as: { sad: 0.45, scared: 0.35, confused: 0.2 }, lips: { sad: 0.6, confused: 0.4 } },
+  scared: { as: "scared", pupil: 0.86 },
+  disgusted: { as: "disgusted" },
+  tender: { top: { sad: 0.55, smile: 0.45 }, lids: "smile", open: 0.9, lips: { content: 0.9, sad: 0.1 }, blush: 0.12 },
+  cross: { as: "angry" },
+  firm: { as: { angry: 0.45, confused: 0.25, smile: 0.3 }, lips: { confused: 0.6, content: 0.4 } },
+  thinking: { top: { skeptical: 0.7, smile: 0.3 }, lids: { smile: 0.6, confused: 0.4 }, lips: { confused: 0.55, skeptical: 0.45 }, gx: 0.55, gy: -0.7 },
+  curious: { top: { surprised: 0.45, smile: 0.55 }, lids: { smile: 0.55, confused: 0.45 }, lips: { content: 0.75, smile: 0.25 }, browL: 0.35 },
+  doubtful: { as: "skeptical", gx: 0.75 },
+  confused: { as: "confused" },
+  proud: { as: "smug", lids: { smug: 0.7, smile: 0.3 }, lips: { smug: 0.6, content: 0.4 }, blush: 0.12 },
+  smug: { as: "smug" },
+  playful: { as: "wink", blush: 0.2 },
+  focused: { top: { angry: 0.35, smile: 0.65 }, lids: "smile", open: 0.85, gy: 0.4, lips: { content: 0.5, confused: 0.5 } },
+  sleepy: { as: "sleepy" },
+  asleep: { as: "content", lips: { content: 0.6, sleepy: 0.4 } },
+  yawn: { as: "surprised", lids: "content", top: { surprised: 0.6, sad: 0.4 } },
+  kiss: { lids: "content", lips: { confused: 0.7, surprised: 0.3 }, top: { smile: 0.6, surprised: 0.4 }, blush: 0.6 },
+  dizzy: { as: { confused: 0.6, scared: 0.4 }, lids: "surprised", eyes: "dizzy", lips: { scared: 0.6, sad: 0.4 } },
+  silly: { as: "excited", lidR: "wink", blush: 0.2 },
 };
 /** what the rest of ADA calls a mood, as one of the faces */
 export const MOODS: Record<string, string> = {
-  joy: "grin", happy: "grin", excited: "amazed", delight: "laugh", amused: "laugh", warm: "smile", friendly: "smile", calm: "calm", neutral: "calm", curious: "curious", interested: "curious", surprised: "surprised", concerned: "worried", worried: "worried", sad: "sad", sorry: "tender", empathy: "tender", gentle: "tender", caring: "tender", serious: "firm", focused: "focused", stern: "firm", angry: "cross", proud: "proud", playful: "playful", shy: "shy", love: "love", confused: "confused", skeptical: "doubtful", thoughtful: "thinking", tired: "sleepy", sleepy: "sleepy",
+  joy: "grin", happy: "grin", excited: "excited", thrilled: "amazed", delight: "laugh", amused: "laugh", warm: "smile", friendly: "smile", calm: "calm", neutral: "calm", curious: "curious", interested: "curious", surprised: "surprised", concerned: "worried", worried: "worried", sad: "sad", sorry: "tender", empathy: "tender", gentle: "tender", caring: "tender", serious: "firm", focused: "focused", stern: "firm", angry: "cross", annoyed: "cross", scared: "scared", afraid: "scared", disgusted: "disgusted", yuck: "disgusted", smug: "smug", proud: "proud", playful: "playful", shy: "shy", love: "love", confused: "confused", skeptical: "doubtful", thoughtful: "thinking", tired: "sleepy", sleepy: "sleepy",
 };
 
 export interface Act {
@@ -51,35 +77,38 @@ export interface Act {
   /** quickness of the body: higher snaps, lower floats */
   stiff?: number;
   /** t: seconds in; u: 0 to 1 through it */
-  pose: (t: number, u: number) => Partial<Pose>;
+  pose?: (t: number, u: number) => Partial<Pose>;
   /** little things that rise off her, and when (0 to 1) */
   puffs?: [number, Puff][];
   /** a turn on the spot: degrees added over the act */
   spin?: number;
+  /** recordings of people doing it; one of them is played, and how long it lasts comes from it */
+  real?: string[];
 }
 export type Puff = "heart" | "star" | "note" | "z" | "!" | "?" | "drop" | "dots" | "spark";
 
 const env = (u: number, a = 0.18, b = 0.82) => step(0, a, u) * (1 - step(b, 1, u));
 
 export const ACTS: Record<string, Act> = {
-  wave: { long: 2.6, face: "grin", stiff: 130, pose: (t, u) => { const e = env(u); return { s1: 122 * e, e1: (50 + Math.sin(t * 9) * 20) * e, h1: Math.sin(t * 9 + 0.6) * 14 * e, tilt: -5 * e, lean: -2 * e, look: -0.2 * e }; } },
-  bigwave: { long: 2.8, face: "laugh", stiff: 150, pose: (t, u) => { const e = env(u), w = Math.sin(t * 8.5); return { s1: (138 + w * 14) * e, e1: 24 * e, s2: (138 - w * 14) * e, e2: 24 * e, up: Math.abs(Math.sin(t * 4.2)) * 26 * e, tilt: w * 4 * e }; } },
+  wave: { long: 2.6, face: "grin", real: ["wave1", "wave2", "wave3"] },
+  bigwave: { long: 5, face: "excited", real: ["bigwave"] },
   hop: { long: 0.95, face: "happy", stiff: 260, pose: (_t, u) => { const c = step(0, 0.2, u) * (1 - step(0.2, 0.32, u)), a = Math.sin(PI * clamp((u - 0.24) / 0.52)), l = step(0.74, 0.8, u) * (1 - step(0.8, 1, u)); return { low: 62 * c + 40 * l, up: 150 * a, s1: 20 * c + 95 * a, e1: 30 * a, s2: 20 * c + 95 * a, e2: 30 * a, sq: -0.03 * c + 0.03 * a - 0.04 * l, k1: a * 0.4, k2: a * 0.4 }; } },
   cheer: { long: 2.4, face: "amazed", stiff: 200, puffs: [[0.15, "star"], [0.35, "spark"], [0.5, "star"], [0.7, "spark"]], pose: (t, u) => { const e = env(u, 0.12), b = Math.abs(Math.sin(t * 6.4)); return { up: 90 * b * e, low: 30 * (1 - b) * e, s1: 152 * e, e1: 14 * e, s2: 152 * e, e2: 14 * e, sq: 0.02 * (b - 0.5) * e, tilt: Math.sin(t * 3.2) * 5 * e }; } },
-  dance: { long: 7, face: "grin", stiff: 120, puffs: [[0.1, "note"], [0.3, "note"], [0.5, "note"], [0.72, "note"], [0.9, "note"]], pose: (t, u) => { const e = env(u, 0.06, 0.94), b = t * 2 * PI * 0.95, s = Math.sin(b), c = Math.sin(b * 2), part = Math.floor(t / 2.1) % 3; const arms = part === 0 ? { s1: 40 + s * 34, e1: 62 + s * 20, s2: 40 - s * 34, e2: 62 - s * 20 } : part === 1 ? { s1: 26, e1: -118 + c * 14, f1: 1, s2: 26, e2: -118 - c * 14, f2: 1 } : { s1: 150 + s * 12, e1: 10 + c * 14, s2: 70 - s * 20, e2: 60 }; return { hip: 24 * s * e, lean: 5 * s * e, tilt: -8 * s * e, low: (14 + 14 * c) * e, k1: Math.max(0, -s) * 0.5 * e, k2: Math.max(0, s) * 0.5 * e, wide: 0.7 * e, shrug: 0.25 * c * e, ...Object.fromEntries(Object.entries(arms).map(([k, v]) => [k, k[0] === "f" ? v : (v as number) * e])) }; } },
+  dance: { long: 7, face: "grin", puffs: [[0.1, "note"], [0.3, "note"], [0.5, "note"], [0.72, "note"], [0.9, "note"]], real: ["twist", "twist", "groove"] },
   twirl: { long: 1.7, face: "happy", spin: 360, stiff: 120, pose: (_t, u) => { const e = env(u, 0.2, 0.75); return { s1: 58 * e, e1: 20 * e, s2: 58 * e, e2: 20 * e, up: 14 * Math.sin(PI * u), low: 8 * (1 - e) }; } },
   nod: { long: 1.1, face: "smile", stiff: 200, pose: (t, u) => ({ nod: Math.sin(t * 11) * 1.5 * env(u, 0.1, 0.9) + 0.5 * env(u) }) },
   shake: { long: 1.3, face: "firm", stiff: 200, pose: (t, u) => ({ look: Math.sin(t * 11) * 0.95 * env(u, 0.1, 0.9), tilt: Math.sin(t * 11) * -2 * env(u) }) },
-  shrug: { long: 1.7, face: "doubtful", stiff: 150, puffs: [[0.2, "?"]], pose: (_t, u) => { const e = env(u, 0.2, 0.75); return { shrug: 1.1 * e, s1: 26 * e, e1: 74 * e, h1: 20 * e, s2: 26 * e, e2: 74 * e, h2: 20 * e, tilt: 8 * e }; } },
+  shrug: { long: 2.1, face: "doubtful", puffs: [[0.3, "?"]], real: ["shrug"] },
   think: { long: 0, face: "thinking", stiff: 80, pose: (t) => ({ s2: -6, e2: -152 + Math.sin(t * 2.1) * 2, h2: -16 + Math.sin(t * 5) * 5, f2: 1, s1: 14, e1: -100, f1: 1, tilt: -4 + Math.sin(t * 0.8) * 1.5, lean: 1 }) },
   hips: { long: 4.5, face: "proud", pose: (t, u) => { const e = env(u, 0.12, 0.9); return { s1: 46 * e, e1: -92 * e, h1: -14 * e, s2: 46 * e, e2: -92 * e, h2: -14 * e, lean: Math.sin(t * 1.1) * 2 * e, tilt: 4 * e }; } },
-  stretch: { long: 3.4, face: "yawn", stiff: 60, pose: (t, u) => { const e = env(u, 0.3, 0.75); return { s1: 166 * e, e1: 10 * e, s2: 158 * e, e2: -40 * e, lean: Math.sin(t * 1.5) * 5 * e, tilt: -6 * e, up: 10 * e, sq: 0.025 * e }; } },
+  stretch: { long: 3, face: "yawn", real: ["stretch1", "stretch2"] },
   kiss: { long: 2, face: "kiss", stiff: 130, puffs: [[0.42, "heart"], [0.5, "heart"], [0.6, "heart"]], pose: (_t, u) => { const a = step(0, 0.25, u) * (1 - step(0.4, 0.55, u)), b = step(0.4, 0.58, u) * (1 - step(0.8, 1, u)); return { s1: 16 * a + 62 * b, e1: -158 * a + 48 * b, h1: -16 * a, f1: u < 0.45 ? 1 : 0, tilt: -6 * (a + b), lean: -3 * b }; } },
   gasp: { long: 1.6, face: "surprised", stiff: 240, puffs: [[0.05, "!"]], pose: (_t, u) => { const e = env(u, 0.1, 0.7); return { s1: 12 * e, e1: -166 * e, h1: -10 * e, f1: 1, s2: 12 * e, e2: -166 * e, h2: -10 * e, f2: 1, up: 26 * Math.sin(PI * clamp(u / 0.22)), shrug: 0.5 * e }; } },
-  giggle: { long: 2, face: "laugh", stiff: 170, pose: (t, u) => { const e = env(u, 0.12, 0.85); return { s2: 16 * e, e2: -150 * e, h2: -20 * e, f2: 1, shrug: (0.4 + 0.35 * Math.sin(t * 17)) * e, nod: (0.6 + 0.35 * Math.sin(t * 17)) * e, tilt: 7 * e, lean: 2 * e }; } },
-  laugh: { long: 2.6, face: "laugh", stiff: 150, pose: (t, u) => { const e = env(u, 0.1, 0.88); return { s1: 22 * e, e1: -92 * e, f1: 1, s2: 26 * e, e2: -84 * e, f2: 1, lean: (4 + Math.sin(t * 13) * 1.6) * e, low: 12 * e, shrug: (0.3 + 0.4 * Math.sin(t * 15)) * e, tilt: Math.sin(t * 3.4) * 6 * e, nod: -0.7 * e }; } },
+  giggle: { long: 5.6, face: "laugh", real: ["laugh2"] },
+  laugh: { long: 7, face: "laugh", real: ["laugh1", "laugh2"] },
   hairflip: { long: 1.8, face: "proud", stiff: 170, pose: (_t, u) => { const a = step(0, 0.3, u) * (1 - step(0.42, 0.7, u)); return { s1: 40 * a, e1: 140 * a, h1: 20 * a, tilt: mix(-14, 12, step(0.3, 0.5, u)) * env(u, 0.15, 0.7), look: mix(-0.6, 0.7, step(0.3, 0.5, u)) * env(u, 0.15, 0.7) }; } },
-  bow: { long: 2, face: "happy", stiff: 90, pose: (_t, u) => { const e = env(u, 0.35, 0.65); return { nod: 3.4 * e, low: 34 * e, s1: 20 * e, e1: -96 * e, f1: 1, s2: 34 * e, e2: 14 * e, wide: 0.4 * e }; } },
+  bow: { long: 2.5, face: "happy", real: ["curtsey"] },
+  joy: { long: 6.4, face: "excited", puffs: [[0.12, "star"], [0.5, "spark"], [0.55, "star"]], real: ["happy"] },
   salute: { long: 1.8, face: "smile", stiff: 180, pose: (_t, u) => { const e = env(u, 0.15, 0.75); return { s1: 74 * e, e1: 104 * e + 20 * e, h1: 6 * e, f1: 1, tilt: -3 * e }; } },
   left: { long: 2.6, face: "curious", stiff: 120, pose: (_t, u) => { const e = env(u, 0.14, 0.85); return { s1: 78 * e, e1: 18 * e, look: -0.9 * e, tilt: -4 * e, lean: -3 * e }; } },
   right: { long: 2.6, face: "curious", stiff: 120, pose: (_t, u) => { const e = env(u, 0.14, 0.85); return { s2: 78 * e, e2: 18 * e, look: 0.9 * e, tilt: 4 * e, lean: 3 * e }; } },
@@ -90,21 +119,8 @@ export const ACTS: Record<string, Act> = {
   peek: { long: 2.2, face: "playful", stiff: 130, pose: (_t, u) => { const e = env(u, 0.2, 0.8); return { lean: 13 * e, tilt: 9 * e, hip: -16 * e, look: 0.4 * e, s1: 20 * e, s2: 14 * e }; } },
 };
 
-/** What her hands do while she talks. Each lasts a breath, then another. */
-export const TALK: ((t: number, e: number) => Partial<Pose>)[] = [
-  (t, e) => ({ s1: 24 * e, e1: (-86 + Math.sin(t * 5) * 10) * e, h1: 24 * e, f1: 1, tilt: -3 * e }),
-  (t, e) => ({ s2: 24 * e, e2: (-86 + Math.sin(t * 5) * 10) * e, h2: 24 * e, f2: 1, tilt: 3 * e }),
-  (t, e) => ({ s1: 13 * e, e1: (104 + Math.sin(t * 3.6) * 11) * e, h1: 16 * e, s2: 13 * e, e2: (104 + Math.sin(t * 3.6 + 0.6) * 11) * e, h2: 16 * e, shrug: 0.2 * e }),
-  (t, e) => ({ s2: 16 * e, e2: (132 + Math.sin(t * 5) * 9) * e, h2: 6 * e, tilt: -3 * e, lean: -1.4 * e }),
-  (_t, e) => ({ s1: 16 * e, e1: -118 * e, f1: 1, tilt: 4 * e, nod: 0.5 * e }),
-  (t, e) => ({ s1: 28 * e, e1: (-70 + Math.sin(t * 5) * 8) * e, f1: 1, s2: 28 * e, e2: (-70 - Math.sin(t * 5) * 8) * e, f2: 1 }),
-  (t, e) => ({ s1: 18 * e, e1: (122 + Math.sin(t * 4) * 10) * e, h1: 14 * e, look: -0.3 * e, tilt: -2 * e, lean: 1.2 * e }),
-  // counting it off on one hand, the other on her hip
-  (t, e) => ({ s1: 14 * e, e1: (138 + Math.sin(t * 7) * 6) * e, h1: 6 * e, s2: 45 * e, e2: -92 * e, h2: -12 * e, hip: 10 * e, tilt: 3 * e }),
-  // both hands together in front of her, thinking aloud
-  (t, e) => ({ s1: 20 * e, e1: (-96 + Math.sin(t * 2.4) * 6) * e, f1: 1, s2: 20 * e, e2: (-96 - Math.sin(t * 2.4) * 6) * e, f2: 1, nod: 0.4 * e, tilt: -3 * e }),
-  (_t, _e) => ({}),
-];
+/** How much her hands say in each mood: 1 for good news, little for something sad. */
+export const LIVELY: Record<string, number> = { excited: 1, amazed: 1, laugh: 1, grin: 0.95, love: 0.85, surprised: 0.9, playful: 0.9, cross: 0.85, smile: 0.75, curious: 0.7, proud: 0.75, firm: 0.65, doubtful: 0.7, worried: 0.5, tender: 0.4, sad: 0.35, tearful: 0.25, shy: 0.35, sleepy: 0.25 };
 
 /** The face a sentence asks for, when nothing else has said. */
 export function feel(text: string): string {

@@ -57,11 +57,28 @@ const GESTURE: [RegExp, string, string][] = [
   [/^(?:please )?(?:salute)\b/, "salute", "Yes, chief."],
 ];
 
+/** "Make a scared face", "look smug", "wink at me": the word, her face for it, and what she says. */
+const FACES: Record<string, [string, string]> = {
+  smile: ["smile", "Always."], smiling: ["smile", "Always."], happy: ["grin", "Easy."], grin: ["grin", "Cheese!"], cheerful: ["grin", "Easy."],
+  content: ["happy", "Mmm."], relaxed: ["happy", "Mmm."], peaceful: ["happy", "Mmm."],
+  wink: ["playful", "Our secret."], playful: ["playful", "Our secret."], cheeky: ["playful", "Who, me?"],
+  surprised: ["surprised", "No way!"], shocked: ["surprised", "No way!"], amazed: ["amazed", "Wow."],
+  laugh: ["laugh", "Haha!"], laughing: ["laugh", "Haha!"], sad: ["sad", "Like this. Now you have to cheer me up."], frown: ["sad", "Like this."], pout: ["sad", "Like this."],
+  angry: ["cross", "Grr."], mad: ["cross", "Grr."], cross: ["cross", "Grr."], grumpy: ["cross", "Hmph."],
+  skeptical: ["doubtful", "Really?"], sceptical: ["doubtful", "Really?"], doubtful: ["doubtful", "Really?"], suspicious: ["doubtful", "Hmm, really?"],
+  sleepy: ["sleepy", "Five more minutes."], tired: ["sleepy", "Five more minutes."], confused: ["confused", "Wait, what?"], puzzled: ["confused", "Wait, what?"],
+  excited: ["excited", "Yes!"], thrilled: ["excited", "Yes!"], disgusted: ["disgusted", "Eww."], scared: ["scared", "Did you hear that?"], afraid: ["scared", "Did you hear that?"], frightened: ["scared", "Did you hear that?"],
+  smug: ["smug", "I know."], proud: ["proud", "Ta-da."], shy: ["shy", "Oh, stop it."], worried: ["worried", "Oh dear."], silly: ["silly", "Bleh!"],
+};
+const FACE = /^(?:please )?(?:(?:make|pull|do|show|give)(?: me)? (?:a|an|your|the) (?:very |really )?(\w+)(?: |-)(?:face|look|expression)|(?:look|act) (?:very |really )?(\w+)|(smile|grin|wink|laugh|frown|pout))(?: (?:for|at) me)?$/;
+
 export function parseBodyCommand(text: string): BodyCommand | null {
   const t = text.toLowerCase().replace(/^[a-z]+,\s*/, "").trim();
   // Only treat short imperative utterances as commands; "what's on the left?" is a question.
   if (t.length > 70 || /\?$/.test(t) || /^(what|why|how|who|where|is|are|do|does|can you tell)\b/.test(t)) return null;
   for (const [re, value, ack] of LOOK) if (re.test(t)) return { kind: "look", value, ack };
   for (const [re, value, ack] of GESTURE) if (re.test(t)) return { kind: "gesture", value, ack };
+  const m = FACE.exec(t.replace(/[.!]+$/, "")), face = m && FACES[m[1] ?? m[2] ?? m[3]];
+  if (face) return { kind: "gesture", value: `face ${face[0]}`, ack: face[1] };
   return null;
 }

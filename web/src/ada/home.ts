@@ -104,6 +104,7 @@ export class HomeDuo {
     if (g === "stand") return d.settle("stand");
     if (g === "cat") return d.settle("side");
     if (g.startsWith("give ")) return void d.give(g.slice(5));
+    if (g.startsWith("face ")) return void d.face(g.slice(5));
     d.do(same[g] ?? g);
   }
   /** Water, a break...: she shows it, and asks. False when she isn't here. */
@@ -145,7 +146,7 @@ export class HomeDuo {
     this.closeMenu();
     const item = (label: string, act: () => void) => h("button", { type: "button", role: "menuitem", onclick: () => (this.closeMenu(), act()) }, label);
     const d = this.duo!;
-    const acts: [string, string][] = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["hop", "Jump"], ["kiss", "Blow a kiss"], ["hairflip", "Flip her hair"], ["laugh", "Laugh"], ["stretch", "Stretch"], ["hug", "Hug"]];
+    const acts: [string, string][] = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["joy", "Celebrate"], ["hop", "Jump"], ["kiss", "Blow a kiss"], ["hairflip", "Flip her hair"], ["laugh", "Laugh"], ["stretch", "Stretch"], ["hug", "Hug"]];
     this.menu = h(
       "div",
       { class: "duo-menu", role: "menu" },

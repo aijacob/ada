@@ -191,7 +191,9 @@ async function importPack(parent) {
   return name;
 }
 
-const ACTS = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["hop", "Jump"], ["kiss", "Blow a kiss"], ["hairflip", "Flip her hair"], ["laugh", "Laugh"], ["stretch", "Stretch"], ["hug", "Hug"], ["salute", "Salute"], ["bow", "Bow"]];
+const ACTS = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["joy", "Celebrate"], ["hop", "Jump"], ["kiss", "Blow a kiss"], ["hairflip", "Flip her hair"], ["laugh", "Laugh"], ["stretch", "Stretch"], ["hug", "Hug"], ["salute", "Salute"], ["bow", "Bow"]];
+
+const FACES = [["smile", "Smile"], ["grin", "Grin"], ["happy", "Content"], ["playful", "Wink"], ["surprised", "Surprised"], ["laugh", "Laughing"], ["sad", "Sad"], ["cross", "Angry"], ["doubtful", "Skeptical"], ["sleepy", "Sleepy"], ["confused", "Confused"], ["excited", "Excited"], ["disgusted", "Disgusted"], ["scared", "Scared"], ["smug", "Smug"]];
 
 const GIVE = [["any", "Surprise me"], [""], ["console", "Games console"], ["phone", "Phone"], ["book", "Book"], ["tablet", "Drawing tablet"], ["laptop", "Laptop"], ["cube", "Puzzle cube"], ["uke", "Ukulele"], ["music", "Headphones"], [""], ["mug", "Coffee"], ["drink", "Iced tea"], ["popcorn", "Popcorn"], ["bowl", "Noodles"], [""], ["none", "Nothing, thanks"]];
 
@@ -243,6 +245,7 @@ function wire() {
         ? []
         : [
             { label: "Do something", submenu: ACTS.map(([id, label]) => ({ label, click: () => tell("do", id) })) },
+            { label: "Make a face", submenu: FACES.map(([id, label]) => ({ label, click: () => tell("do", `face ${id}`) })) },
             { label: "Give her something", submenu: GIVE.map(([id, label]) => (id ? { label, click: () => tell("give", id) } : { type: "separator" })) },
             { label: "Rest in the beanbag", enabled: hooks.bag?.() !== "none", click: () => tell("do", "bag") },
             { label: "Sit down", click: () => tell("do", "sit") },

@@ -47,7 +47,7 @@ const drinkBag = (t: number): Partial<Pose> => {
   const k = sips(t);
   return { bag: 1, s1: 34 + k * 24, e1: 78 + k * 40, h1: -6 * k, s2: -16, e2: 44, tilt: k * -5 + S(t * 0.8), nod: 0.4 * (1 - k) };
 };
-const drinking = (t: number): Face => (sips(t) > 0.5 ? { openL: 0.25, openR: 0.25, mouth: { s: 0.3, o: 0.12, r: 1, w: -0.7 } } : { mouth: { s: 0.8 } });
+const drinking = (t: number): Face => (sips(t) > 0.5 ? { open: 0.2, mouth: { o: 0.08, r: 0.9 } } : { lips: { content: 0.8, smile: 0.2 } });
 
 export const PASTIMES: Pastime[] = [
   {
@@ -55,42 +55,42 @@ export const PASTIMES: Pastime[] = [
     // thumbs going, leaning into the corners
     bag: (t) => ({ bag: 1, s1: 50 + S(t * 1.1) * 2, e1: 62 + S(t * 7.3) * 1.5, h1: 8 + S(t * 9.1) * 4, s2: 45, e2: 66, tilt: 8 + S(t * 1.1) * 3, nod: 1 }),
     front: (t, lap) => ({ grip: two([362 + S(t * 1.1) * 7, mix(700, 655, lap)], 122, 12, { h1: -6 + S(t * 8.3) * 4, h2: -6 + S(t * 9.7) * 4, tilt: S(t * 1.1) * 5 }), pose: { nod: 1.7, tilt: S(t * 1.1) * 3.2, lean: S(t * 1.1) * 1.6 } }),
-    face: (t) => (S(t * 0.37) > 0.55 ? { openL: 0.95, openR: 0.95, worry: -0.45, mouth: { s: 0.35, o: 0.12, t: 1, sk: 0.4 } } : { openL: 0.92, openR: 0.92, worry: -0.25, mouth: { s: 0.4, p: 0.3 } }),
+    face: (t) => (S(t * 0.37) > 0.55 ? { top: { angry: 0.45, smile: 0.55 }, lips: { confused: 0.55, surprised: 0.25, content: 0.2 } } : { top: { angry: 0.25, smile: 0.75 }, lips: { content: 0.6, confused: 0.4 } }),
     moment: [{ face: "grin", say: ["Yes! New high score!", "Got it!", "Level up!"], puff: "spark" }, { face: "worried", say: ["Nooo, so close.", "One more try."] }],
   },
   {
     id: "phone", label: "Phone", art: ["phone"], often: 3, where: ["bag", "floor", "edge", "stand"], eyes: true,
     bag: (t) => { const up = step(0.92, 0.99, S(t * 0.31)); return { bag: 1, s1: 52, e1: 62 + S(t * 5.2) * 1.2, h1: 6 + S(t * 6.1) * 3, s2: 46, e2: 66, tilt: 7 - up * 9 + S(t * 0.8), nod: 1 - up }; },
     front: (t, lap) => ({ grip: two([362, mix(660, 640, lap)], 60, 58, { h1: 4 + S(t * 6.1) * 3, h2: 4 + S(t * 7.7) * 4 }), pose: { nod: 1.6, tilt: 3 + S(t * 0.5) * 1.6 } }),
-    face: (t) => (S(t * 0.29) > 0.6 ? { cheek: 0.45, blush: 0.2, mouth: { s: 1, o: 0.16, up: 1, w: 0.3 } } : { mouth: { s: 0.65 } }),
+    face: (t) => (S(t * 0.29) > 0.6 ? { as: "smile", blush: 0.2 } : { lips: "content" }),
     moment: [{ face: "laugh", say: ["Haha, this cat video!", "Hehe."] }, { face: "love", say: ["Aww, look at this one."], puff: "heart" }],
   },
   {
     id: "book", label: "Book", art: ["book", "book2", "book3"], often: 3.2, where: ["bag", "floor", "edge"], eyes: true,
     bag: (t) => { const page = Math.max(0, S(t * 0.42) - 0.93) * 14; return { bag: 1, s1: 56 - page * 8, e1: 58 + page * 12, h1: 4, s2: 50, e2: 64, tilt: 5 + S(t * 0.35) * 1.4, nod: 0.9 }; },
     front: (t, lap) => { const page = Math.max(0, S(t * 0.42) - 0.93) * 14; return { grip: two([362, mix(690, 640, lap)], 108, 62, { h1: 10, h2: 10 + page * 26, tilt: S(t * 0.4) * 1.2 }), pose: { nod: 1.6, tilt: S(t * 0.33) * 2.4 } }; },
-    face: (t) => ({ gx: S(t * 1.25) * 0.4, gy: 0.75, openL: 0.86, openR: 0.86, mouth: { s: S(t * 0.21) > 0.4 ? 0.8 : 0.45 } }),
+    face: (t) => ({ gx: S(t * 1.25) * 0.4, gy: 0.75, open: 0.86, lips: S(t * 0.21) > 0.4 ? { content: 0.7, smile: 0.3 } : { content: 0.8, confused: 0.2 } }),
     moment: [{ face: "surprised", say: ["Ooh, plot twist."] }, { face: "tender", say: ["This is such a good chapter."] }],
   },
   {
     id: "tablet", label: "Drawing tablet", art: ["tablet"], often: 1.8, where: ["bag", "floor"], eyes: true,
     bag: (t) => ({ bag: 1, s1: 46 + S(t * 2.3) * 2, e1: 64 + S(t * 3.7) * 4, h1: 8 + S(t * 4.9) * 6, s2: 44, e2: 66, tilt: 8 + S(t * 0.6) * 2, nod: 1 }),
     front: (t) => ({ grip: { at: [352, 650], w1: [252, 694], w2: [mix(420, 452, S(t * 2.3) * 0.5 + 0.5), 676 + S(t * 3.7) * 12], h1: 14, h2: 24 + S(t * 4.9) * 8, tilt: -4 }, pose: { nod: 1.7, tilt: 4 + S(t * 0.6) * 2 } }),
-    face: (t) => (S(t * 0.33) > 0.3 ? { openL: 0.85, openR: 0.85, worry: -0.2, mouth: { s: 0.5, t: 1, o: 0.1, sk: -0.5 } } : { mouth: { s: 0.7 } }),
+    face: (t) => (S(t * 0.33) > 0.3 ? { open: 0.88, top: { angry: 0.2, smile: 0.8 }, lips: { skeptical: 0.6, confused: 0.4 } } : { lips: "content" }),
     moment: [{ face: "happy", say: ["I drew the cat!"], puff: "heart" }],
   },
   {
     id: "laptop", label: "Laptop", art: ["laptop"], often: 1.4, where: ["bag", "floor"], eyes: true,
     bag: (t) => ({ bag: 1, s1: 26, e1: 34 + S(t * 8.3) * 2, h1: 2 + S(t * 11.1) * 7, s2: 18, e2: 38, tilt: 6 + S(t * 0.5), nod: 0.9 }),
     front: (t) => ({ grip: { at: [362, 628], w1: [286, 652 + S(t * 9.1) * 4], w2: [438, 652 + S(t * 10.7) * 4], h1: 4, h2: 4, over: true }, pose: { nod: 1.5, tilt: S(t * 0.5) * 2 } }),
-    face: () => ({ openL: 0.9, openR: 0.9, worry: -0.2, mouth: { s: 0.45 } }),
+    face: () => ({ open: 0.92, top: { angry: 0.18, smile: 0.82 }, lips: { content: 0.7, confused: 0.3 } }),
     moment: [{ face: "happy", say: ["And... send.", "It works!"], puff: "spark" }],
   },
   {
     id: "cube", label: "Puzzle cube", art: ["cube"], often: 1.4, where: ["bag", "floor", "edge", "stand"], eyes: true,
     bag: (t) => ({ bag: 1, s1: 48, e1: 66 + S(t * 3.1) * 4, h1: 6 + S(t * 4.3) * 14, s2: 42, e2: 70, tilt: 7 + S(t * 0.6) * 2, nod: 1 }),
     front: (t, lap) => ({ grip: two([362, mix(668, 630, lap)], 62, 40, { h1: 14 + S(t * 4.3) * 12, h2: 14 - S(t * 4.3) * 12, tilt: S(t * 4.3) * 13 }), pose: { nod: 1.6, tilt: -4 + S(t * 0.6) * 2 } }),
-    face: (t) => (S(t * 0.4) > 0 ? { openL: 0.8, openR: 0.8, worry: -0.5, mouth: { s: 0.1, p: 0.5, sk: 0.4 } } : { mouth: { s: 0.45 } }),
+    face: (t) => (S(t * 0.4) > 0 ? { open: 0.85, top: { angry: 0.4, skeptical: 0.3, smile: 0.3 }, lips: { skeptical: 0.6, confused: 0.4 } } : { lips: "content" }),
     moment: [{ face: "grin", say: ["Solved it!"], puff: "spark" }, { face: "thinking", say: ["Hmm, one side left."] }],
   },
   {
@@ -100,24 +100,24 @@ export const PASTIMES: Pastime[] = [
       const y = mix(712, 668, lap), beat = S(t * 2 * Math.PI * 1.5);
       return { grip: { at: [390, y - 26], w1: [300, y - 34 + beat * 13], w2: [520, y - 40], h1: 6 + beat * 9, h2: -46 + S(t * 1.5) * 6, flip: true, tilt: S(t * 1.6) * 1.4 }, pose: { nod: 0.5 + Math.max(0, beat) * 0.35, tilt: 5 + S(t * Math.PI * 0.75) * 4, lean: S(t * Math.PI * 0.75) * 1.8 } };
     },
-    face: (t) => (S(t * 0.45) > 0.1 ? { openL: 0, openR: 0, happy: 0.55, mouth: { s: 0.95 } } : { mouth: { s: 0.9 } }),
+    face: (t) => (S(t * 0.45) > 0.1 ? { lids: { content: 0.6, laugh: 0.4 }, lips: "content" } : { lips: { content: 0.7, smile: 0.3 } }),
   },
   {
     id: "music", label: "Headphones", art: ["phones"], often: 2.2, where: ["bag", "floor", "edge", "stand"], puff: "note",
     bag: (t) => { const beat = S(t * 2 * Math.PI * 1.02); return { bag: 1, s1: 4, e1: 40 + beat * 6, h1: 8 + beat * 7, s2: -14, e2: 40, tilt: 1 + beat * 3.4, nod: 0.4 + beat * 0.7, tap: Math.max(0, beat) }; },
-    face: (t) => (S(t * 0.3) > -0.2 ? { openL: 0, openR: 0, happy: 0.5, mouth: { s: 0.95 } } : { mouth: { s: 0.9 } }),
+    face: (t) => (S(t * 0.3) > -0.2 ? { lids: "content", lips: "content" } : { lips: { content: 0.7, smile: 0.3 } }),
   },
   {
     id: "popcorn", label: "Popcorn", art: ["popcorn"], often: 1.4, where: ["bag", "floor", "edge"],
     bag: (t) => { const k = sips(t, 5); return { bag: 1, s1: 6 + k * 48, e1: 58 + k * 56, h1: 4 - k * 8, s2: -4, e2: 52, tilt: k * 3, nod: 0.4 * k }; },
     front: (t, lap) => { const k = sips(t, 5), y = mix(700, 650, lap); return { grip: { at: [338, y], w1: [276, y + 44], w2: [mix(420, 398, k), mix(y - 24, 440, k)], h1: 16, h2: mix(26, 10, k) }, pose: { nod: k * 0.6 } }; },
-    face: (t) => { const k = (t % 5) / 5; return k > 0.8 || k < 0.25 ? { cheek: 0.2, mouth: { s: 0.6, o: 0.1 + 0.1 * S(t * 14), p: 0.3 } } : k > 0.55 ? { mouth: { o: 0.5, s: 0.5 } } : { mouth: { s: 0.7 } }; },
+    face: (t) => { const k = (t % 5) / 5; return k > 0.8 || k < 0.25 ? { lids: "grin", mouth: { o: 0.06 + 0.06 * S(t * 14), r: 0.5 } } : k > 0.55 ? { mouth: { o: 0.45 } } : { lips: "content" }; },
   },
   { id: "mug", label: "Coffee", art: ["mug"], often: 1.6, where: ["bag", "floor", "edge", "stand"], bag: drinkBag, front: drinkFront(420), face: drinking },
   { id: "drink", label: "Iced tea", art: ["drink"], often: 1.4, where: ["bag", "floor", "edge", "stand"], bag: drinkBag, front: drinkFront(456), face: drinking, moment: [{ face: "happy", say: ["Mmm, so good."] }] },
-  { id: "bowl", label: "Noodles", art: ["bowl"], often: 0.7, where: ["bag", "floor"], bag: (t) => { const k = sips(t, 6); return { bag: 1, s1: 36 + k * 14, e1: 64 + k * 26, h1: 2, s2: 30, e2: 58 + k * 16, tilt: 4 + k * 4, nod: 0.7 }; }, front: (t) => { const k = sips(t, 6); return { grip: two([362, 618 - k * 62], 78, 74, { h1: -6, h2: -6 }), pose: { nod: 0.8 + k * 0.6 } }; }, face: (t) => { const k = (t % 6) / 6; return k > 0.84 || k < 0.3 ? { cheek: 0.3, mouth: { s: 0.7, o: 0.08 + 0.08 * S(t * 13), p: 0.3 } } : { mouth: { s: 0.8 } }; } },
-  { id: "easy", label: "Nothing", art: [], often: 2.2, where: ["bag"], bag: (t) => ({ bag: 1, s1: -8, e1: 42 + S(t * 0.8) * 2, h1: 6, s2: -20, e2: 46, tilt: -5 + S(t * 0.8) * 1.4, tap: Math.max(0, S(t * 1.7)) * 0.7 }), face: (t) => (S(t * 0.23) > 0.2 ? { openL: 0, openR: 0, happy: 1, mouth: { s: 0.9 } } : { mouth: { s: 0.7 } }) },
-  { id: "lap", label: "The cat", art: [], often: 2, where: ["bag"], bag: (t) => ({ bag: 1, s1: 20, e1: 26, h1: 10, s2: 2, e2: 40, tilt: 9 + S(t * 0.8), nod: 1.2 }), eyes: true, face: () => ({ cheek: 0.25, mouth: { s: 0.9 } }) },
+  { id: "bowl", label: "Noodles", art: ["bowl"], often: 0.7, where: ["bag", "floor"], bag: (t) => { const k = sips(t, 6); return { bag: 1, s1: 36 + k * 14, e1: 64 + k * 26, h1: 2, s2: 30, e2: 58 + k * 16, tilt: 4 + k * 4, nod: 0.7 }; }, front: (t) => { const k = sips(t, 6); return { grip: two([362, 618 - k * 62], 78, 74, { h1: -6, h2: -6 }), pose: { nod: 0.8 + k * 0.6 } }; }, face: (t) => { const k = (t % 6) / 6; return k > 0.84 || k < 0.3 ? { lids: "grin", mouth: { o: 0.06 + 0.05 * S(t * 13), r: 0.6 } } : { lips: "content" }; } },
+  { id: "easy", label: "Nothing", art: [], often: 2.2, where: ["bag"], bag: (t) => ({ bag: 1, s1: -8, e1: 42 + S(t * 0.8) * 2, h1: 6, s2: -20, e2: 46, tilt: -5 + S(t * 0.8) * 1.4, tap: Math.max(0, S(t * 1.7)) * 0.7 }), face: (t) => (S(t * 0.23) > 0.2 ? { as: "content" } : { lips: "content" }) },
+  { id: "lap", label: "The cat", art: [], often: 2, where: ["bag"], bag: (t) => ({ bag: 1, s1: 20, e1: 26, h1: 10, s2: 2, e2: 40, tilt: 9 + S(t * 0.8), nod: 1.2 }), eyes: true, face: () => ({ lids: "grin", lips: { content: 0.7, smile: 0.3 } }) },
 ];
 /** A glass at her lips, for this many seconds. */
 export const drink = (t: number): { grip: Grip; tilt: number } => {

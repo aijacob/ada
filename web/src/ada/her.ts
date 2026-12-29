@@ -4,7 +4,9 @@
  * planted, sit, dance and wave, with hair that has weight and wind in it.
  */
 import { at, bone, clamp, grow, Mesh, mix, move, mul, ONE, patch, Spring, step, turn, type M, type Painter, type Sheet, type Weigh } from "./gl";
-import { FRONT, lipsFor, LOOK, MOUTH, paintFace, paintSideLid, SIDE, THREE_Q, type Look, type Mouth } from "./face";
+import { lipsOf, MOUTH, newLook, openness, OPEN_MOUTH, PAINTED, paintSideLid, SIDE, type Look, type Mix, type Mouth } from "./face";
+import { Mask } from "./mask";
+import { near, ROUND, type Moves } from "./moves";
 import { mouthAt, type Track } from "./speech";
 import { LAP_GRIP, SIDE_GRIP, THINGS, THINGS_SIZE, type Grip } from "./things";
 
@@ -43,6 +45,8 @@ export interface Pose {
 }
 export const STAND: Pose = { up: 0, low: 0, hip: 0, lean: 0, tilt: 0, nod: 0, look: 0, shrug: 0, s1: 0, e1: 0, h1: 0, f1: 0, s2: 0, e2: 0, h2: 0, f2: 0, u1: 0, l1: 0, u2: 0, l2: 0, wide: 0, k1: 0, k2: 0, edge: 0, floor: 0, sw1: 0, sw2: 0, sq: 0, walk: 0, bend: 0, reach: 0, bag: 0, tap: 0 };
 const KEYS = Object.keys(STAND) as (keyof Pose)[];
+/** how quickly each joint follows, and how much it is held back (below 1 it swings past a little) */
+const PACE: Partial<Record<keyof Pose, [number, number]>> = { s1: [1, 0.84], s2: [1, 0.84], u1: [1, 0.95], u2: [1, 0.95], e1: [0.66, 0.74], e2: [0.66, 0.74], l1: [0.66, 0.9], l2: [0.66, 0.9], h1: [0.42, 0.6], h2: [0.42, 0.6], lean: [0.72, 0.86], hip: [0.62, 0.9], low: [0.8, 0.9], tilt: [0.7, 0.78], nod: [1.15, 0.8], look: [1.25, 0.9], shrug: [0.9, 0.86] };
 
 // the joints, on the painting
 const F = { root: [362, 846], waist: [362, 768], neck: [363, 446], s1: [241, 512], e1: [221, 671], w1: [214, 829], s2: [485, 512], e2: [507, 671], w2: [512, 829], h1: [302, 846], k1: [309, 1080], a1: [313, 1286], h2: [423, 846], k2: [415, 1080], a2: [413, 1286] } as Record<string, [number, number]>;
@@ -77,15 +81,14 @@ export interface Wind { gust: number; dir: number }
 
 export class Her {
   private m: Record<string, Mesh> = {};
-  private faceF;
-  private faceT;
+  private mask: Mask;
   private faceS;
   private loose: Record<string, Float32Array> = {};
   /** 0 faces you, 90 walks to the right, 180 turns her back */
   yaw = new Spring(0, 120, 19);
   pose: Pose = { ...STAND };
   private vel: Record<string, number> = {};
-  look: Look = { ...LOOK, mouth: { ...MOUTH }, lips: ["smile", "smile", 1] };
+  look: Look = newLook();
   /** what is painted at the moment, so an unchanged face isn't painted again */
   private painted = "";
   // the hair: each side of it hangs on its own, in three lengths
@@ -106,7 +109,8 @@ export class Her {
   /** the top of her head and the middle of her face, in the window, for whoever wants to touch them */
   spots = { head: [0, 0] as [number, number], chest: [0, 0] as [number, number], hand: [0, 0] as [number, number], hip: [0, 0] as [number, number] };
 
-  constructor(private sheet: Sheet, private art: CanvasImageSource, private faces: CanvasImageSource, private g: CanvasRenderingContext2D, private k: number) {
+  constructor(private sheet: Sheet, private art: CanvasImageSource, net: ArrayBuffer, private moves: Moves, private g: CanvasRenderingContext2D, private k: number) {
+    this.mask = new Mask(sheet.face, net);
     const arm = (n: number) => limb([[672, 30], [829, 9]], n), leg = (n: number): Weigh => (x, y) => {
       const w = limb([[1080, 34], [1289, 8]], n)(x, y), t = step(800, 905, y);
       return [[0, 1 - t], ...w.map(([b, v]): [number, number] => [b, v * t])];
@@ -143,18 +147,23 @@ export class Her {
       for (let i = 0; i < f.length; i++) f[i] = free(h, r[i * 2], r[i * 2 + 1]);
     }
     const uv = (b: readonly number[]): [number, number, number, number] => [0, 0, (b[2] * k) / g.canvas.width, (b[3] * k) / g.canvas.height];
-    this.faceF = patch(...FRONT.box, uv(FRONT.box));
-    this.faceT = patch(...THREE_Q.box, uv(THREE_Q.box));
     this.faceS = patch(...SIDE.box, uv(SIDE.box), 2, 2);
   }
 
-  /** Ease the body toward a pose; quick for a jump, soft for a mood. */
-  ease(to: Partial<Pose>, dt: number, stiff = 95) {
-    const damp = 2 * Math.sqrt(stiff) * 0.82;
+  /**
+   * Ease the body toward a pose; quick for a jump, soft for a mood. A body doesn't move all at once:
+   * the shoulder leads, the elbow follows and the hand comes last, swinging a little past its mark.
+   * `recorded` poses move like that by themselves and are only followed closely.
+   */
+  ease(to: Partial<Pose>, dt: number, stiff = 95, recorded = false) {
     for (let left = dt; left > 0; left -= 0.016) {
       const h = Math.min(0.016, left);
       for (const k of KEYS) {
-        const v = (this.vel[k] ?? 0) + ((( to[k] ?? 0) - this.pose[k]) * stiff - (this.vel[k] ?? 0) * damp) * h;
+        const [pace, over] = recorded ? [1, 1] : (PACE[k] ?? [1, 0.84]), st = stiff * pace;
+        // an arm comes round the shorter way
+        const goal = to[k] ?? 0;
+        if (ROUND.has(k)) this.pose[k] = near(this.pose[k], goal);
+        const v = (this.vel[k] ?? 0) + ((goal - this.pose[k]) * st - (this.vel[k] ?? 0) * 2 * Math.sqrt(st) * over) * h;
         this.vel[k] = v;
         this.pose[k] += v * h;
       }
@@ -193,15 +202,6 @@ export class Her {
     };
   }
 
-  private paint(spec: typeof FRONT) {
-    const l = this.look, r = (x: number, n = 60) => Math.round(x * n);
-    const key = [spec.box[0], r(l.openL), r(l.openR), r(l.cheek), r(l.happy, 20), r(l.gx, 40), r(l.gy, 40), r(l.pupil), r(l.browL, 40), r(l.browR, 40), r(l.worry, 40), r(l.blush, 20), r(l.tear, 30), l.eyes, l.lips[0], l.lips[1], r(l.lips[2], 30), ...(l.lips[0] === l.lips[1] && l.lips[1] ? [] : Object.values(l.mouth).map((x) => r(x, 40)))].join();
-    if (key === this.painted) return false;
-    this.painted = key;
-    paintFace(this.g, spec, this.k, l, this.sheet, this.faces);
-    return true;
-  }
-
   /** Which painting shows her at this angle, mirrored or not, and how narrow she looks in between. */
   private side() {
     let a = ((((this.yaw.x + 180) % 360) + 360) % 360) - 180;
@@ -223,8 +223,8 @@ export class Her {
     const high = clamp(q.up / 260), near = 1 - high * 0.75, big = 1 + high * 0.7;
     spot(side ? 10 : 0, (1.5 + q.floor * 0.6) * big, 0.5 * near, 0.95);
     if (side) {
-      const a = Math.sin(this.phase * 2 * PI) * STRIDE * q.walk, f = q.floor;
-      spot(mix(18 - a, 250, f), 1.05, 0.75 * near);
+      const a = this.moves.step("x", this.phase) * CYCLE * q.walk, b = this.moves.step("x", this.phase + 0.5) * CYCLE * q.walk, f = q.floor;
+      spot(mix(18 + b, 250, f), 1.05, 0.75 * near);
       spot(mix(18 + a, 40, f), 1.05 + f * 0.6, 0.75 * near);
     } else {
       spot(-68 - q.wide * 16 + q.hip * 0.3, 0.72 * big, 0.85 * near * (1 - q.k1 * 0.6));
@@ -245,7 +245,6 @@ export class Her {
       if (at_ > this.talk.track.dur + 0.25) this.talk = null;
     }
     const breath = Math.sin(this.t * 1.55) * 0.5 + 0.5;
-    const [was, lips, far] = this.look.lips, jaw = this.look.mouth.o * (lips ? (was ? 0 : 1 - far) : 1);
     const root = mul(move(x, floor), mul(grow(s * flip * thin * (1 - q.sq * 0.6), s * (1 + q.sq)), move(-MID[view], -FLOOR)));
     let head: M, chest: M, hand: [number, number], repaint = false;
     const nod = q.nod, chestY = -breath * 2.6;
@@ -301,10 +300,10 @@ export class Her {
       };
       const turnBy = q.look;
       const faceSoft = (cx: number) => (px: number, py: number, o: [number, number]) => {
-        // turning her head a little: what is nearer moves further. And the jaw drops when she speaks
+        // turning her head a little: what is nearer moves further
         const d = clamp(1 - ((px - cx) / 104) ** 2) * clamp(1 - ((py - 300) / 130) ** 2);
         o[0] = px + turnBy * 9 * d;
-        o[1] = py + nod * 7 * d + jaw * 8 * step(358, 402, py);
+        o[1] = py + nod * 7 * d;
       };
       const hairBack = mul(head, mul(move(MID.F - 2222, 0), grow(0.97, 0.86, 2222, 120)));
       if (front) {
@@ -328,8 +327,7 @@ export class Her {
         armsDraw(false);
         if (q.floor > 0.45 && q.edge <= 0.45) legsDraw();
         p.add(this.m.face.pose(B, faceSoft(363)), root);
-        repaint = this.paint(FRONT);
-        this.overlay(p, this.faceF, head, root, turnBy, nod, 363);
+        this.mask.draw(p, this.look, mul(root, head), 0, turnBy, nod, s, 3);
         p.add(this.m.hair.pose(B, this.hairAt("hair", 362, 1)), root);
         this.holdingFront(p, root, chest, head, false);
         armsDraw(true);
@@ -340,8 +338,7 @@ export class Her {
         p.add(this.m.mane.pose([ONE, ONE, far], this.hairAt("mane", 2222, 0.55)), root, 0.5);
         p.add(this.m.bodyT.pose(B, breathe), root);
         p.add(this.m.faceT.pose(B, faceSoft(1050)), root);
-        repaint = this.paint(THREE_Q);
-        this.overlay(p, this.faceT, head, root, turnBy, nod, 1050);
+        this.mask.draw(p, this.look, mul(root, head), 1, turnBy, nod, s, 3);
         p.add(this.m.hairT.pose(B, this.hairAt("hairT", 1004, 1)), root);
         hand = at(mul(root, chest), 880, 880);
       } else {
@@ -367,15 +364,6 @@ export class Her {
     return repaint;
   }
 
-  private overlay(p: Painter, f: ReturnType<typeof patch>, head: M, root: M, look: number, nod: number, cx: number) {
-    for (let i = 0; i < f.n; i++) {
-      const x = f.rest[i * 2], y = f.rest[i * 2 + 1], d = clamp(1 - ((x - cx) / 128) ** 2) * clamp(1 - ((y - 300) / 150) ** 2);
-      const [a, b] = at(head, x + look * 11 * d, y + nod * 8.5 * d);
-      f.now[i * 2] = a; f.now[i * 2 + 1] = b;
-    }
-    p.add(f, root, 1, 1, 1);
-  }
-
   /** Two bones reaching for a point, the joint between them bending the way a knee (or an elbow) does. */
   private reachFor(a: [number, number], l1: number, l2: number, to: [number, number], way: 1 | -1): [[number, number], [number, number]] {
     let dx = to[0] - a[0], dy = to[1] - a[1], d = Math.hypot(dx, dy);
@@ -390,34 +378,22 @@ export class Her {
     const q = this.pose, B: M[] = [], w = q.walk, ph = this.phase;
     const TH = Math.hypot(D.knee[0] - D.hip[0], D.knee[1] - D.hip[1]), SH = Math.hypot(D.ankle[0] - D.knee[0], D.ankle[1] - D.knee[1]);
     const sit = q.floor, bag = clamp(q.bag, 0, 1.15);
-    // where each foot is in its step: planted and sliding back under her, then lifted and swung forward
-    const foot = (f: number) => {
-      f = ((f % 1) + 1) % 1;
-      const S = STRIDE;
-      if (f < 0.6) {
-        const u = f / 0.6;
-        // heel first, then flat, then up on the toes
-        const pitch = u < 0.16 ? -17 * (1 - u / 0.16) : u > 0.66 ? 34 * ((u - 0.66) / 0.34) ** 1.4 : 0;
-        return { x: mix(S, -S, u), y: 0, pitch };
-      }
-      const u = (f - 0.6) / 0.4, e = u * u * (3 - 2 * u);
-      return { x: mix(-S, S, e), y: Math.sin(PI * Math.min(1, u * 1.08)) * 52, pitch: mix(34, -17, Math.min(1, u * 1.35)) };
-    };
+    // where each foot is in its step, as a real one goes
+    const real = (what: Parameters<Moves["step"]>[0], f = ph) => this.moves.step(what, f);
+    const foot = (f: number) => ({ x: real("x", f) * CYCLE, y: real("y", f), pitch: real("pitch", f) });
     const f1 = foot(ph), f2 = foot(ph + 0.5);
-    // the hips ride highest over the planted leg
-    const bob = w * (5 - 6 * Math.cos(ph * 4 * PI + 0.5));
+    const bob = w * (real("bob") - 2);
     const hips = mul(move(q.hip - bag * 300, q.low + bob - q.up + sit * 452 + bag * 262), turn(rad(q.bend * 0.25 + w * 1.5 - bag * 30), D.hip[0], D.hip[1]));
-    const chest = mul(mul(hips, turn(rad(w * 2.6 + q.lean + q.bend + Math.sin(ph * 2 * PI) * 1.1 * w - bag * 9), D.waist[0], D.waist[1])), move(0, -breath * 2.4));
-    const head = mul(chest, mul(turn(rad(q.tilt - w * 3.2 - q.bend * 0.55 + bag * 21 + Math.sin(ph * 4 * PI + 0.9) * 0.9 * w), D.neck[0], D.neck[1]), move(0, q.nod * 6)));
+    const chest = mul(mul(hips, turn(rad(w * (2.2 + real("lean")) + q.lean + q.bend - bag * 9), D.waist[0], D.waist[1])), move(0, -breath * 2.4));
+    const head = mul(chest, mul(turn(rad(q.tilt - w * (2.6 - real("head") * 0.7) - q.bend * 0.55 + bag * 21), D.neck[0], D.neck[1]), move(0, q.nod * 6)));
     B[0] = hips; B[1] = chest; B[2] = head;
     const legs = (n: number, f: { x: number; y: number; pitch: number }, back: number) => {
       const hp = at(hips, D.hip[0], D.hip[1]);
-      const pitch = rad(f.pitch * w);
-      // the foot turns about its toe when the heel is up, about the heel when it lands
-      const pivot: [number, number] = f.pitch > 0 ? D.toe : [1548, 1364];
-      const spin = turn(pitch, pivot[0], pivot[1]);
-      const rest = at(spin, D.ankle[0], D.ankle[1]);
-      let to: [number, number] = [rest[0] + (f.x * w + (1 - w) * back) , rest[1] - f.y * w - q.up];
+      const pitch = rad(f.pitch * w), c = Math.cos(pitch), n_ = Math.sin(pitch);
+      // the ankle is as high as it was recorded, and never so low that the toe or the heel goes through the floor
+      const under = Math.max(...[D.toe, [1548, 1364]].map(([x, y]) => (x - D.ankle[0]) * n_ + (y - D.ankle[1]) * c)) - (D.toe[1] - D.ankle[1]) - 10 * (1 - w);
+      const lift = Math.max(under, f.y * w * 0.9 - 4);
+      let to: [number, number] = [D.ankle[0] + f.x * w + (1 - w) * back, D.ankle[1] - Math.max(0, lift) - q.up];
       let bend: 1 | -1 = 1;
       if (sit > 0.01) {
         // sitting on the floor, legs out in front, one knee a little higher
@@ -437,15 +413,14 @@ export class Her {
     };
     legs(9, f1, 10);
     legs(12, f2, -14);
-    const swing = Math.sin(ph * 2 * PI);
     const arms = (n: number, s: number, e: number, h: number) => {
       B[n] = mul(chest, turn(rad(s), D.sh[0], D.sh[1]));
       B[n + 1] = mul(B[n], turn(rad(e), D.el[0], D.el[1]));
       B[n + 2] = mul(B[n + 1], turn(rad(h), D.wr[0], D.wr[1]));
     };
-    // arms opposite the legs; forward is a negative turn when she faces right
-    arms(3, mix(2, swing * 25 + 3, w) - q.reach * 62 + sit * 30 * (1 - q.reach) - bag * q.s1, mix(-6, -20 - 13 * Math.max(0, -swing), w) - q.reach * 12 - sit * 12 * (1 - q.reach) - bag * q.e1, sit * 26 * (1 - q.reach) - bag * q.h1);
-    arms(6, mix(-3, -swing * 25 + 1, w) + sit * 26 - bag * q.s2, mix(-9, -20 - 13 * Math.max(0, swing), w) - sit * 10 - bag * q.e2, -bag * q.h2);
+    // arms opposite the legs, the elbow and the hand a little later than the shoulder; forward is a negative turn when she faces right
+    arms(3, mix(2, real("sn") * 1.15, w) - q.reach * 62 + sit * 30 * (1 - q.reach) - bag * q.s1, mix(-6, real("en"), w) - q.reach * 12 - sit * 12 * (1 - q.reach) - bag * q.e1, real("sn", ph - 0.09) * 0.5 * w + sit * 26 * (1 - q.reach) - bag * q.h1);
+    arms(6, mix(-3, real("sx") * 1.15, w) + sit * 26 - bag * q.s2, mix(-9, real("ex"), w) - sit * 10 - bag * q.e2, real("sx", ph - 0.09) * 0.5 * w - bag * q.h2);
     p.add(this.m.armS2.pose(B), mul(root, move(16, -4)), 0.8);
     p.add(this.m.legS2.pose(B), mul(root, move(8, -7 * (1 - w))), 0.8);
     p.add(this.m.legS.pose(B), root);
@@ -454,7 +429,7 @@ export class Her {
     p.add(this.m.hairS2.pose(B, (x, y, o) => (under(x, y, o), void (o[0] += 24 * step(1640, 1570, x) * step(370, 440, y)))), root, 0.74);
     p.add(this.m.torsoS.pose(B, (x, y, o) => void (o[0] = x + (x > mid ? 3.2 : -1) * breath * step(760, 620, y) * step(450, 540, y))), root);
     p.add(this.m.faceS.pose(B), root);
-    if (this.look.openL < 0.98) {
+    if (this.eye() < 0.98) {
       // the lid comes down over the painted eye
       this.repaintSide();
       const f = this.faceS;
@@ -473,11 +448,15 @@ export class Her {
   }
   private sidePainted = false;
   private repaintSide() {
-    const l = this.look, key = `side ${Math.round(l.openL * 60)} ${Math.round(l.happy * 20)}`;
+    const open = this.eye(), happy = this.look.lidL[PAINTED.indexOf("laugh")], key = `side ${Math.round(open * 60)} ${Math.round(happy * 20)}`;
     if (key === this.painted) return;
     this.painted = key;
     this.sidePainted = true;
-    paintSideLid(this.g, this.k, l, this.sheet, this.art);
+    paintSideLid(this.g, this.k, open, happy, this.sheet, this.art);
+  }
+  /** how open the eye is that you see from the side */
+  private eye() {
+    return openness(this.look.lidL, this.look.shutL);
   }
 
   /** what she has with her: a console, a phone, a book... or nothing */
@@ -559,15 +538,11 @@ export class Her {
   hush() {
     this.talk = null;
   }
-  setMouth(to: Partial<Mouth>, dt: number, tau = 0.09) {
-    const k = 1 - Math.exp(-dt / tau), l = this.look.mouth, lips = this.look.lips, want = this.talk ? "" : lipsFor(to);
-    if (want !== lips[1]) (lips[0] = lips[2] > 0.5 ? lips[1] : lips[0]), (lips[1] = want), (lips[2] = 0);
-    lips[2] = Math.min(1, lips[2] + dt / (this.talk ? 0.08 : 0.14));
-    if (lips[2] >= 1) lips[0] = lips[1];
-    for (const n of Object.keys(MOUTH) as (keyof Mouth)[]) {
-      if (this.talk && n !== "s" && n !== "sk") continue;
-      l[n] += ((to[n] ?? MOUTH[n]) - l[n]) * k;
-    }
+  /** Her mouth goes toward this blend; while she talks, the sounds shape it instead, in the mood it has. */
+  setLips(to: Mix, dt: number, tau = 0.075) {
+    const l = this.look, want = this.talk ? lipsOf(l.mouth, to) : to, k = 1 - Math.exp(-dt / (this.talk ? 0.018 : tau));
+    for (let i = 0; i < want.length; i++) l.lips[i] += (want[i] - l.lips[i]) * k;
+    if (!this.talk) for (const n of Object.keys(MOUTH) as (keyof Mouth)[]) l.mouth[n] += ((n === "o" ? OPEN_MOUTH.reduce((s, p) => s + to[PAINTED.indexOf(p)] * 0.4, 0) : MOUTH[n]) - l.mouth[n]) * k;
   }
 }
 /** half a step, on the painting: her feet stay where they land when she moves by this much */

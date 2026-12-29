@@ -29,7 +29,9 @@ export const step = (a: number, b: number, x: number) => {
 };
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export interface Sheet { size: [number, number]; parts: Record<string, [number, number, number, number, number, number, number, string]>; /** the pieces of her painted expressions, on faces.webp: where, how big, and where on the painting */ faces: Record<string, [number, number, number, number, number, number]>; /** how full her lips are from one corner to the other: closed, and rounded */ lips: Record<"smile" | "oh", { up: number[]; low: number[] }> }
+/** Her painted expressions on one net: see mask.ts. */
+export interface MaskMeta { names: string[]; size: [number, number]; tris: number; extra: Record<string, [number, number, number, number]>; iris: number; up: number[]; low: number[]; eyes: Record<"L" | "R", [number[], number[]]>; oval: number[]; turn: [number[], number[]] }
+export interface Sheet { size: [number, number]; parts: Record<string, [number, number, number, number, number, number, number, string]>; /** her face: the net all her expressions share */ face: MaskMeta }
 
 /** Which bones a point listens to, and how much. */
 export type Weigh = (x: number, y: number) => [number, number][];
@@ -129,11 +131,14 @@ void main(){ float a=texture(tex,uv).a*tint.a; a*=mix(1., smoothstep(fade.x, fad
 /** A soft copy of the figures: where it lies (four corners), its colour, and where up her body it fades out. */
 export interface Soft { corners: [number, number][]; tint: [number, number, number, number]; fade?: [number, number] }
 
-const STRIDE = 8;
+/** Points with a colour each; `count` says how much of the index is in use. */
+export interface Shaded { n: number; now: Float32Array; uv: Float32Array; col: Float32Array; index: Uint16Array; count: number }
+
+const STRIDE = 8, MOST = 16000;
 export class Painter {
   readonly gl: WebGL2RenderingContext;
-  private data = new Float32Array(9000 * STRIDE);
-  private idx = new Uint16Array(36000);
+  private data = new Float32Array(MOST * STRIDE);
+  private idx = new Uint16Array(66000);
   private nv = 0;
   private ni = 0;
   private cuts: { from: number; tex: number }[] = [];
@@ -207,7 +212,7 @@ export class Painter {
   }
   /** Lay a piece down: `to` carries it from the painting to the window. */
   add(m: { n: number; now: Float32Array; uv: Float32Array; index: Uint16Array }, to: M, light = 1, alpha = 1, tex = 0) {
-    if (this.nv + m.n > 9000 || this.ni + m.index.length > this.idx.length) return;
+    if (this.nv + m.n > MOST || this.ni + m.index.length > this.idx.length) return;
     if (this.cuts.at(-1)?.tex !== tex) this.cuts.push({ from: this.ni, tex });
     const d = this.data;
     let o = this.nv * STRIDE;
@@ -223,6 +228,25 @@ export class Painter {
     for (let i = 0; i < m.index.length; i++) this.idx[this.ni + i] = m.index[i] + this.nv;
     this.nv += m.n;
     this.ni += m.index.length;
+  }
+  /** The same for a piece whose every point has its own colour and its own say in how much of it shows. */
+  shaded(m: Shaded, to: M, tex: number) {
+    if (this.nv + m.n > MOST || this.ni + m.count > this.idx.length || !m.count) return;
+    if (this.cuts.at(-1)?.tex !== tex) this.cuts.push({ from: this.ni, tex });
+    const d = this.data;
+    let o = this.nv * STRIDE;
+    for (let i = 0; i < m.n; i++) {
+      const x = m.now[i * 2], y = m.now[i * 2 + 1];
+      d[o] = to[0] * x + to[2] * y + to[4];
+      d[o + 1] = to[1] * x + to[3] * y + to[5];
+      d[o + 2] = m.uv[i * 2];
+      d[o + 3] = m.uv[i * 2 + 1];
+      d[o + 4] = m.col[i * 4]; d[o + 5] = m.col[i * 4 + 1]; d[o + 6] = m.col[i * 4 + 2]; d[o + 7] = m.col[i * 4 + 3];
+      o += STRIDE;
+    }
+    for (let i = 0; i < m.count; i++) this.idx[this.ni + i] = m.index[i] + this.nv;
+    this.nv += m.n;
+    this.ni += m.count;
   }
   /** what has been laid down so far belongs under everything, soft copies too (the spots under her feet) */
   under() {

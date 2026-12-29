@@ -86,15 +86,17 @@ type Name = (typeof NAMES)[number];
 /** the bone each one points along */
 const NEXT: Partial<Record<Name, string>> = { LeftArm: "LeftForeArm", LeftForeArm: "LeftHand", LeftHand: "LeftHand_End", RightArm: "RightForeArm", RightForeArm: "RightHand", RightHand: "RightHand_End", LeftUpLeg: "LeftLeg", LeftLeg: "LeftFoot", RightUpLeg: "RightLeg", RightLeg: "RightFoot" };
 
-interface Part { bone: Bone; parent: Name | null; restQ: Quaternion; restP: Vector3; restWQ: Quaternion; restWP: Vector3; axis: Vector3; q: Quaternion; p: Vector3 }
+interface Part { bone: Bone; parent: Name | null; restQ: Quaternion; restP: Vector3; restWQ: Quaternion; restWP: Vector3; axis: Vector3; /** which way its joint bends, as she stands at rest */ restBend: Vector3; q: Quaternion; p: Vector3 }
 
 export class Solid {
   private scene = new Scene();
   private cam = new OrthographicCamera();
   private root: Object3D;
   private part = {} as Record<Name, Part>;
-  /** metres to a painting pixel: her legs are as long here as they are painted */
+  /** metres to a painting pixel: she is as tall here as she is painted */
   readonly k: number;
+  /** the same for how high her hips and feet are: her legs are their own length, and a painting's sitting down must bring these hips to the floor too */
+  readonly kl: number;
   readonly tall: number;
   private thigh: number;
   private shin: number;
@@ -105,9 +107,9 @@ export class Solid {
 
   /** where her painted face lies on this head: the point between her eyes (as she stands at rest), and metres to a painting pixel there */
   face: { at: V3; k: number } | null = null;
-  static async load(url: string, paintedLeg: number): Promise<Solid> {
+  static async load(url: string, paintedTall: number, paintedHip: number): Promise<Solid> {
     const [g, more] = await Promise.all([new GLTFLoader().loadAsync(url), fetch(url.replace(/\.glb$/, ".json")).then((r) => (r.ok ? r.json() : null), () => null)]);
-    const so = new Solid(g.scene, paintedLeg);
+    const so = new Solid(g.scene, paintedTall, paintedHip);
     so.face = more?.face ?? null;
     return so;
   }
@@ -134,7 +136,7 @@ export class Solid {
     return { x: (p.x * 0.5 + 0.5) * this.frame.w, y: (0.5 - p.y * 0.5) * this.frame.h, k: f.k * ppm, R, facing: r[10], hidden };
   }
 
-  constructor(model: Object3D, paintedLeg: number) {
+  constructor(model: Object3D, paintedTall: number, paintedHip: number) {
     this.root = model;
     this.scene.add(model);
     // her paintings carry their own light and shade: here she is lit evenly, with only a little from one side to round her
@@ -157,15 +159,16 @@ export class Solid {
       const b = bones[n] as Bone, parent = (NAMES as readonly string[]).includes(b.parent?.name ?? "") ? (b.parent!.name as Name) : null;
       const restWQ = b.getWorldQuaternion(new Quaternion()), restWP = b.getWorldPosition(new Vector3());
       const next = NEXT[n] ? bones[NEXT[n]!] : null, axis = next ? next.getWorldPosition(new Vector3()).sub(restWP).normalize().applyQuaternion(restWQ.clone().invert()) : new Vector3(0, 1, 0);
-      this.part[n] = { bone: b, parent, restQ: b.quaternion.clone(), restP: b.position.clone(), restWQ, restWP, axis, q: restWQ.clone(), p: restWP.clone() };
+      this.part[n] = { bone: b, parent, restQ: b.quaternion.clone(), restP: b.position.clone(), restWQ, restWP, axis, restBend: /UpLeg/.test(n) ? BACKWARD.clone() : FORWARD.clone(), q: restWQ.clone(), p: restWP.clone() };
     }
     // a bone's place among the named ones (the armature above them stands still)
     for (const n of NAMES) if (!this.part[n].parent) (this.part[n].restP = this.part[n].restWP.clone()), (this.part[n].restQ = this.part[n].restWQ.clone());
     const P = this.part;
     this.thigh = P.LeftUpLeg.restWP.distanceTo(P.LeftLeg.restWP);
     this.shin = P.LeftLeg.restWP.distanceTo(P.LeftFoot.restWP);
-    this.k = (this.thigh + this.shin) / paintedLeg;
     this.tall = (bones.head_end ?? bones.Head).getWorldPosition(new Vector3()).y;
+    this.k = this.tall / paintedTall;
+    this.kl = P.LeftUpLeg.restWP.y / paintedHip;
     if (this.mesh) this.fingersOf = Fingers.make(this.mesh, bones);
   }
 
@@ -183,30 +186,68 @@ export class Solid {
       b.p.copy(b.restP).applyQuaternion(up.q).add(up.p);
     } else b.bone.quaternion.copy(world);
   }
+  /** which way each limb's joint bends now, square to the limb: it goes on from where it was, never jumping round */
+  private bend: Partial<Record<Name, Vector3>> = {};
   /**
-   * Turn a bone the shortest way so that it points there; and round itself so that its joint bends the way such a
-   * joint does: an elbow brings the forearm forward, a knee takes the shin back (`bends`, as she stands at rest).
+   * Point a limb there, turned round itself so that its joint bends the way it should. An elbow bends toward where the
+   * forearm goes (`then`); a straight limb says nothing about that, so it keeps the turn it has, drawn gently to where
+   * such a joint rests (`rests`: forward for an elbow's fold, back for a knee's). The turn stays within what a shoulder
+   * or a hip allows (`most`) and is reached in a moment, not at once: so nothing ever spins round its own length.
    */
-  private aim(n: Name, to: Vector3, then?: Vector3, bends?: Vector3, much = 1) {
-    const b = this.part[n], q = this.carried(n, new Quaternion()), now = b.axis.clone().applyQuaternion(q);
-    q.premultiply(new Quaternion().setFromUnitVectors(now, to));
-    if (then && bends) {
-      const was = bends.clone().applyQuaternion(b.restWQ.clone().invert()).applyQuaternion(q);
-      const a = was.addScaledVector(to, -was.dot(to)), d = then.clone().addScaledVector(to, -then.dot(to)), la = a.length(), ld = d.length();
-      if (la > 1e-4 && ld > 1e-4) {
-        const ang = Math.atan2(new Vector3().crossVectors(a, d).dot(to), a.dot(d)), sure = Math.min(1, ld / 0.35) * much;
-        q.premultiply(new Quaternion().setFromAxisAngle(to, ang * sure * sure * (3 - 2 * sure)));
+  private limb(n: Name, to: Vector3, then: Vector3, rests: Vector3, most: number, dt: number) {
+    const b = this.part[n], ax = b.axis.clone().applyQuaternion(b.restWQ), square = (v: Vector3, on: Vector3) => v.clone().addScaledVector(on, -v.dot(on));
+    const r0 = square(b.restBend, ax).normalize(), home = square(rests, to), hl = home.length(), bent = square(then, to), bl = bent.length();
+    let now = this.bend[n] ? square(this.bend[n]!, to) : home.clone();
+    if (now.lengthSq() < 1e-8) now = hl > 1e-4 ? home.clone() : square(Math.abs(to.y) < 0.9 ? Y : X, to);
+    now.normalize();
+    const round = (a: Vector3, c: Vector3) => Math.atan2(new Vector3().crossVectors(a, c).dot(to), a.dot(c));
+    let want = 0, pull = 0;
+    if (bl > 0.12) {
+      const sure = Math.min(1, (bl - 0.12) / 0.4);
+      want = round(now, bent.clone().normalize());
+      // a shoulder only turns so far from where it rests
+      if (hl > 0.35) {
+        const from = round(home.clone().normalize(), bent.clone().normalize()), over = Math.abs(from) - most;
+        if (over > 0) want = round(now, home.clone().normalize().applyAxisAngle(to, Math.sign(from) * most));
       }
+      pull = sure * sure * (3 - 2 * sure);
     }
-    this.put(n, q);
+    if (hl > 0.35 && pull < 1) {
+      // straight, it drifts back to where it rests
+      const back = round(now, home.clone().normalize()), w = (1 - pull) * Math.min(1, (hl - 0.35) / 0.4) * 0.35;
+      want = (want * pull + back * w) / (pull + w);
+      pull = Math.min(1, pull + w);
+    }
+    now.applyAxisAngle(to, want * pull * (dt > 0 ? 1 - Math.exp(-dt / 0.08) : 1));
+    this.bend[n] = now;
+    const m = (x: Vector3, y: Vector3) => new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y));
+    const turn = new Quaternion().setFromRotationMatrix(m(to, now).multiply(m(ax, r0).transpose()));
+    this.put(n, turn.multiply(b.restWQ));
+  }
+  /** Turn a bone the shortest way from where the one above carries it, so that it points there. */
+  private aim(n: Name, to: Vector3) {
+    const b = this.part[n], q = this.carried(n, new Quaternion()), now = b.axis.clone().applyQuaternion(q);
+    this.put(n, q.premultiply(new Quaternion().setFromUnitVectors(now, to)));
   }
 
-  /** Put her bones where her joints should be. */
-  pose(j: Joints3) {
+  /** where her limbs pointed and her feet stood a moment ago: nothing gets from one place to another in no time */
+  private was: { arms: Vector3[][]; legs: Vector3[] } | null = null;
+  pose(j: Joints3, dt = 0) {
     const P = this.part, k = this.k;
+    // no arm swings faster than about two turns a second, and no foot is anywhere else from one picture to the next
+    const turnMost = dt > 0 ? 760 * RAD * dt : 9, goMost = dt > 0 ? 2400 * dt : 1e9, old = this.was;
+    const slow = (to: Vector3, from: Vector3 | undefined) => {
+      if (!from) return to;
+      const a = from.angleTo(to);
+      if (a <= turnMost || a < 1e-5) return to;
+      const axis = new Vector3().crossVectors(from, to);
+      if (axis.lengthSq() < 1e-10) return to;
+      return from.clone().applyAxisAngle(axis.normalize(), turnMost);
+    };
+    const now: { arms: Vector3[][]; legs: Vector3[] } = { arms: [[], []], legs: [] };
     const qp = turned(j.pelvisRot), qc = turned(j.chestRot), qh = turned(j.headRot);
     const hips = P.Hips;
-    hips.p.set(hips.restWP.x + j.pelvis[0] * k, hips.restWP.y + j.pelvis[1] * k, hips.restWP.z + j.pelvis[2] * k);
+    hips.p.set(hips.restWP.x + j.pelvis[0] * k, hips.restWP.y + j.pelvis[1] * this.kl, hips.restWP.z + j.pelvis[2] * k);
     hips.q.copy(qp).multiply(hips.restWQ);
     hips.bone.quaternion.copy(hips.q);
     hips.bone.position.copy(hips.p);
@@ -216,17 +257,22 @@ export class Solid {
     this.put("Head", new Quaternion().copy(qc).multiply(qh).multiply(P.Head.restWQ));
     const v = (a: V3) => new Vector3(a[0], a[1], a[2]).normalize();
     for (const [i, side] of [[0, "Right"], [1, "Left"]] as const) {
-      const a = j.arms[i], sd = i ? 1 : -1, u = v(a.u).applyQuaternion(qc), f = v(a.f).applyQuaternion(qc), h = v(a.h).applyQuaternion(qc);
+      const a = j.arms[i], sd = i ? 1 : -1, u = slow(v(a.u), old?.arms[i][0]), f = slow(v(a.f), old?.arms[i][1]), h = slow(v(a.h), old?.arms[i][2]);
+      now.arms[i] = [u.clone(), f.clone(), h.clone()];
+      u.applyQuaternion(qc); f.applyQuaternion(qc); h.applyQuaternion(qc);
       // a shoulder goes up with its arm, and with a shrug
       const lift = Math.max(0, a.u[1] + 0.25) * 16 + j.shrug * 13;
       this.put(`${side}Shoulder` as Name, new Quaternion().copy(qc).multiply(new Quaternion().setFromAxisAngle(Z, sd * lift * RAD)).multiply(P[`${side}Shoulder` as Name].restWQ));
-      this.aim(`${side}Arm` as Name, u, f, FORWARD, 0.85);
+      this.limb(`${side}Arm` as Name, u, f, FORWARD.clone().applyQuaternion(qc), 105 * RAD, dt);
       this.aim(`${side}ForeArm` as Name, f);
       this.aim(`${side}Hand` as Name, h);
     }
     for (const [i, side] of [[0, "Right"], [1, "Left"]] as const) {
       const l = j.legs[i], up = `${side}UpLeg` as Name, lo = `${side}Leg` as Name, ft = `${side}Foot` as Name, toe = `${side}ToeBase` as Name;
-      const hip = P[up].restP.clone().applyQuaternion(hips.q).add(hips.p), to = P[ft].restWP.clone().add(new Vector3(l.at[0] * k, l.at[1] * k, l.at[2] * k));
+      const off = new Vector3(l.at[0], l.at[1], l.at[2]), before = old?.legs[i];
+      if (before && off.distanceTo(before) > goMost) off.sub(before).setLength(goMost).add(before);
+      now.legs[i] = off.clone();
+      const hip = P[up].restP.clone().applyQuaternion(hips.q).add(hips.p), to = P[ft].restWP.clone().add(off.multiply(new Vector3(k, this.kl, k)));
       const d = to.clone().sub(hip), far = this.thigh + this.shin;
       let len = d.length();
       // a leg is as long as it is: further than that the foot leaves its mark
@@ -239,12 +285,13 @@ export class Solid {
       bend.normalize();
       const knee = hip.clone().addScaledVector(along, a).addScaledVector(bend, high), ankle = hip.clone().add(d);
       const t1 = knee.clone().sub(hip).normalize(), t2 = ankle.clone().sub(knee).normalize();
-      this.aim(up, t1, t2, BACKWARD);
+      this.limb(up, t1, t2, BACKWARD.clone().applyAxisAngle(Y, l.turn * RAD).applyQuaternion(qp), 50 * RAD, dt);
       this.aim(lo, t2);
       // a foot lies as it is told, whatever the shin does
       this.put(ft, new Quaternion().setFromAxisAngle(Y, l.turn * RAD).multiply(new Quaternion().setFromAxisAngle(X, l.pitch * RAD)).multiply(P[ft].restWQ));
       this.put(toe, this.carried(toe, new Quaternion()));
     }
+    this.was = now;
     this.fingersOf?.curl(j.fingers);
     this.root.scale.set(1 - j.squash * 0.6, 1 + j.squash, 1 - j.squash * 0.6);
   }

@@ -319,6 +319,9 @@ export class Her {
   private slab = patch(0, 0, 1, 1, [0, 0, 1, 1], 1, 1);
   private spin = new Spring(0, 70, 15);
   private faceOn = 1;
+  /** how much each arm is held before her body: it comes there, and leaves, in a moment */
+  private before = [0, 0];
+  private beforeBy = 1;
   private cost = 0;
   private kept = false;
   private spun = false;
@@ -545,14 +548,14 @@ export class Her {
   private front3(q: Pose): Joints3 {
     const { F } = this.b, P = this.palms;
     const arm = (sd: 1 | -1, S: number, E: number, H: number, U: number, V: number, z: number, f: number, sh: P, el: P, wr: P): Arm3 => {
-      const a = rad(S) * sd, b = a + rad(E) * sd, c = b + rad(H) * sd, front = clamp(f);
+      const a = rad(S) * sd, b = a + rad(E) * sd, c = b + rad(H) * sd, front = (this.before[sd > 0 ? 0 : 1] += (clamp(f) - this.before[sd > 0 ? 0 : 1]) * this.beforeBy);
       const on = (ang: number, p: P, r: P, len: number, depth: number): [number, number, number] => {
         const l = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1, x = (r[0] - p[0]) / l, y = (r[1] - p[1]) / l, co = Math.cos(ang), si = Math.sin(ang);
         return [(co * x - si * y) * len, -(si * x + co * y) * len, depth];
       };
       const lu = clamp(1 + U, 0.2, 1), lf = clamp(1 + V, 0.15, 1);
-      // an arm seen shorter comes toward you (or, with the forearm pointing away, goes back)
-      let zu = Math.sqrt(1 - lu * lu) * clamp(1 + Math.min(0, z) * 2.2 + front, -1, 1), zf = Math.abs(z) > 0.001 ? z : Math.sqrt(1 - lf * lf);
+      // an arm seen shorter comes toward you: elbows are hardly ever behind her
+      let zu = Math.sqrt(1 - lu * lu), zf = Math.abs(z) > 0.001 ? z : Math.sqrt(1 - lf * lf);
       // held before her, an arm is before her: it doesn't pass through her body
       zu += front * Math.max(0, 0.22 - zu); zf += front * Math.max(0, 0.5 - zf);
       // hanging, an arm hangs a little away from her, and a little before her
@@ -664,7 +667,8 @@ export class Her {
     this.fingers(dt);
     // where drawing her costs much, every other picture of her is kept for two
     const t0 = performance.now(), keep = this.cost > 7 && (this.kept = !this.kept);
-    if (!keep) so.pose(this.joints());
+    this.beforeBy = dt > 0 ? 1 - Math.exp(-dt / 0.22) : 1;
+    if (!keep) so.pose(this.joints(), dt * (this.cost > 7 ? 2 : 1));
     // she turns as a body turns: quickly, but through every angle on the way
     if (!this.spun) this.spin.set(this.yaw.x), (this.spun = true);
     this.spin.to(near(this.yaw.x, this.spin.x), dt);

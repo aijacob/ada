@@ -6,7 +6,7 @@
 import { clamp, mix, Painter, Spring, step, type Sheet, type Soft } from "./gl";
 import { CAT_BOX, SIDE, type Look } from "./face";
 import { ACTS, FACES, feel, LIVELY, MOODS, parts, type Face, type Puff } from "./acts";
-import { blend, drift, Moves, Standing, Talking, type Moment, type Way } from "./moves";
+import { blend, drift, Moves, near, Standing, Talking, type Moment, type Way } from "./moves";
 import { CYCLE, Her, STAND, TALL, type Pose } from "./her";
 import { Cat } from "./cat";
 import { drink, NUDGES, PASTIMES, pastime, type Pastime, type Where } from "./things";
@@ -64,6 +64,15 @@ const ARMS: (Partial<Pose> | null)[] = [
   { s1: 15, e1: -98, f1: 1, s2: 17, e2: -91, f2: 1 },
   { s2: 45, e2: -93, h2: -12, r2: 10 },
 ];
+/** The same way of standing with both hands down, for when one of them has something to say. */
+const calm = (m: Moment): Moment => {
+  const out: Record<string, number> = { ...(m as Record<string, number>) };
+  for (const i of ["1", "2"]) {
+    const k = 1 - step(24, 64, Math.abs(near(out["e" + i] ?? 0, 0)));
+    for (const j of ["s", "e", "u", "l", "z", "h", "b"]) out[j + i] = (j === "e" ? near(out[j + i] ?? 0, 0) : (out[j + i] ?? 0)) * k;
+  }
+  return out as Moment;
+};
 const MEOW = ["Meow.", "Mrrp?", "Mew!"];
 
 const SVG: Partial<Record<Puff, string>> = {
@@ -746,7 +755,7 @@ export class Duo {
           if (act.real) (pose = blend(stand(), this.moves.at(act.real, el, act.mirrored), w, act.way)), (recorded = true);
           else {
             const base = stand();
-            pose = blend(base, { ...base, ...(a.pose?.(el, u) ?? {}) }, w, act.way);
+            pose = blend(base, { ...calm(base), ...(a.pose?.(el, u) ?? {}) }, w, act.way);
           }
           if (a.hands && w > 0.2) {
             const [one, two] = typeof a.hands === "function" ? a.hands(el, u) : a.hands;

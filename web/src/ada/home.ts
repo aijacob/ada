@@ -74,6 +74,8 @@ export class HomeDuo {
           const right = innerWidth - this.o.inset() - 14, dock = document.querySelector(".dock")?.getBoundingClientRect();
           return { floor: innerHeight - 14, left: 14, right, ledge: dock && dock.width > 200 && dock.right < right ? { y: dock.top + 3, left: dock.left + 20, right: dock.right - 20 } : null };
         },
+        // each has a beanbag of her own here too: in the corner she lives in
+        bag: () => ({ at: this.s.home > 0.5 ? 0.97 : 0.03, colour: castOf(this.s.who) === "mint" ? "teal" : "violet" }),
       }, { home: 0.14 });
       for (const d of this.duo.duos) (d as any).onEdge = (e: boolean) => this.host.classList.toggle("over", e);
     } catch (e) {
@@ -111,7 +113,8 @@ export class HomeDuo {
     const same: Record<string, string> = { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" };
     if (g === "come") return d.walkTo(innerWidth / 2 + d.H * 0.1, () => d.do("wave", who), false, who);
     if (g === "stroll") return d.walkTo(Math.random() * innerWidth, () => d.walkTo(innerWidth * this.s.home, undefined, false, who), false, who);
-    if (g === "sit" || g === "bag") return d.settle("floor", who);
+    if (g === "bag") return d.settle("bag", who);
+    if (g === "sit") return d.settle("floor", who);
     if (g === "nap") return d.settle("nap", who);
     if (g === "stand") return d.settle("stand", who);
     if (g === "cat") return d.settle("side", who);

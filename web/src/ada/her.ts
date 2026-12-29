@@ -559,15 +559,25 @@ export class Her {
         const l = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1, x = (r[0] - p[0]) / l, y = (r[1] - p[1]) / l, co = Math.cos(ang), si = Math.sin(ang);
         return [(co * x - si * y) * len, -(si * x + co * y) * len, depth];
       };
-      const lu = clamp(1 + U, 0.2, 1), lf = clamp(1 + V, 0.15, 1);
+      // a recording's limbs are a little shorter or longer from one picture to the next: only an arm that is clearly
+      // shorter is one that comes toward you
+      const real = (x: number) => 1 - Math.max(0, 1 - x - 0.14) / 0.86;
+      const lu = real(clamp(1 + U, 0.2, 1)), lf = real(clamp(1 + V, 0.15, 1));
       // an arm seen shorter comes toward you: elbows are hardly ever behind her
       let zu = Math.sqrt(1 - lu * lu), zf = Math.abs(z) > 0.001 ? z : Math.sqrt(1 - lf * lf);
       // held before her, an arm is before her: it doesn't pass through her body
       zu += front * Math.max(0, 0.22 - zu); zf += front * Math.max(0, 0.5 - zf);
       // hanging, an arm hangs a little away from her, and a little before her
       const hang = step(0.8, 0.97, Math.cos(a)) * (1 - front);
-      zu += hang * Math.max(0, 0.1 - zu); zf += hang * Math.max(0, 0.2 - zf);
-      const u = on(a, sh, el, Math.sqrt(Math.max(0.02, 1 - zu * zu)), zu), fo = on(b, el, wr, Math.sqrt(Math.max(0.02, 1 - zf * zf)), zf), h = on(c, el, wr, Math.sqrt(Math.max(0.02, 1 - zf * zf * 0.5)), zf * 0.7);
+      zu += hang * Math.max(0, 0.06 - zu); zf += hang * Math.max(0, 0.2 - zf);
+      const u = on(a, sh, el, Math.sqrt(Math.max(0.02, 1 - zu * zu)), zu), fo = on(b, el, wr, Math.sqrt(Math.max(0.02, 1 - zf * zf)), zf);
+      if (hang > 0.001) {
+        // a painted arm hangs as her sheet shows it, away from her; a body's arm hangs from its shoulder: nearly straight
+        // down, the forearm a little inward and forward of that
+        const uo = -sd * u[0], fo_ = -sd * fo[0];
+        u[0] = -sd * mix(uo, Math.min(uo, 0.07), hang); fo[0] = -sd * mix(fo_, Math.min(fo_, 0.0), hang);
+        for (const v of [u, fo]) { const l = Math.hypot(v[0], v[1], v[2]) || 1; v[0] /= l; v[1] /= l; v[2] /= l; }
+      }
       return { u, f: fo, ...this.hand3(sd > 0 ? 0 : 1, fo, q) };
     };
     const drop = q.low + q.floor * 470 - q.up;
@@ -579,12 +589,12 @@ export class Her {
         x = mix(x, h[0] + q.hip - sd * 15 + sw * 22 + sd * 9 - a[0], q.edge); y = mix(y, a[1] - (h[1] + drop + 62 + len), q.edge); z = mix(z, 190, q.edge);
       }
       if (q.floor > 0.001) {
-        // on the floor: knees up in front of her
-        x = mix(x, q.hip - sd * 4 + sw * 5, q.floor); y = mix(y, -4, q.floor); z = mix(z, 165, q.floor); hint = [hint[0], q.floor * 1.2, 1];
+        // on the floor she sits cross-legged: knees out to her sides and low, each foot tucked in before the other leg
+        x = mix(x, q.hip + sd * 96 + sw * 5, q.floor); y = mix(y, 14 + sd * 5, q.floor); z = mix(z, 142 + sd * 26, q.floor); hint = [mix(hint[0], -sd * 1.7, q.floor), q.floor * 0.3, mix(1, 0.45, q.floor)];
       }
       // her legs are not as far apart as a recording's: a stance narrows, and each knee goes the way its foot stands
       const wide = x * sd < 0 ? x * 0.62 : x;
-      return { at: [wide, y, z], hint: [hint[0] + wide / 150, hint[1], hint[2]], pitch: 0, turn: -g * 0.6 + wide * 0.12 };
+      return { at: [wide, y, z], hint: [hint[0] + (wide / 150) * (1 - q.floor), hint[1], hint[2]], pitch: -24 * q.floor, turn: (-g * 0.6 + wide * 0.12) * (1 - q.floor) - sd * 38 * q.floor };
     };
     return {
       pelvis: [q.hip, -drop, 0], pelvisRot: [0, q.pel * 0.8, 0], chestRot: [0, q.lean + q.sho * 0.85, 0], headRot: [q.nod * 9, q.tilt, q.look * 36],

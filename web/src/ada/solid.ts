@@ -88,6 +88,29 @@ const NEXT: Partial<Record<Name, string>> = { LeftArm: "LeftForeArm", LeftForeAr
 
 interface Part { bone: Bone; parent: Name | null; restQ: Quaternion; restP: Vector3; restWQ: Quaternion; restWP: Vector3; axis: Vector3; /** which way its joint bends, as she stands at rest */ restBend: Vector3; q: Quaternion; p: Vector3 }
 
+/**
+ * How far each joint goes (degrees). A limb is asked to be somewhere; it goes there only as far as a body could.
+ * Nothing here moves a joint from its place: bones turn about their own joints and never slide, so no limb can come off.
+ */
+export const LIMITS = {
+  /** an elbow is a hinge: from nearly straight to folded, never the other way */
+  elbow: [2, 148],
+  /** a knee the same */
+  knee: [0, 150],
+  /** a forearm rolls so far each way (palm up to palm down), and a wrist takes what is left as far as a wrist bends */
+  roll: 80, wrist: 62,
+  /** an upper arm reaches behind her only so far */
+  armBack: 42,
+  /** an upper arm turns round itself so far from where it rests, a thigh so far */
+  armTwist: 105, thighTwist: 72,
+  /** a foot tips up and down, and turns out and in */
+  footUp: 32, footDown: 50, footTurn: 48,
+  /** her head, from her chest: nod, tilt, turn */
+  nod: 38, tilt: 28, turn: 78,
+  /** her chest, from her hips: bend, lean, twist */
+  bend: 42, lean: 26, twist: 40,
+} as const;
+
 export class Solid {
   private scene = new Scene();
   private cam = new OrthographicCamera();
@@ -256,6 +279,16 @@ export class Solid {
 
   /** how far each forearm is rolled (radians) */
   private roll = [0, 0];
+  /** what was asked of her joints in the last pose, and what they gave (degrees; right, left) */
+  asked = { elbow: [0, 0], knee: [0, 0], roll: [0, 0], wrist: [0, 0] };
+  got = { elbow: [0, 0], knee: [0, 0], roll: [0, 0], wrist: [0, 0] };
+  /** where a joint is now, in metres (her own space) */
+  joint(n: string): V3 {
+    const p = this.part[n as Name]?.p;
+    return p ? [p.x, p.y, p.z] : [0, 0, 0];
+  }
+  /** her joints, by name */
+  static readonly JOINTS = NAMES;
   /** where her limbs pointed and her feet stood a moment ago: nothing gets from one place to another in no time */
   private was: { arms: Vector3[][]; legs: Vector3[] } | null = null;
   pose(j: Joints3, dt = 0) {
@@ -271,7 +304,22 @@ export class Solid {
       return from.clone().applyAxisAngle(axis.normalize(), turnMost);
     };
     const now: { arms: Vector3[][]; legs: Vector3[] } = { arms: [[], []], legs: [] };
-    const qp = turned(j.pelvisRot), qc = turned(j.chestRot), qh = turned(j.headRot);
+    const L = LIMITS, cl = (x: number, m: number) => Math.max(-m, Math.min(m, x));
+    // her chest goes only so far from her hips, her head only so far from her chest
+    const cr = j.chestRot, pr = j.pelvisRot, hr0 = j.headRot;
+    const chest: V3 = [pr[0] + cl(cr[0] - pr[0], L.bend), pr[1] + cl(cr[1] - pr[1], L.lean), pr[2] + cl(cr[2] - pr[2], L.twist)], headR: V3 = [cl(hr0[0], L.nod), cl(hr0[1], L.tilt), cl(hr0[2], L.turn)];
+    const qp = turned(j.pelvisRot), qc = turned(chest), qh = turned(headR);
+    /** turn `v` no further than `most` (radians) from `from` */
+    const within = (v: Vector3, from: Vector3, least: number, most: number) => {
+      const a = from.angleTo(v);
+      if (a >= least && a <= most) return v;
+      const axis = new Vector3().crossVectors(from, v);
+      if (axis.lengthSq() < 1e-10) axis.set(1, 0, 0).cross(from);
+      if (axis.lengthSq() < 1e-10) axis.set(0, 0, 1).cross(from);
+      return from.clone().applyAxisAngle(axis.normalize(), a < least ? least : most);
+    };
+    this.asked = { elbow: [0, 0], knee: [0, 0], roll: [0, 0], wrist: [0, 0] };
+    this.got = { elbow: [0, 0], knee: [0, 0], roll: [0, 0], wrist: [0, 0] };
     const hips = P.Hips;
     hips.p.set(hips.restWP.x + j.pelvis[0] * k, hips.restWP.y + j.pelvis[1] * this.kl, hips.restWP.z + j.pelvis[2] * k);
     hips.q.copy(qp).multiply(hips.restWQ);
@@ -279,17 +327,27 @@ export class Solid {
     hips.bone.position.copy(hips.p);
     const sp = (n: Name, w: number) => this.put(n, new Quaternion().copy(qp).slerp(qc, w).multiply(P[n].restWQ));
     sp("Spine02", 0.34); sp("Spine01", 0.67); sp("Spine", 1);
-    this.put("neck", new Quaternion().copy(qc).multiply(turned(j.headRot, 0.4)).multiply(P.neck.restWQ));
+    this.put("neck", new Quaternion().copy(qc).multiply(turned(headR, 0.4)).multiply(P.neck.restWQ));
     this.put("Head", new Quaternion().copy(qc).multiply(qh).multiply(P.Head.restWQ));
     const v = (a: V3) => new Vector3(a[0], a[1], a[2]).normalize();
     for (const [i, side] of [[0, "Right"], [1, "Left"]] as const) {
-      const a = j.arms[i], sd = i ? 1 : -1, u = slow(v(a.u), old?.arms[i][0]), f = slow(v(a.f), old?.arms[i][1]), h = slow(v(a.h), old?.arms[i][2]);
+      const a = j.arms[i], sd = i ? 1 : -1, u = slow(v(a.u), old?.arms[i][0]);
+      // a shoulder: the arm goes behind her only so far
+      const back = Math.sin(L.armBack * RAD);
+      if (u.z < -back) u.set(u.x, u.y, 0).setLength(Math.cos(L.armBack * RAD)).setZ(-back).normalize();
+      // an elbow: a hinge between nearly straight and folded
+      const f0 = slow(v(a.f), old?.arms[i][1]), f = within(f0, u, L.elbow[0] * RAD, L.elbow[1] * RAD);
+      // a wrist: the hand stays within what a wrist bends from the forearm
+      const h0 = slow(v(a.h), old?.arms[i][2]), h = within(h0, f, 0, L.wrist * RAD);
+      this.asked.elbow[i] = u.angleTo(f0) / RAD; this.got.elbow[i] = u.angleTo(f) / RAD;
+      this.asked.wrist[i] = f.angleTo(h0) / RAD; this.got.wrist[i] = f.angleTo(h) / RAD;
       now.arms[i] = [u.clone(), f.clone(), h.clone()];
       u.applyQuaternion(qc); f.applyQuaternion(qc); h.applyQuaternion(qc);
       // a shoulder goes up with its arm, and with a shrug
-      const lift = Math.max(0, a.u[1] + 0.25) * 16 + j.shrug * 13;
+      // and comes down with an arm that hangs: she was made with her arms held out, and shoulders held up for it
+      const lift = Math.max(0, a.u[1] + 0.25) * 16 + j.shrug * 13 - Math.max(0, -a.u[1] - 0.55) * 20;
       this.put(`${side}Shoulder` as Name, new Quaternion().copy(qc).multiply(new Quaternion().setFromAxisAngle(Z, sd * lift * RAD)).multiply(P[`${side}Shoulder` as Name].restWQ));
-      this.limb(`${side}Arm` as Name, u, f, FORWARD.clone().applyQuaternion(qc), 105 * RAD, dt);
+      this.limb(`${side}Arm` as Name, u, f, FORWARD.clone().applyQuaternion(qc), L.armTwist * RAD, dt);
       this.aim(`${side}ForeArm` as Name, f);
       const hn = `${side}Hand` as Name, hr = this.fingersOf?.rest[i];
       if (a.palm && hr) {
@@ -308,13 +366,16 @@ export class Solid {
             let ang = Math.atan2(new Vector3().crossVectors(carriedPalm, goal).dot(f), carriedPalm.dot(goal));
             if (ang - roll > Math.PI) ang -= 2 * Math.PI;
             else if (roll - ang > Math.PI) ang += 2 * Math.PI;
-            roll += (Math.max(-2.2, Math.min(2.2, ang)) - roll) * (dt > 0 ? 1 - Math.exp(-dt / 0.1) : 1);
+            this.asked.roll[i] = ang / RAD;
+            roll += (cl(ang, L.roll * RAD) - roll) * (dt > 0 ? 1 - Math.exp(-dt / 0.1) : 1);
           }
           this.roll[i] = roll;
-          this.put(`${side}ForeArm` as Name, new Quaternion().setFromAxisAngle(f, roll * 0.8).multiply(fore.q));
+          this.got.roll[i] = roll / RAD;
+          this.put(`${side}ForeArm` as Name, new Quaternion().setFromAxisAngle(f, roll).multiply(fore.q));
           // the wrist takes the rest, as far as a wrist goes
           const carried = this.carried(hn, new Quaternion()), far = carried.angleTo(want);
-          this.put(hn, far > 1.2 ? carried.slerp(want, 1.2 / far) : want);
+          const most = L.wrist * RAD;
+          this.put(hn, far > most ? carried.slerp(want, most / far) : want);
         } else this.aim(hn, h);
       } else this.aim(hn, h);
     }
@@ -328,18 +389,25 @@ export class Solid {
       let len = d.length();
       // a leg is as long as it is: further than that the foot leaves its mark
       if (len > far * 0.9995) d.multiplyScalar((far * 0.9995) / len), (len = far * 0.9995);
-      if (len < Math.abs(this.thigh - this.shin) + 0.01) d.setLength((len = Math.abs(this.thigh - this.shin) + 0.01));
+      // a knee folds only so far: the foot comes no nearer to the hip than that
+      const fold = (180 - L.knee[1]) * RAD, least = Math.sqrt(this.thigh * this.thigh + this.shin * this.shin - 2 * this.thigh * this.shin * Math.cos(fold));
+      this.asked.knee[i] = 180 - Math.acos(Math.max(-1, Math.min(1, (this.thigh * this.thigh + this.shin * this.shin - len * len) / (2 * this.thigh * this.shin)))) / RAD;
+      if (len < least) d.lengthSq() > 1e-10 ? d.setLength((len = least)) : d.set(0, -least, 0), (len = least);
       const along = d.clone().normalize(), a = (this.thigh * this.thigh - this.shin * this.shin + len * len) / (2 * len), high = Math.sqrt(Math.max(0, this.thigh * this.thigh - a * a));
       const bend = new Vector3(l.hint[0], l.hint[1], l.hint[2]);
       bend.addScaledVector(along, -bend.dot(along));
-      if (bend.lengthSq() < 1e-6) bend.set(0, 0, 1).addScaledVector(along, -along.z);
+      // a knee never points behind her: it bends forward, or out to her side
+      const fwd = new Vector3(0, 0, 1).applyQuaternion(qp), behind = bend.dot(fwd);
+      if (behind < 0) bend.addScaledVector(fwd, -behind).addScaledVector(along, -bend.dot(along));
+      if (bend.lengthSq() < 1e-6) bend.copy(fwd).addScaledVector(along, -along.dot(fwd));
       bend.normalize();
       const knee = hip.clone().addScaledVector(along, a).addScaledVector(bend, high), ankle = hip.clone().add(d);
       const t1 = knee.clone().sub(hip).normalize(), t2 = ankle.clone().sub(knee).normalize();
-      this.limb(up, t1, t2, BACKWARD.clone().applyAxisAngle(Y, l.turn * RAD).applyQuaternion(qp), 50 * RAD, dt);
+      this.got.knee[i] = t1.angleTo(t2) / RAD;
+      this.limb(up, t1, t2, BACKWARD.clone().applyAxisAngle(Y, cl(l.turn, L.footTurn) * RAD).applyQuaternion(qp), L.thighTwist * RAD, dt);
       this.aim(lo, t2);
       // a foot lies as it is told, whatever the shin does
-      this.put(ft, new Quaternion().setFromAxisAngle(Y, l.turn * RAD).multiply(new Quaternion().setFromAxisAngle(X, l.pitch * RAD)).multiply(P[ft].restWQ));
+      this.put(ft, new Quaternion().setFromAxisAngle(Y, cl(l.turn, L.footTurn) * RAD).multiply(new Quaternion().setFromAxisAngle(X, Math.max(-L.footDown, Math.min(L.footUp, l.pitch)) * RAD)).multiply(P[ft].restWQ));
       this.put(toe, this.carried(toe, new Quaternion()));
     }
     this.was = now;
@@ -371,6 +439,15 @@ export class Solid {
   spot(n: Name, off?: V3): [number, number] {
     const b = this.part[n], p = b.p.clone();
     if (off) p.add(new Vector3(...off).applyQuaternion(b.q));
+    p.applyMatrix4(new Matrix4().makeRotationY(this.root.rotation.y)).applyMatrix4(this.cam.matrixWorldInverse).applyMatrix4(this.cam.projectionMatrix);
+    return [(p.x * 0.5 + 0.5) * this.frame.w, (0.5 - p.y * 0.5) * this.frame.h];
+  }
+  /**
+   * Where a point that belongs to one of her bones is in the picture now. The point is given as it lies when she stands
+   * at rest (metres, her own space); it goes wherever that bone goes, as everything nested in the bone does.
+   */
+  pinned(n: Name, rest: V3): [number, number] {
+    const b = this.part[n], p = new Vector3(...rest).sub(b.restWP).applyQuaternion(b.restWQ.clone().invert()).applyQuaternion(b.q).add(b.p);
     p.applyMatrix4(new Matrix4().makeRotationY(this.root.rotation.y)).applyMatrix4(this.cam.matrixWorldInverse).applyMatrix4(this.cam.projectionMatrix);
     return [(p.x * 0.5 + 0.5) * this.frame.w, (0.5 - p.y * 0.5) * this.frame.h];
   }
@@ -441,11 +518,15 @@ export class Fingers {
       // the thumb leaves the hand early and to one side: the side on which points lie far out before the knuckles
       const early = P.map((p) => ({ t: p.dot(along), x: p.dot(across) })).filter((p) => p.t > knuckle * 0.3 && p.t < knuckle * 0.95);
       const left = Math.min(...early.map((p) => p.x)) - centres[0], right = Math.max(...early.map((p) => p.x)) - centres[3];
-      const thumbSide = Math.abs(left) > Math.abs(right) ? -1 : 1;
+      // ...and, as she stands with her arms held out and her palms down, it is the side that is forward
+      const seen = Math.abs(left) > Math.abs(right) ? -1 : 1, thumbSide = Math.abs(across.z) > 0.35 ? (across.z > 0 ? 1 : -1) : seen;
       const edge = thumbSide < 0 ? centres[0] - (centres[1] - centres[0]) * 0.75 : centres[3] + (centres[3] - centres[2]) * 0.75;
       // joints: every finger bends round the line across the palm, at its knuckle and twice more on the way to its tip
       const made: Bone[][] = [], inv = sk.boneInverses, handInvW = hand.getWorldQuaternion(new Quaternion()).invert();
-      const bend = across.clone().multiplyScalar(-thumbSide * (s ? 1 : -1));
+      // her palm: fingers along, thumb to its side. (She faces +z with her left at +x.)
+      const thumbV = across.clone().multiplyScalar(thumbSide), palmV = (s ? new Vector3().crossVectors(along, thumbV) : new Vector3().crossVectors(thumbV, along)).addScaledVector(along, 0).normalize();
+      // fingers close toward the palm: round the line that turns "along" into "palm"
+      const bend = new Vector3().crossVectors(along, palmV).normalize();
       const cuts = (len: number) => [knuckle, knuckle + (len - knuckle) * 0.42, knuckle + (len - knuckle) * 0.72];
       const lens = [0, 1, 2, 3].map((f) => Math.max(...tips.filter((p) => Math.abs(p.x - centres[f]) < (centres[1] - centres[0]) * 0.5).map((p) => p.t), knuckle * 1.5));
       const add = (at: Vector3, parent: Bone) => {
@@ -489,8 +570,7 @@ export class Fingers {
       });
       this.bones[s] = made;
       // the palm: with the fingers up and the thumb to one side, it is the side that faces you on a right hand
-      const thumb = across.clone().multiplyScalar(thumbSide), pn = s ? new Vector3().crossVectors(thumb, along) : new Vector3().crossVectors(along, thumb);
-      this.rest[s] = { along: along.clone(), palm: pn.addScaledVector(along, -pn.dot(along)).normalize() };
+      this.rest[s] = { along: along.clone(), palm: palmV.clone().addScaledVector(along, -palmV.dot(along)).normalize() };
       this.order[s] = thumbSide < 0 ? [0, 1, 2, 3] : [3, 2, 1, 0];
       this.thumbWay[s] = thumbSide;
       // bending is round the line across the palm, as each joint sees it

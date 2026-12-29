@@ -1190,10 +1190,13 @@ export class Duo {
     rf.mouth += ((real && rf.lips ? 1 : 0) - rf.mouth) * (1 - Math.exp(-dt / 0.14));
     if (rf.now && rf.w > 0.004) {
       const R = rf.now, to = (a: Float32Array, b: Float32Array, w: number) => a.map((x, i) => x + (b[i] - x) * w);
-      want.top = to(want.top, R.top, rf.w); want.lidL = to(want.lidL, R.lidL, rf.w); want.lidR = to(want.lidR, R.lidR, rf.w);
+      // a recorded face never moves one eye alone: both lids take the same from it (a wink is asked for by name, not found in a recording)
+      const lid = R.lidL.map((x, i) => (x + R.lidR[i]) / 2);
+      want.top = to(want.top, R.top, rf.w); want.lidL = to(want.lidL, lid, rf.w); want.lidR = to(want.lidR, lid, rf.w);
       // while she speaks, the mouth is her own words'
       want.lips = to(want.lips, R.lips, rf.w * rf.mouth);
-      rf.shutL += (R.shutL - rf.shutL) * (1 - Math.exp(-dt / 0.03)); rf.shutR += (R.shutR - rf.shutR) * (1 - Math.exp(-dt / 0.03));
+      const shut = (R.shutL + R.shutR) / 2;
+      rf.shutL += (shut - rf.shutL) * (1 - Math.exp(-dt / 0.03)); rf.shutR = rf.shutL;
       if (real && Math.max(R.shutL, R.shutR) > 0.5) b.next = Math.max(b.next, t + rnd(1.6, 4));
     } else (rf.w = 0), (rf.now = null), (rf.shutL = rf.shutR = 0);
     // a face doesn't start to change at full speed: what it is after is itself approached first

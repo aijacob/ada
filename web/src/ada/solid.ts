@@ -142,6 +142,8 @@ export class Solid {
    * `half` painting pixels to each side). It is laid into the skin of her head as she is drawn: lit like the rest of
    * her, hidden by her hair and her hands like the rest of her, and seen from wherever her head is seen.
    */
+  /** how much her face is toward the eye: 1 looking at you, 0 in profile. Seen from her side, only the front of her face keeps its painting: what lay round onto her cheek would be seen stretched */
+  private faceTurn = { value: 1 };
   setFace(picture: HTMLCanvasElement) {
     const f = this.face, m = this.mesh?.material as MeshStandardMaterial | undefined;
     if (!f || !m || !this.mesh?.geometry.getAttribute("_face")) return false;
@@ -152,8 +154,9 @@ export class Solid {
       m.onBeforeCompile = (sh) => {
         sh.uniforms.faceMap = { value: t };
         sh.uniforms.faceAt = { value: new Vector3(at[0], at[1], scale) };
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float _face;\nuniform vec3 faceAt;\nvarying vec2 vFaceUv;\nvarying float vFace;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFaceUv = vec2(0.5) + (position.xy - faceAt.xy) * faceAt.z;\nvFace = _face * smoothstep(0.02, 0.3, normal.z);");
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D faceMap;\nvarying vec2 vFaceUv;\nvarying float vFace;").replace("#include <map_fragment>", "#include <map_fragment>\n{ vec2 q = clamp(vFaceUv, 0.0, 1.0); vec4 fc = texture2D(faceMap, q); float fw = fc.a * smoothstep(0.0, 0.5, vFace) * step(abs(vFaceUv.x - 0.5), 0.5) * step(abs(vFaceUv.y - 0.5), 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, fc.rgb, fw); }");
+        sh.uniforms.faceTurn = this.faceTurn;
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float _face;\nuniform vec3 faceAt;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFaceUv = vec2(0.5) + (position.xy - faceAt.xy) * faceAt.z;\nvNz = normal.z;\nvFace = _face * smoothstep(0.02, 0.3, normal.z);");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D faceMap;\nuniform float faceTurn;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <map_fragment>", "#include <map_fragment>\n{ vec2 q = clamp(vFaceUv, 0.0, 1.0); vec4 fc = texture2D(faceMap, q); float fw = fc.a * smoothstep(0.0, 0.5, vFace) * step(abs(vFaceUv.x - 0.5), 0.5) * step(abs(vFaceUv.y - 0.5), 0.5); fw *= mix(smoothstep(0.45, 0.8, vNz), 1.0, smoothstep(0.45, 0.85, faceTurn)); diffuseColor.rgb = mix(diffuseColor.rgb, fc.rgb, fw); }");
       };
       m.needsUpdate = true;
     }
@@ -216,7 +219,68 @@ export class Solid {
     this.tall = (bones.head_end ?? bones.Head).getWorldPosition(new Vector3()).y;
     this.k = this.tall / paintedTall;
     this.kl = P.LeftUpLeg.restWP.y / paintedHip;
+    if (this.mesh) this.split(this.mesh);
     if (this.mesh) this.fingersOf = Fingers.make(this.mesh, bones);
+  }
+
+  /** the helper bones that spread a limb's turn round itself along its length */
+  private helper: Partial<Record<Name, Bone>> = {};
+  /**
+   * A limb that turns round its own length must not wring its skin at one joint. So each upper arm, forearm and thigh
+   * gets a second bone at the same joint, and the skin along the limb is shared between the two by how far along it
+   * lies: a forearm's roll grows from nothing at the elbow to all of it at the wrist, and an upper arm's or a thigh's
+   * turn grows from nothing at the shoulder or hip to all of it at the elbow or knee.
+   */
+  private split(mesh: SkinnedMesh) {
+    const sk = mesh.skeleton, g = mesh.geometry, pos = g.getAttribute("position"), si = g.getAttribute("skinIndex"), sw = g.getAttribute("skinWeight");
+    if (!sk || !pos || !si || !sw) return;
+    const index = Uint16Array.from(si.array as ArrayLike<number>), weight = Float32Array.from(sw.array as ArrayLike<number>);
+    const ramp = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const P = this.part, p = new Vector3();
+    // [the limb, the joint at its far end, whether the helper takes the far end (a forearm) or the near one (an upper arm, a thigh)]
+    const limbs: [Name, Name, boolean][] = [["RightArm", "RightForeArm", false], ["LeftArm", "LeftForeArm", false], ["RightForeArm", "RightHand", true], ["LeftForeArm", "LeftHand", true], ["RightUpLeg", "RightLeg", false], ["LeftUpLeg", "LeftLeg", false]];
+    for (const [n, next, farEnd] of limbs) {
+      const bi = sk.bones.indexOf(P[n].bone);
+      if (bi < 0) continue;
+      const t = new Bone();
+      t.name = `${n}Turn`;
+      P[n].bone.add(t);
+      t.updateMatrixWorld(true);
+      sk.bones.push(t);
+      sk.boneInverses.push(sk.boneInverses[bi].clone());
+      const ti = sk.bones.length - 1, a = P[n].restWP, d = P[next].restWP.clone().sub(a), l2 = d.lengthSq();
+      this.helper[n] = t;
+      for (let v = 0; v < pos.count; v++) {
+        let slot = -1;
+        for (let c = 0; c < 4; c++) if (index[v * 4 + c] === bi && weight[v * 4 + c] > 0) slot = c;
+        if (slot < 0) continue;
+        p.fromBufferAttribute(pos, v).applyMatrix4(mesh.matrixWorld);
+        const u = p.sub(a).dot(d) / l2, share = farEnd ? ramp(0.12, 0.95, u) : 1 - ramp(0.08, 0.8, u), w = weight[v * 4 + slot], move = w * share;
+        if (move < 0.004) continue;
+        if (share > 0.996) { index[v * 4 + slot] = ti; continue; }
+        // a free place among this point's four, or the least of them if it is less than what moves
+        let free = -1, least = 9;
+        for (let c = 0; c < 4; c++) if (c !== slot && weight[v * 4 + c] < least) (least = weight[v * 4 + c]), (free = c);
+        if (free < 0 || least >= move) continue;
+        weight[v * 4 + slot] = w - move; index[v * 4 + free] = ti; weight[v * 4 + free] = move;
+        let sum = 0;
+        for (let c = 0; c < 4; c++) sum += weight[v * 4 + c];
+        if (sum > 0) for (let c = 0; c < 4; c++) weight[v * 4 + c] /= sum;
+      }
+    }
+    g.setAttribute("skinIndex", new BufferAttribute(index, 4));
+    g.setAttribute("skinWeight", new BufferAttribute(weight, 4));
+    sk.boneMatrices = new Float32Array(sk.bones.length * 16);
+    sk.boneTexture?.dispose();
+    sk.boneTexture = null;
+    (sk as unknown as { init?: () => void }).init?.();
+  }
+  /** the near end of an upper arm or a thigh: it points where the limb points, without the limb's turn round itself */
+  private unturned(n: Name, to: Vector3) {
+    const t = this.helper[n];
+    if (!t) return;
+    const b = this.part[n], q = this.carried(n, new Quaternion()), now = b.axis.clone().applyQuaternion(q);
+    t.quaternion.copy(b.q).invert().multiply(q.premultiply(new Quaternion().setFromUnitVectors(now, to)));
   }
 
   /** what the bone would be if it only went along with the one above it */
@@ -345,10 +409,15 @@ export class Solid {
       u.applyQuaternion(qc); f.applyQuaternion(qc); h.applyQuaternion(qc);
       // a shoulder goes up with its arm, and with a shrug
       // and comes down with an arm that hangs: she was made with her arms held out, and shoulders held up for it
-      const lift = Math.max(0, a.u[1] + 0.25) * 16 + j.shrug * 13 - Math.max(0, -a.u[1] - 0.55) * 20;
-      this.put(`${side}Shoulder` as Name, new Quaternion().copy(qc).multiply(new Quaternion().setFromAxisAngle(Z, sd * lift * RAD)).multiply(P[`${side}Shoulder` as Name].restWQ));
+      // A third of the way an arm rises is the shoulder girdle's: level, it has risen a little; overhead, a great deal.
+      // It also comes forward with an arm that reaches forward.
+      const up = Math.asin(Math.max(-1, Math.min(1, a.u[1]))) / RAD, rise = Math.max(0, Math.min(1, (up + 40) / 130));
+      const lift = rise * rise * (3 - 2 * rise) * 40 + j.shrug * 13 - Math.max(0, -a.u[1] - 0.55) * 20, fore_ = Math.max(-0.3, Math.min(1, a.u[2])) * 14;
+      this.put(`${side}Shoulder` as Name, new Quaternion().copy(qc).multiply(new Quaternion().setFromAxisAngle(Y, -sd * fore_ * RAD)).multiply(new Quaternion().setFromAxisAngle(Z, sd * lift * RAD)).multiply(P[`${side}Shoulder` as Name].restWQ));
       this.limb(`${side}Arm` as Name, u, f, FORWARD.clone().applyQuaternion(qc), L.armTwist * RAD, dt);
+      this.unturned(`${side}Arm` as Name, u);
       this.aim(`${side}ForeArm` as Name, f);
+      this.helper[`${side}ForeArm` as Name]?.quaternion.identity();
       const hn = `${side}Hand` as Name, hr = this.fingersOf?.rest[i];
       if (a.palm && hr) {
         // the hand lies as it is told (which way the fingers point, which way the palm faces), and the forearm rolls most of the way with it
@@ -371,9 +440,10 @@ export class Solid {
           }
           this.roll[i] = roll;
           this.got.roll[i] = roll / RAD;
-          this.put(`${side}ForeArm` as Name, new Quaternion().setFromAxisAngle(f, roll).multiply(fore.q));
+          // the roll is the far end's: none at the elbow, all of it at the wrist
+          this.helper[`${side}ForeArm` as Name]?.quaternion.setFromAxisAngle(fore.axis, roll);
           // the wrist takes the rest, as far as a wrist goes
-          const carried = this.carried(hn, new Quaternion()), far = carried.angleTo(want);
+          const carried = new Quaternion().setFromAxisAngle(f, roll).multiply(fore.q).multiply(hb.restQ), far = carried.angleTo(want);
           const most = L.wrist * RAD;
           this.put(hn, far > most ? carried.slerp(want, most / far) : want);
         } else this.aim(hn, h);
@@ -405,6 +475,7 @@ export class Solid {
       const t1 = knee.clone().sub(hip).normalize(), t2 = ankle.clone().sub(knee).normalize();
       this.got.knee[i] = t1.angleTo(t2) / RAD;
       this.limb(up, t1, t2, BACKWARD.clone().applyAxisAngle(Y, cl(l.turn, L.footTurn) * RAD).applyQuaternion(qp), L.thighTwist * RAD, dt);
+      this.unturned(up, t1);
       this.aim(lo, t2);
       // a foot lies as it is told, whatever the shin does
       this.put(ft, new Quaternion().setFromAxisAngle(Y, cl(l.turn, L.footTurn) * RAD).multiply(new Quaternion().setFromAxisAngle(X, Math.max(-L.footDown, Math.min(L.footUp, l.pitch)) * RAD)).multiply(P[ft].restWQ));
@@ -430,6 +501,10 @@ export class Solid {
     c.rotation.set(-4 * RAD, 0, 0);
     c.updateProjectionMatrix();
     this.root.rotation.y = yaw * RAD;
+    {
+      const hd = this.part.Head, fwd = new Vector3(0, 0, 1).applyQuaternion(hd.q.clone().multiply(hd.restWQ.clone().invert())).applyAxisAngle(Y, yaw * RAD);
+      this.faceTurn.value = Math.max(0, fwd.z);
+    }
     r.render(this.scene, c);
     this.frame = { w, h, x: w / 2, y: h - under * ppm };
     return canvas;

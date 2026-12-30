@@ -85,6 +85,8 @@ export class Living {
   private cur: { name: string; t: number; mirrored: boolean } | null = null;
   private prev: { name: string; t: number; mirrored: boolean } | null = null;
   private fade = 1;
+  /** how long the change from the one recording to the next takes (seconds) */
+  private span = 1;
   private kind = "";
   /** how she was a moment ago, and where a change that came in the middle of another started from */
   private last: Take | null = null;
@@ -110,12 +112,17 @@ export class Living {
       // talking starts somewhere in a recording: people don't begin a sentence the same way twice
       this.cur = { name, t: kind === "talk" && long > 5 ? Math.random() * (long - 4) : 0, mirrored: Math.random() < 0.5 };
       this.fade = this.prev || this.held ? 0 : 1;
+      // the further her feet and her weight have to go from the one to the other, the longer she takes over it: never a slide
+      const from = this.held ?? (this.prev ? T.at(this.prev.name, this.prev.t, this.prev.mirrored) : null), to = T.at(name, this.cur.t, this.cur.mirrored) as unknown as Record<string, number>;
+      let far = 0;
+      if (from) for (const k of ["x1", "x2", "y1", "y2", "lean", "low", "tilt"]) far = Math.max(far, Math.abs((from as unknown as Record<string, number>)[k] - to[k]) || 0);
+      this.span = Math.max(FADE, far / 150);
       this.way = {};
       this.kind = kind;
     }
     const cur = this.cur!, step = dt * rate;
     cur.t += step;
-    this.fade = Math.min(1, this.fade + dt / FADE);
+    this.fade = Math.min(1, this.fade + dt / this.span);
     const now = T.at(cur.name, cur.t, cur.mirrored);
     if ((!this.prev && !this.held) || this.fade >= 1) return (this.prev = this.held = null), (this.last = now);
     if (this.prev) this.prev.t = Math.min(this.prev.t + step, T.long(this.prev.name));

@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   platform: process.platform,
   toggleFullscreen: () => ipcRenderer.invoke("fullscreen"),
   hide: () => ipcRenderer.invoke("hide"),
+  buddyOut: () => ipcRenderer.invoke("buddy-out"),
   present: () => ipcRenderer.invoke("present"),
   compact: (on) => ipcRenderer.invoke("compact", !!on),
   stepAside: () => ipcRenderer.invoke("step-aside"),

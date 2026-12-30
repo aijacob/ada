@@ -89,6 +89,8 @@ export interface VoiceSettings {
   tidy: boolean;
   /** The better recogniser, on this computer: about 670 MB, once. Off: the one that comes with ADA. */
   ears: boolean;
+  /** Join the talk in the room: the last two minutes of nearby speech, kept in memory only, go along with a request to her. Off unless switched on. */
+  room: boolean;
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -106,6 +108,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
   words: [],
   tidy: true,
   ears: true,
+  room: false,
 };
 
 export function normVoice(x: any): VoiceSettings {
@@ -124,6 +127,7 @@ export function normVoice(x: any): VoiceSettings {
     words: normWords(x?.words),
     tidy: x?.tidy !== false,
     ears: x?.ears !== false,
+    room: x?.room === true,
     buddy: { who: x?.buddy?.who === "mint" ? "mint" : "ada", bag2: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag2) ? x.buddy.bag2 : "teal", bag2At: x?.buddy?.bag2At !== undefined && Number.isFinite(Number(x.buddy.bag2At)) ? Math.max(0, Math.min(1, Number(x.buddy.bag2At))) : 0, bag: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag) ? x.buddy.bag : "violet", bagAt: x?.buddy?.bagAt !== undefined && Number.isFinite(Number(x.buddy.bagAt)) ? Math.max(0, Math.min(1, Number(x.buddy.bagAt))) : 1, pet: x?.buddy?.pet === "none" ? "none" : "cat", size: Math.max(0.6, Math.min(1.8, Number(x?.buddy?.size) || 1)), roam: [0, 1, 2].includes(x?.buddy?.roam) ? x.buddy.roam : 2, met: x?.buddy?.met === true, enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }

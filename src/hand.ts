@@ -101,7 +101,8 @@ const START = 380, // pointing this long takes over the mouse
   LOST = 260, // out of sight this long lets go of whatever was held
   GONE = 1000, // and this long ends it
   TOUCH = 0.3, // thumb and finger this close together are touching (in palm lengths)
-  APART = 0.48; // and this far apart have let go
+  APART = 0.48, // and this far apart have let go
+  SLACK = 0.008; // a hand in the air is never still: the pointer is drawn along on a string this long (in screen heights)
 
 export class HandPilot {
   /** she has your hand for a mouse right now */
@@ -133,6 +134,7 @@ export class HandPilot {
   private lastClick = { at: -1e9, x: 0, y: 0 };
   private swiped = -1e9;
   private heldBack = -1e9;
+
 
   constructor(public speed: HandSpeed = "normal") {}
 
@@ -298,10 +300,24 @@ export class HandPilot {
     if (c.y < b.y) b.y = c.y;
     else if (c.y > b.y + b.h) b.y = c.y - b.h;
     const x = clamp(this.sx.next((c.x - b.x) / b.w, ms), 0, 1), y = clamp(this.sy.next((c.y - b.y) / b.h, ms), 0, 1);
-    if (Math.hypot(x - this.x, y - this.y) > 0.0006) {
-      this.x = x;
-      this.y = y;
-      out.push({ do: "move", x, y });
+    // A hand held in the air trembles and drifts by a millimetre or two, and the camera's guess at it wobbles
+    // as well. So the pointer is drawn along as if on a short string: it stays where it is until the hand has
+    // really moved, then follows without a jump. At the edges of the screen there is no slack, so every corner
+    // can still be reached.
+    const dx = (x - this.x) * screen, dy = y - this.y, d = Math.hypot(dx, dy);
+    let nx = this.x, ny = this.y;
+    if (d > SLACK) {
+      const k = (d - SLACK) / d;
+      nx += (x - this.x) * k;
+      ny += (y - this.y) * k;
+    }
+    const mx = SLACK / screen;
+    if (x < mx || x > 1 - mx) nx = x;
+    if (y < SLACK || y > 1 - SLACK) ny = y;
+    if (Math.hypot(nx - this.x, ny - this.y) > 0.0004) {
+      this.x = nx;
+      this.y = ny;
+      out.push({ do: "move", x: nx, y: ny });
     }
     return out;
   }

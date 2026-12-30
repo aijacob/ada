@@ -17,6 +17,7 @@ import { runSetup, setupNeeded } from "./app/setup";
 import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { normWords, tidySpeech } from "../../src/voice/words";
+import { alikeSaid, correction, learnFromCorrection } from "../../src/voice/train";
 import { alike } from "../../src/voice/whose";
 import { Stage } from "./figure/stage";
 import { fuzzyName, learnedNames } from "./app/wakename";
@@ -145,6 +146,18 @@ async function voiceSetting(t: string): Promise<boolean> {
   } else if (/^(?:i'?m|i am) (?:back )?(?:at|near) (?:the|my) (?:laptop|computer|desk)$|^(?:i'?m|i am) back$/.test(s) && v.range === "room") {
     patch = { range: "near", loudness: 100 };
     line = "Welcome back. Normal hearing and voice.";
+  }
+  // the talk in the room: on, off, forgotten
+  if (/^(?:join (?:the|our|this) (?:conversation|chat|talk)|listen (?:in|to the room|to us)|you can listen in)$/.test(s)) (patch = { room: true }), (line = app.listener.handsFree ? "All right. I'll keep the last two minutes of talk in mind, and nothing longer. Say my name when you want me." : "All right. That works while I'm listening hands-free, so switch that on too.");
+  else if (/^(?:stop listening (?:in|to the room|to us)|don'?t listen in|leave (?:the|our|this) (?:conversation|chat|talk)|stop joining (?:the|our) conversation)$/.test(s)) (room.clear(), (patch = { room: false }), (line = "Done. I only hear what's said to me again."));
+  else if (/^forget (?:what|everything) you (?:just )?(?:heard|overheard)$/.test(s)) {
+    room.clear();
+    sayAsAda("Forgotten.");
+    return true;
+  } else if (/^(?:train (?:my|your|the) (?:voice|hearing|ears)|(?:start |open |do )?voice training|learn (?:my voice|how i (?:talk|speak))(?: better)?|you (?:keep|always) (?:mis)?hear(?:ing)? me(?: wrong)?)$/.test(s)) {
+    openPanel("settings", "voice");
+    sayAsAda("Voice training is open. Press Start, and read me what's on the screen.");
+    return true;
   }
   if (!patch) return lookByVoice(s);
   try {
@@ -684,7 +697,9 @@ function say(text: string) {
   (window as any).adaDesktop?.orb?.("thinking");
   const last = heardLog[heardLog.length - 1];
   timing = { at: performance.now(), entry: last && last.sent === text ? last : null };
-  app.link.send({ type: "say", text, seen: app.camera.forBrain, camera: app.camera.showing });
+  lastSaid = text;
+  const overheard = room.recent();
+  app.link.send({ type: "say", text, seen: app.camera.forBrain, camera: app.camera.showing, ...(overheard.length ? { room: overheard } : {}) });
 }
 
 function greetAll() {
@@ -1083,8 +1098,10 @@ app.link.on("world", (e) => {
 // a short line from ADA herself ("Say yes again", the round-up, a repeat)
 app.link.on("say", (e) => {
   const c = app.char(e.characterId) ?? app.cast()[0];
-  caption(c?.name ?? "", e.text);
-  (window as any).adaDesktop?.caption?.(e.text);
+  // what is only to be seen (a password she made) is shown and never spoken
+  caption(c?.name ?? "", e.show ? `${e.text} ${e.show}` : e.text);
+  (window as any).adaDesktop?.caption?.(e.show ?? e.text);
+  if (e.show) toast(e.show, "mem");
   if (c) app.speaker.say(c.id, e.text, c.voice);
   wake.lastTalk = Date.now();
 });
@@ -1212,6 +1229,60 @@ app.link.on("ears", (e: any) => {
 app.link.on("heard", (e: any) => app.listener?.heard(e));
 
 /** Something was said and written down: is it for her, and what does it ask? */
+/**
+ * The talk in the room, for "Ada, what do you think?": what was said near her and not to her in the last two
+ * minutes. Only while the user has switched it on; in this window's memory and nowhere else; gone when it is
+ * switched off, when it is used up by time, or when they say "forget what you heard".
+ */
+const room = {
+  lines: [] as { at: number; text: string }[],
+  get on() {
+    return !!(voiceCfg() as any).room && !!app.listener?.handsFree;
+  },
+  hear(text: string, other = false) {
+    if (!this.on) return void (this.lines.length = 0);
+    const t = text.trim();
+    if (t.split(/\s+/).length < 3) return;
+    this.lines.push({ at: Date.now(), text: `${other ? "someone else" : "the user"}: ${t.slice(0, 240)}` });
+    this.trim();
+  },
+  trim() {
+    const since = Date.now() - 120_000;
+    this.lines = this.lines.filter((l) => l.at > since).slice(-24);
+  },
+  recent(): string[] {
+    if (!this.on) return (this.lines.length = 0), [];
+    this.trim();
+    return this.lines.map((l) => l.text);
+  },
+  clear() {
+    this.lines.length = 0;
+  },
+};
+
+/** What was last sent to her, for "no, I said ...". */
+let lastSaid = "";
+/** "No, I said message Gautham": learn the word she got wrong, then do what was meant. */
+async function corrected(t: string): Promise<boolean> {
+  const fix = correction(t);
+  if (!fix || !lastSaid) return false;
+  if (!fix.sure && alikeSaid(fix.meant, lastSaid) < 0.4) return false;
+  const l = learnFromCorrection(lastSaid, fix.meant, normWords(app.config?.voice?.words));
+  if (l.learned.length) {
+    try {
+      const r = await api.put("config", { voice: { ...(app.config?.voice ?? {}), words: l.words } });
+      app.config = r.config;
+      applyVoice();
+      toast(`Learned: ${l.learned.map((w) => w.write).join(", ")}`, "mem");
+      window.dispatchEvent(new Event("ada-words"));
+    } catch {
+      /* what was meant is still done */
+    }
+  }
+  say(fix.meant);
+  return true;
+}
+
 function hearFinal(t: string) {
   if (!t) return;
   if (dictation.on) return dictation.hear(t);
@@ -1220,7 +1291,7 @@ function hearFinal(t: string) {
   const held = /^(?:\w+[,.]?\s+)?(?:stop|cancel|never ?mind|forget it)[.!]*$/i.test(t.trim()) ? (pending.take(), "") : pending.take();
   const heard = held ? `${held} ${t.replace(/^(?:ada|ayda|aida)[,.\s]+/i, "")}` : wake.filter(t);
   noteHeard(t, heard);
-  if (heard === null) return;
+  if (heard === null) return room.hear(t);
   // "stop", "cancel", "never mind": drop everything she's doing, straight away
   if (/^(?:stop|cancel|never ?mind|forget it|that's enough|enough|stop it|stop that|hold on|wait stop|abort)[.!]*$/i.test(heard.trim())) {
     app.speaker.stop();
@@ -1233,7 +1304,7 @@ function hearFinal(t: string) {
   // ends mid-thought ("press tab, then", "open chrome and"): wait a moment for the rest
   if (pending.hold(heard)) return;
   if (dictation.start(heard)) return;
-  void voiceSetting(heard).then((done) => done || say(heard));
+  void corrected(heard).then((done) => done || voiceSetting(heard).then((done2) => done2 || say(heard)));
 }
 
 let listenWas = false;
@@ -1295,6 +1366,7 @@ app.listener = new Listener({
   onOther: (t) => {
     // someone else, or the TV: noted for "What I heard", and nothing more
     noteHeard(t, null, true);
+    room.hear(t, true);
     for (const c of app.cast()) if (app.stage.get(c.id)?.state === "listening" && !app.listener.isLive) app.stage.get(c.id)?.setState("idle");
     trace("voice", `not your voice: ${t}`);
   },
@@ -1316,7 +1388,7 @@ app.listener.ears = {
   },
 };
 // people pause longer when they talk about themselves, and when they dictate
-setInterval(() => app.listener.setSlow(care.open || dictation.on), 400);
+setInterval(() => (app.listener.setSlow(care.open || dictation.on), (app.speaker.gentle = care.open)), 400);
 
 /** Meeting notes: while they run, the ordinary listening rests and ADA is reached by her name through the same microphone. */
 app.meeting = new MeetingNotes({
@@ -1683,5 +1755,13 @@ async function boot() {
   })().catch((e: Error) => ({ same: 0, other: 0, error: e.message }));
   return { ok: score >= 0.6 && voices.same > voices.other + 0.2, voices, local, heard, score, voiceMs: Math.round(t1 - t0), listenMs, isolated: (globalThis as any).crossOriginIsolated === true };
 };
+
+/** For the checks: one sentence in one of her voices, as a microphone would give it (16 kHz), and what she then hears in it. */
+(window as any).__adaClip = async (text: string, voice = "af_heart", speed = 1) => {
+  if (!(await kokoro.ready(180_000))) return new Float32Array(0);
+  const x = await kokoro.speak(text, voice, speed);
+  return x ? resample(x.pcm, x.rate, 16000) : new Float32Array(0);
+};
+(window as any).__adaHearClip = (pcm: Float32Array) => app.listener.transcribePcm(pcm);
 
 void boot();

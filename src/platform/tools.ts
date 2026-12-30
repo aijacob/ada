@@ -184,6 +184,12 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
     description: "One page for the user to take to a doctor's appointment, from their own health log, medicines and moods, saved as a Word document.",
     parameters: { type: "object", properties: { reason: { type: "string", description: "What the appointment is about, in the user's words." } } },
   },
+  add_contact: {
+    name: "add_contact",
+    description:
+      "Save someone to the user's contacts, or add a phone number, an email or a nickname to someone already there, so that messages and mail can go to them by name. Only when the user asks to save, add or remember a contact. Phone numbers with the country code where the user gave one.",
+    parameters: { type: "object", properties: { name: { type: "string" }, phone: { type: "string" }, email: { type: "string" }, nickname: { type: "string", description: "Another name the user calls them by." } }, required: ["name"] },
+  },
   tell_joke: {
     name: "tell_joke",
     description: "A joke, or a line of motivation.",

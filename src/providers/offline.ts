@@ -1,4 +1,5 @@
 import { sayFound } from "../agents/ask.js";
+import { company } from "../cortex/company.js";
 import type { ChatMessage, GenOptions, GenResult, Provider, ToolCall } from "./types.js";
 
 /**
@@ -8,6 +9,8 @@ import type { ChatMessage, GenOptions, GenResult, Provider, ToolCall } from "./t
  * Connect a real model in Settings for open conversation.
  */
 export interface OfflineHint {
+  /** the character's id: ADA and Mint each speak for themselves */
+  id?: string;
   name: string;
   greeting: string;
   traits: string[];
@@ -227,6 +230,9 @@ export class OfflineProvider implements Provider {
 
   private small(said: string, low: string, hint?: OfflineHint): string {
     const seed = said + (hint?.name ?? "");
+    // who she is, what she likes, how she takes a kind or an unkind word: in her own voice
+    const hers = hint ? company(said, { id: hint.id ?? hint.name.toLowerCase(), name: hint.name, traits: hint.traits, memories: hint.memories }) : null;
+    if (hers && !(hint?.firstTurn && /^(hi|hey|hello)\b/.test(low))) return hers;
     if (!said.trim() || /^(hi|hey|hello|yo|salaam|good (morning|evening|afternoon))\b|\bsay (hi|hello)\b/.test(low)) {
       if (hint?.firstTurn) return `[[mood:joy]] ${hint.greeting}`;
       return pick(["[[mood:joy]] Hey again. What's on your mind?", "[[gesture:nod]] Hello. I'm right here.", "[[mood:calm]] Hi. Good to see you."], seed);

@@ -215,3 +215,27 @@ test("hand control, said or typed", () => {
   for (const t of ["what gestures can I use", "how does hand control work", "show me the gestures"]) assert.equal(handAsk(t), "help", t);
   for (const t of ["give me a hand", "remote control", "hand me the controls of the budget", "my hand hurts", "control the lights", "wash my hands with soap"]) assert.equal(handAsk(t), null, t);
 });
+
+test("a trembling hand leaves the pointer alone, and a real move still gets through", () => {
+  // every point the camera gives wobbles a little from picture to picture, and no hand in the air is still
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const shake = (h) => ({ ...h, pts: h.pts.map((v) => v + gauss() * 0.004), world: h.world.map((v) => v + gauss() * 0.003) });
+  const p = new Play("normal");
+  p.begin({}, { x: 0.5, y: 0.5 });
+  const still = p.run(10_000, (u) => shake(hand({ curl: POINT, x: 0.5 + 0.003 * Math.sin(u * 11), y: 0.5 + 0.003 * Math.cos(u * 8) })), { now: { x: 0.5, y: 0.5 } });
+  const moves = still.filter((e) => e.do === "move");
+  let path = 0;
+  for (let i = 1; i < moves.length; i++) path += Math.hypot((moves[i].x - moves[i - 1].x) * 1920, (moves[i].y - moves[i - 1].y) * 1080);
+  assert.ok(path < 300, `the pointer travelled ${Math.round(path)} px in ten seconds of holding still (it was about 1000 before)`);
+  assert.deepEqual(but(still, "move"), [], "and nothing was clicked");
+  // a deliberate move across the screen arrives, and the far edge can still be reached
+  const x0 = p.p.x;
+  p.run(1200, (u) => shake(hand({ curl: POINT, x: 0.5 + 0.12 * u })));
+  assert.ok(p.p.x - x0 > 0.2, "the pointer went with the hand");
+  p.run(1800, (u) => shake(hand({ curl: POINT, x: 0.62 + 0.3 * Math.min(1, u * 1.3) })));
+  assert.ok(p.p.x > 0.99, `all the way to the edge: ${p.p.x}`);
+  // and a click still lands
+  const click = p.run(900, (u) => shake(hand({ curl: POINT, x: 0.92, pinch: u < 0.5 ? Math.min(1, u * 3) : Math.max(0, 1 - (u - 0.5) * 4) })));
+  assert.deepEqual(but(click, "move"), ["down", "up"]);
+});

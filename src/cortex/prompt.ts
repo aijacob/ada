@@ -1,6 +1,7 @@
 import type { ChatMessage } from "../providers/types.js";
 import type { Character, Turn } from "../types.js";
 import { GESTURE_VALUES, LOOK_VALUES } from "./expression.js";
+import { aboutLines, WITH_PEOPLE } from "./company.js";
 
 export interface PromptInput {
   me: Character;
@@ -22,6 +23,8 @@ export function systemPrompt(p: PromptInput): string {
   if (me.persona.traits.length) lines.push(`Personality: ${me.persona.traits.join(", ")}.`);
   lines.push(`Speaking style: ${me.persona.speakingStyle}`);
   if (me.persona.expertise.length) lines.push(`You know most about: ${me.persona.expertise.join(", ")}.`);
+  const about = aboutLines(me.persona.about);
+  if (about) lines.push("", about);
 
   lines.push(
     "",
@@ -39,6 +42,7 @@ export function systemPrompt(p: PromptInput): string {
       "Lines from them appear as \"(Name): ...\". Do not repeat what they already said; build on it, or disagree if you honestly do. Use the handoff tool when someone else is clearly better suited to answer, and consult to quietly ask one of them before you answer.",
     );
   }
+  lines.push("", WITH_PEOPLE);
   if (me.persona.boundaries) lines.push("", `Boundaries: ${me.persona.boundaries}`);
 
   lines.push(

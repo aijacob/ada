@@ -37,6 +37,8 @@ export interface Voice {
   fallback?: string;
   rate: number;
   pitch: number;
+  /** how she paces what she says: steady, lively or warm */
+  manner?: "steady" | "lively" | "warm";
 }
 
 export interface Persona {
@@ -47,6 +49,8 @@ export interface Persona {
   expertise: string[];
   boundaries: string;
   greeting: string;
+  /** small things about her that she can share in conversation: what she likes, how she is */
+  about?: string[];
 }
 
 export interface Character {
@@ -110,7 +114,7 @@ export type CortexEvent =
   | { type: "brain"; turnId: string; characterId: string; label: string; fallbackFrom?: string; reason?: string }
   | { type: "approval"; id: string; characterId: string; title: string; detail: string; always?: boolean; countdown?: number; level?: "normal" | "risky" | "critical"; code?: string; prompt?: string }
   /** A short line from ADA herself: spoken and captioned, not part of the conversation. */
-  | { type: "say"; characterId: string; text: string }
+  | { type: "say"; characterId: string; text: string; /** shown with it and never spoken (a password she made) */ show?: string }
   /**
    * What comes with a reply from the companion: things to tap, the card with the numbers, lines to say in time
    * (an exercise, first aid), a breath to follow, a beat to push to. `open` means she is waiting for an answer, so

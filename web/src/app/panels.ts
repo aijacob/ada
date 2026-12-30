@@ -9,6 +9,8 @@ import { mindPanel } from "./mindpanel";
 import { CAMERA_TABS } from "./camerapanel";
 import { dayPanel, daySettings, follow, homePhoneSettings } from "./daypanels";
 import { voiceIdControl } from "./voiceid";
+import { voiceTrainControl } from "./voicetrain";
+import { normWords } from "../../../src/voice/words";
 import { discordSettings } from "./discordpanel";
 import { carePanel } from "../ollie/carepanel";
 
@@ -149,7 +151,7 @@ const TOOL_LABELS: Record<string, string> = {
   remember: "Remember", recall: "Recall", forget: "Forget", handoff: "Hand off", consult: "Consult others", get_time: "Time",
   find_files: "Find files", list_folder: "List folders", read_file: "Read files", open_file: "Open files", open_app: "Open apps",
   open_url: "Open websites", web_search: "Web search", read_webpage: "Read web pages", calendar: "Calendar", check_email: "Check email",
-  read_email: "Read email", send_email: "Send email", send_whatsapp: "WhatsApp", find_contact: "Contacts", system_info: "System info", get_weather: "Weather",
+  read_email: "Read email", send_email: "Send email", send_whatsapp: "WhatsApp", find_contact: "Contacts", add_contact: "Save a contact", system_info: "System info", get_weather: "Weather",
 };
 
 function studio(tab = "characters") {
@@ -661,6 +663,26 @@ function voiceTab(body: HTMLElement) {
       h("button", { class: "b primary", onclick: () => saveConfig({ elevenlabs: el }) }, "Save"),
     ),
     sec("Whose voice", "Hands-free, she can answer to you alone. This filters out the TV and other people; it's not a lock, because a very similar voice or a recording can pass. How you sound is kept on this computer only.", voiceIdControl(app.listener)),
+    sec(
+      "Voice training",
+      "Read a few sentences aloud and she learns how you say your own names and terms, and tells you how well the microphone hears you. What she learns goes into Your words below, where you can read and change it. The recordings are thrown away at once and nothing leaves this computer. She also learns when you correct her: “No, I said Gautham.”",
+      voiceTrainControl({
+        listener: app.listener,
+        words: () => normWords(app.config.voice?.words),
+        save: async (words) => {
+          const r = await api.put("config", { voice: { ...app.config.voice, words } });
+          app.config = r.config;
+          app.listener.words = normWords(app.config.voice?.words);
+          window.dispatchEvent(new Event("ada-words"));
+        },
+        say: (line) => {
+          const c = app.char("ada") ?? app.cast()[0];
+          if (c) app.speaker.say(c.id, line, c.voice);
+        },
+        // the checks read recordings to her in place of a microphone
+        record: (window as any).__adaTrainRecord,
+      }),
+    ),
     earsSection(),
     wordsSection(),
     handsFreeSection(),
@@ -708,6 +730,13 @@ function wordsSection() {
       h("button", { class: "b small", type: "button", onclick: () => (words.push({ hear: "", write: "" }), draw()) }, icon("plus"), " Add a word"),
     );
   draw();
+  // what she learned in voice training, or from a correction, shows here at once (and Save can't write over it)
+  const fresh = () => {
+    if (!listEl.isConnected) return window.removeEventListener("ada-words", fresh);
+    words.splice(0, words.length, ...clone(app.config.voice?.words ?? []));
+    draw();
+  };
+  window.addEventListener("ada-words", fresh);
   return sec(
     "Your words",
     "Names and terms she mishears. Settings › Troubleshoot shows what she heard. Several spellings can go in one box, separated by commas.",
@@ -752,6 +781,8 @@ function handsFreeSection() {
     h("h4", null, "From across the room"),
     field("Hearing distance", select(v.range === "room" ? "room" : "near", [["near", "At the desk"], ["room", "Across the room (quieter speech counts)"]], (x) => (v.range = x)), "Or just say “Ada, I'm across the room” and “Ada, I'm back at my desk”."),
     h("div", { class: "range" }, h("span", null, "Her voice"), h("input", { type: "range", min: 50, max: 200, step: 25, value: v.loudness, oninput: (e: Event) => { v.loudness = Number((e.target as HTMLInputElement).value); loud.textContent = `${v.loudness}%`; } }), loud),
+    toggle("Join the conversation in the room (hands-free: she keeps the last two minutes of nearby talk in memory only, so “Ada, what do you think?” makes sense)", !!v.room, (x) => (v.room = x)),
+    h("p", { class: "muted" }, "Off unless you switch it on. Nothing overheard is saved or shown; it goes to her brain only together with a request you make to her, and with an online brain that means it is sent there too. Say “Ada, forget what you heard” to clear it, or “stop listening to the room”."),
     toggle("Keep the computer awake while she's listening hands-free (the screen stays on too when she's listening from across the room)", v.keepAwake !== false, (x) => (v.keepAwake = x)),
     toggle("ADA on the desktop (she and her cat live above the taskbar while this window is away)", !!v.buddy.enabled, (x) => (v.buddy.enabled = x)),
     h("h4", null, "Her name, the way you say it"),

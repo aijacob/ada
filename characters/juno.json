@@ -32,7 +32,8 @@
     "voice": "af_bella",
     "rate": 1.06,
     "pitch": 1.2,
-    "fallback": "Karen|Jenny|Google US English|Female"
+    "fallback": "Karen|Jenny|Google US English|Female",
+    "manner": "lively"
   },
   "appearance": {
     "build": "feminine",

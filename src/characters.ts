@@ -48,6 +48,7 @@ export function normalizeCharacter(raw: any, fallbackId?: string): Character {
       expertise: strs(raw?.persona?.expertise, []),
       boundaries: str(raw?.persona?.boundaries, "", 1200),
       greeting: str(raw?.persona?.greeting, "Hello. I'm here.", 400),
+      about: Array.isArray(raw?.persona?.about) ? raw.persona.about.filter((x: unknown) => typeof x === "string" && x.trim()).map((x: string) => x.trim().slice(0, 240)).slice(0, 12) : undefined,
     },
     voice: {
       engine: oneOf(raw?.voice?.engine, ["kokoro", "browser", "openai", "elevenlabs"] as const, "browser"),
@@ -55,6 +56,7 @@ export function normalizeCharacter(raw: any, fallbackId?: string): Character {
       fallback: str(raw?.voice?.fallback, "", 120),
       rate: num(raw?.voice?.rate, 1, 0.5, 2),
       pitch: num(raw?.voice?.pitch, 1, 0, 2),
+      manner: oneOf(raw?.voice?.manner, ["steady", "lively", "warm"] as const, "warm"),
     },
     model:
       raw?.model && typeof raw.model === "object"

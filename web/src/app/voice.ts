@@ -4,6 +4,7 @@ import { store } from "./dom";
 import { kokoro } from "./kokoro";
 import { alike, anyonesWord, needed, type Strictness } from "../../../src/voice/whose";
 import { fixWords, type Word } from "../../../src/voice/words";
+import { delivery, sayItRight, type Manner } from "../../../src/voice/delivery";
 
 /**
  * Voice in and out.
@@ -22,6 +23,8 @@ export interface VoiceSpec {
   fallback?: string;
   rate: number;
   pitch: number;
+  /** how she paces what she says */
+  manner?: Manner;
 }
 
 type Level = (characterId: string, level: number) => void;
@@ -29,6 +32,10 @@ type Level = (characterId: string, level: number) => void;
 interface Item {
   characterId: string;
   text: string;
+  /** the text as she says it aloud ("AED 250" as "250 dirhams") */
+  spoken: string;
+  /** quiet after it, in milliseconds */
+  pause: number;
   spec: VoiceSpec;
   audio?: Promise<AudioBuffer | null>;
   /** the mouth shapes for it, once worked out */
@@ -48,6 +55,9 @@ export class Speaker {
   loudness = 1;
   /** ADA's language ("en", "de", "ar"). The natural voice speaks English only; other languages use a system voice. */
   lang = "en";
+  /** a hard moment (someone is opening up): she speaks slower and leaves more room */
+  gentle = false;
+  private breath = 0;
   onLevel: Level = () => {};
   onStart: (id: string) => void = () => {};
   onEnd: (id: string) => void = () => {};
@@ -81,21 +91,27 @@ export class Speaker {
   say(characterId: string, text: string, spec: VoiceSpec) {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean || /^[.…\s]+$/.test(clean)) return;
-    const item: Item = { characterId, text: clean, spec };
+    // read the way a person would say it, at this character's own pace
+    const spoken = this.lang === "en" ? sayItRight(clean) || clean : clean;
+    const d = delivery(spoken, spec.manner ?? "warm", { gentle: this.gentle });
+    spec = { ...spec, rate: Math.max(0.6, Math.min(1.6, spec.rate * d.rate)) };
+    const item: Item = { characterId, text: clean, spoken, pause: d.pause, spec };
     if (spec.engine === "kokoro" && this.lang !== "en") item.spec = { ...spec, engine: "browser" };
-    if (item.spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(clean, spec);
+    if (item.spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(spoken, spec);
     else if (item.spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
     // every sound of the sentence is found in the audio while the one before it is still playing
     if (this.wantMouth()) {
-      const words = sounds(clean, this.lang);
+      const words = sounds(spoken, this.lang);
       item.mouth = item.audio ? item.audio.then(async (b) => this.exact.get(b!) ?? (b ? byEar(await words, b.getChannelData(0), b.sampleRate) : byClock(await words))).catch(() => null) : words.then((s) => byClock(s)).catch(() => null);
     }
     this.q.push(item);
-    if (!this.playing) void this.next();
+    if (!this.playing && !this.breath) void this.next();
   }
 
   stop() {
     this.q = [];
+    clearTimeout(this.breath);
+    this.breath = 0;
     if ("speechSynthesis" in window) speechSynthesis.cancel();
     try {
       this.source?.stop();
@@ -133,8 +149,14 @@ export class Speaker {
     this.onLevel(item.characterId, 0);
     this.playing = null;
     this.onEnd(item.characterId);
-    if (this.q.length) void this.next();
-    else this.onIdle();
+    // a breath between sentences, as long as this one asks for
+    if (this.q.length) {
+      clearTimeout(this.breath);
+      this.breath = window.setTimeout(() => {
+        this.breath = 0;
+        if (!this.playing) void this.next();
+      }, this.muted ? 0 : item.pause);
+    } else this.onIdle();
   }
 
   private async next() {
@@ -203,7 +225,7 @@ export class Speaker {
 
   private speakBrowser(item: Item) {
     if (!("speechSynthesis" in window)) return this.simulate(item, item.text.length * 60);
-    const u = new SpeechSynthesisUtterance(item.text);
+    const u = new SpeechSynthesisUtterance(item.spoken);
     const v = this.pickVoice(item.spec);
     if (v) u.voice = v;
     u.rate = item.spec.rate;
@@ -217,7 +239,7 @@ export class Speaker {
     u.onboundary = (e) => {
       this.boundaryAt = performance.now();
       if (!track || (e.name && e.name !== "word")) return;
-      const word = (item.text.slice(0, e.charIndex).match(/\S+/g) ?? []).length, i = track.word.findIndex((w) => w >= word);
+      const word = (item.spoken.slice(0, e.charIndex).match(/\S+/g) ?? []).length, i = track.word.findIndex((w) => w >= word);
       if (i >= 0) ahead += track.at[i] - clock();
     };
     u.onend = () => this.finish(item);

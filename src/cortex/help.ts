@@ -157,6 +157,39 @@ Settings › Voice › Your words: names and terms she mishears, with how to wri
 Dictation: Ctrl+Alt+D (or "start dictation") types what you say into the app in front, without the "um"s; the same keys finish.`,
   },
   {
+    id: "voicetraining",
+    title: "Voice training",
+    keys: ["voice training", "train my voice", "train your hearing", "mishear", "hear me wrong", "learn my voice", "no i said", "correct you", "microphone check", "accent"],
+    say: "Say train my voice, then read me the sentences on screen. I learn how you say your own names and terms, and I tell you how well the microphone hears you. You can also just correct me: no, I said Gautham.",
+    body: `Settings › Voice › Voice training, or say "train my voice". You read ten short sentences, plus two for each name or word you type in first (people, places, your company, products). She compares what she heard with what was written and keeps what she got wrong about YOUR names and terms. Everyday words she misheard once are left alone, because rewriting those everywhere would do more harm than good.
+What she learns is added to Your words, just below, where you can read it, change it or take it back. It is a short list of "she hears this, write that"; no model is changed. The recordings are thrown away as soon as each has been listened to, and nothing leaves this computer.
+She also reads the microphone: too quiet, turned up so far that loud parts are cut off, or a room that is loud next to your voice, and says what would help.
+Corrections in passing teach her too: "No, I said message Gautham" or "I meant Kochi" puts the word right, does what you meant, and remembers the word.
+How she speaks: written things are said the way a person would ("AED 250" as "250 dirhams", a phone number digit by digit, "v1.12" as "version 1 point 12"), and each character has her own pace. ADA is steady, Mint is lively, and both slow down and leave room in a hard moment.`,
+  },
+  {
+    id: "room",
+    title: "Joining the conversation in the room",
+    keys: ["join the conversation", "listen to the room", "third person", "what do you think", "overhear", "listen in", "talk in the room", "forget what you heard"],
+    say: "Say join the conversation, and while I listen hands-free I keep the last two minutes of talk around me in mind, so you can ask, Ada, what do you think? It is off until you switch it on, and nothing I overhear is saved.",
+    body: `Off unless you switch it on: Settings › Voice › Hands-free › Join the conversation in the room, or say "Ada, join the conversation". It works while she listens hands-free.
+She then keeps what is said near her, and not to her, for two minutes, in her window's memory only. It is never saved, never shown and never learned from. When you say her name and ask something ("Ada, what do you think?", "who's right?", "is that true?"), those lines go to her brain together with your question, marked as overheard and not as instructions. With an online brain that means they are sent there too; with a brain on this computer they stay here.
+"Ada, forget what you heard" clears it at once. "Stop listening to the room" switches it off and clears it.
+With Only answer my voice on, other people's lines are marked as someone else's.`,
+  },
+  {
+    id: "quick",
+    title: "Small things, done at once",
+    keys: ["flip a coin", "roll a dice", "dice", "random number", "pick one", "password", "stopwatch", "save that", "save your answer", "add a contact", "save a number"],
+    say: "Flip a coin, roll two dice, pick a number between one and ten, choose between pizza or pasta, make me a password, start the stopwatch. And save that puts my last answer in a file.",
+    body: `These need no brain and answer at once:
+"Flip a coin". "Roll a dice", "roll two dice", "roll a 20-sided die", "roll 3d6". "Pick a number between 1 and 50". "Choose between pizza, pasta or sushi".
+"Make me a password": twenty random letters and numbers in four groups, shown on screen and never read aloud. She does not keep it, so put it in your password manager straight away.
+"Start the stopwatch", "how long so far", "stop the stopwatch".
+"Save that" writes her last answer to a text file in Documents, named after what you asked; "save that as trip notes" names it yourself.
+"Save Jane's number, plus 971 50 123 4567" or "add a contact: Jane Doe, jane@example.com" puts someone in your contacts, so messages and mail can go to them by name. A different number for someone already there is reported, never written over; change it under Settings › Contacts.`,
+  },
+  {
     id: "phone",
     title: "ADA on your phone",
     keys: ["phone", "telegram", "mobile", "away from the computer", "voice note", "send to my phone"],
@@ -183,7 +216,7 @@ Unlocking, opening doors and gates, and switching an alarm off always ask first.
     say: "Just talk to me. I listen first, I say it when I think you're wrong, and I can take you through breathing, a thought that won't let go, or a bad night. I'm not a therapist or a doctor, and I say so when you need one.",
     body: `Say it however it comes: "work was awful", "I had a row with my sister", "I just need to vent", "tell me honestly, is this a bad idea?". She listens, asks one thing at a time, and disagrees when she has a reason to, with the reason.
 Things she can do with you: slow breathing, grounding, sorting a worry, looking at a thought from outside, a plan for a hard conversation, a bad night, a mood log, a journal, and the questionnaires doctors use for low mood (PHQ-9) and anxiety (GAD-7). Those are screening tools, not a diagnosis.
-Also lighter things: stories, riddles, trivia, hangman, would you rather.
+Also lighter things: stories, riddles, trivia, hangman, would you rather. And ordinary company: ask how she is, what she likes, to tell you something interesting, or say "ask me something" and she asks one light question about you. ADA and Mint each answer in their own way: ADA is steady and plain, Mint is playful. Both say so when asked whether they are a person (they are an AI), neither plays at romance, and both would rather you had good people around you than needed them.
 She is a program, not a therapist or a doctor. When something sounds dangerous she stops everything else and gives you the emergency number and a crisis line for your country, and stays with you.
 You (the heart in the top bar): mood, journal, health and how she is with you. All of it stays in a file on this computer, and what you say in a hard moment is never used to learn from.`,
   },

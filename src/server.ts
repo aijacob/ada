@@ -1644,6 +1644,8 @@ export function startServer(o: ServerOptions) {
           // one word about their face, only when they chose to share it (Camera › Tell her brain)
           cortex.onFace = EXPRESSIONS.includes(m.seen as Expression) && m.seen !== "neutral" ? (m.seen as Expression) : undefined;
           cortex.camera = m.camera === "hand" || m.camera === "on" ? m.camera : "off";
+          // the talk in the room just before (only when "join the conversation" is on): a few short lines, never kept
+          cortex.room = config.get().voice.room && Array.isArray(m.room) ? m.room.filter((x: unknown) => typeof x === "string" && x.trim()).map((x: string) => x.trim().slice(0, 240)).slice(-24) : [];
           if (typeof m.text === "string") void cortex.handle(meta.sceneId, m.text, emit, typeof m.target === "string" ? m.target : undefined);
           break;
         case "greet":

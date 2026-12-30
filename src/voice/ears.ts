@@ -48,6 +48,8 @@ function library(): string {
 export class Ears {
   status: EarsStatus = { state: "off", text: "" };
   private child: ChildProcess | null = null;
+  /** stop() was called: whatever is still on its way (a download being checked) must not start her ears afterwards */
+  private stopped = false;
   private crashes = 0;
   private getting: AbortController | null = null;
   private seq = 0;
@@ -80,6 +82,7 @@ export class Ears {
   /** Get ready to listen. `fetch` allows the download; without it a missing model only shows as missing. */
   async start(download: boolean): Promise<void> {
     if (this.child || this.getting) return;
+    this.stopped = false;
     if (!library() || !existsSync(this.o.vad)) return this.set("unsupported", "This build can't run the better recogniser.");
     // it needs about 1.2 GB while it listens: leave small computers to the light one
     if (totalmem() < 5.5 * 1024 ** 3) return this.set("unsupported", "This computer has too little memory for the better recogniser.");
@@ -93,6 +96,8 @@ export class Ears {
         return this.set("failed", `Better hearing couldn't be downloaded: ${(e as Error).message}. The one that's built in keeps working.`);
       }
     }
+    // stopped while the last file was being checked: stay off (a process started now would outlive the app)
+    if (this.stopped) return;
     this.spawn();
   }
 
@@ -195,10 +200,12 @@ export class Ears {
       log.warn(`ears stopped (${code}) ${err.trim().split("\n").pop() ?? ""}`);
       if (++this.crashes > 3) return this.set("failed", "The better recogniser won't run on this computer. The built-in one does the listening.");
       this.set("starting", "");
-      setTimeout(() => this.status.state === "starting" && !this.child && this.spawn(), 800 * this.crashes);
+      setTimeout(() => this.status.state === "starting" && !this.child && !this.stopped && this.spawn(), 800 * this.crashes).unref?.();
     });
     child.unref();
     (child.channel as any)?.unref?.();
+    // nor may the pipe that carries its complaints keep the app from closing
+    (child.stderr as any)?.unref?.();
   }
 
   /** One clip, as words. */
@@ -235,6 +242,7 @@ export class Ears {
   }
 
   stop() {
+    this.stopped = true;
     this.getting?.abort();
     this.status = { state: "off", text: "" };
     this.child?.kill();

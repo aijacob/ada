@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -84,6 +84,9 @@ const drawn = [];
 
 before(async () => {
   process.env.ADA_LOG = "error";
+  // the app would fetch its large recogniser by itself here: 670 MB on every run, left behind in the temp folder,
+  // and a run that ended while the download was being checked never finished
+  process.env.ADA_NO_DOWNLOADS = "1";
   data = mkdtempSync(join(tmpdir(), "ada-desktop-"));
   work = join(data, "work");
   mkdirSync(work);
@@ -119,6 +122,8 @@ after(async () => {
   ws?.close();
   await app?.shutdown();
   mock?.close();
+  // something still writes its last lines as the app closes: the folder goes when this process does
+  process.once("exit", () => rmSync(data, { recursive: true, force: true }));
 });
 
 test("keys: shortcuts parse into modifiers and one key", () => {

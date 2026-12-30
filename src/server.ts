@@ -1728,7 +1728,8 @@ export function startServer(o: ServerOptions) {
     broadcastAll({ type: "brain-ready", model: st.model });
   }
   // her better ears: the desktop app gets them by itself (the Store edition once setup has said so); anywhere else, on a click
-  const earsBySelf = () => !!o.desktop && (process.env.ADA_STORE !== "1" || config.get().setupDone);
+  // (the tests say ADA_NO_DOWNLOADS: nothing of 670 MB is fetched behind their back)
+  const earsBySelf = () => !!o.desktop && !process.env.ADA_NO_DOWNLOADS && (process.env.ADA_STORE !== "1" || config.get().setupDone);
   setTimeout(() => startEars(earsBySelf()), o.desktop ? 1200 : 0).unref?.();
   if (o.desktop) setTimeout(() => void setUpLocalBrain().catch((e) => log.warn("local brain setup failed", e.message)), 2500);
 

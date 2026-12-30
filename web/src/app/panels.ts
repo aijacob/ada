@@ -613,7 +613,7 @@ function brainsTab(body: HTMLElement) {
   );
   render();
 }
-const DEFAULT_IDS = new Set(["ollama", "lmstudio", "groq", "openrouter", "together", "mistral", "openai", "anthropic", "browser", "offline"]);
+const DEFAULT_IDS = new Set(["ollama", "lmstudio", "groq", "openrouter", "together", "mistral", "gemini", "deepseek", "vllm", "openai", "anthropic", "browser", "offline"]);
 
 function inWindowSection() {
   const m = app.webllm;
@@ -945,6 +945,27 @@ function process_hint() {
   return app.platform === "win32" ? "C:\\Users\\you\\Projects" : "~/Projects";
 }
 
+/** Which profile Chrome (or Edge, Brave...) opens with, for browsers that have several. */
+function profilesSection() {
+  const box = h("div");
+  void api.get("hands/profiles").then((r: any) => {
+    const by = new Map<string, any[]>();
+    for (const p of r.profiles ?? []) by.set(p.browser, [...(by.get(p.browser) ?? []), p]);
+    const many = [...by].filter(([, l]) => l.length > 1);
+    if (!many.length) return;
+    box.replaceChildren(
+      sec(
+        "Browser profiles",
+        "“Open Chrome” goes straight into this profile. For another one say “open Chrome with my work profile”, or just its name right after.",
+        ...many.map(([b, l]) =>
+          field(b, select(app.config.hands.browserProfile?.[b] ?? "", [["", "The one I used last"], ...l.map((p: any) => [p.dir, p.email ? `${p.name} (${p.email})` : p.name] as [string, string])], (v) => void saveConfig({ hands: { browserProfile: { ...(app.config.hands.browserProfile ?? {}), [b]: v } } }, "Saved."))),
+        ),
+      ),
+    );
+  }, () => {});
+  return box;
+}
+
 function appsTab(body: HTMLElement) {
   const apps: Record<string, string> = clone(app.config.hands.apps);
   const listEl = h("div", { class: "list-scroll" });
@@ -989,6 +1010,7 @@ function appsTab(body: HTMLElement) {
       listEl,
       h("div", { class: "rowx", style: { marginTop: "10px" } }, h("button", { class: "b primary", onclick: () => saveConfig({ hands: { apps } }, "Apps saved.") }, "Save apps")),
     ),
+    profilesSection(),
     sec(
       "Installed on this computer",
       null,

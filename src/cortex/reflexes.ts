@@ -182,7 +182,7 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   if (sw && (/\b(window|app)$/.test(t) || sw[1] in apps)) return [{ name: "switch_to_window", args: { title: sw[1] } }];
 
   // Calendar
-  if (/\b(calendar|schedule|agenda|meetings?|appointments?|events?)\b|\bwhat do i have\b|\bam i free\b|\bwhat's on\b/.test(t) && !/\b(email|mail)\b/.test(t)) {
+  if (/\b(calendar|schedule|agenda|meetings?|appointments?|events?)\b|\bwhat do i have\b|\bam i free\b|\bwhat's on\b(?!.*\b(?:screen|monitor|display)\b)/.test(t) && !/\b(email|mail)\b/.test(t)) {
     const range = /\btomorrow\b/.test(t) ? "tomorrow" : /\b(this|the) week\b|\bweek\b/.test(t) ? "week" : /\bnext\b|\bupcoming\b/.test(t) ? "next" : "today";
     out.push({ name: "calendar", args: { range } });
     return out;

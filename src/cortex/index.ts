@@ -32,6 +32,8 @@ import { extractFacts, insights, naiveSummary, summarize } from "./reflect.js";
 import { reflexes } from "./reflexes.js";
 import { fill, matchCommand } from "./user-commands.js";
 import { askedOutright, CARD, type Now } from "./aboutada.js";
+import { LOOKED, screenAsk } from "./sight.js";
+import { seesImages } from "../providers/types.js";
 import { isTask, JOB } from "./tasks.js";
 import { ownPanel } from "./ownpanels.js";
 import { DoneOnce, Once } from "./once.js";
@@ -575,9 +577,16 @@ export class Cortex {
       const known = cfg.hands.contacts.flatMap((p) => [p.name, ...p.aliases]);
       const which = this.profilesAsked;
       this.profilesAsked = null;
-      const picked = which && which.until > Date.now() && routing.text.split(/\s+/).length <= 7 ? whichProfile(plain(routing.text).replace(/^(?:open(?: up)?|use|the|my|with|go with|choose|pick)\s+/g, "").replace(/^(?:the|my)\s+/, ""), inBrowser(browserProfiles(), which.browser)) : null;
+      const picked = which && which.until > Date.now() && routing.text.split(/\s+/).length <= 7 ? whichProfile(plain(routing.text).replace(/^(?:open(?: up)?|use|the|my|with|go with|choose|pick)\s+/g, "").replace(/^(?:the|my)\s+/, ""), inBrowser(browserProfiles(), which.browser), which.named) : null;
       const day = pass || pick ? null : picked ? { name: "open_browser_profile", args: { profile: picked.email || picked.name, browser: picked.browser } } : this.daily(routing.text, cfg, from) ?? this.everyday(saying(routing.text, { apps: cfg.hands.apps, contacts: known }), cfg);
-      quick: if (day && this.permission(day.name, day.args, cfg) !== "deny") {
+      // about the screen, and the computer is out of reach: say so rather than pretend
+      if (!day && !pass && first && !cfg.hands.enabled && screenAsk(routing.text)) {
+        emit({ type: "route", turnId, speakers: [first], reason: "the screen" });
+        return void this.tell(sceneId, first, turnId, "I can't see it: access to the computer is switched off in my settings, under Hands.", s, emit);
+      }
+      // with a brain, she looks and then puts it into words herself (see `sight` below)
+      const sight = day?.name === "describe_screen" && !!first && !this.brain(castMap.get(first)).offline && this.permission("describe_screen", {}, cfg) !== "deny";
+      quick: if (day && !sight && this.permission(day.name, day.args, cfg) !== "deny") {
         const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
         const me = id ? castMap.get(id) : undefined;
         if (id && me) {
@@ -588,7 +597,7 @@ export class Cortex {
           // the quick way didn't get there, and a brain that can look might: on it goes
           if (!ok && may && day.name === "describe_screen" && !this.brain(me).offline) break quick;
           const say = stripExpressions(speakResult(day.name, result));
-          if (day.name === "open_browser_profile" && /Which one shall I open\?$/.test(result)) this.profilesAsked = { until: Date.now() + 60_000, ...(day.args.browser ? { browser: String(day.args.browser) } : {}) };
+          if (/^open_(?:browser_profile|app)$/.test(day.name) && /(?:Which one shall I open\?|just say its name\.)$/.test(result)) this.profilesAsked = { until: Date.now() + 60_000, ...(day.args.browser || day.name === "open_app" ? { browser: String(day.args.browser ?? day.args.name) } : {}), named: day.name === "open_app" };
           emit({ type: "token", turnId, characterId: id, text: say });
           emit({ type: "reply", turnId, characterId: id, text: say });
           s.turns.push({ id: turnId, speaker: id, text: say, ts: Date.now() });
@@ -727,6 +736,7 @@ export class Cortex {
           turnId,
           utterance: routing.text,
           care: { earlier, pass },
+          sight,
           session: s,
           me,
           cast,
@@ -887,6 +897,8 @@ export class Cortex {
     utterance: string;
     /** what they said before, and an instruction from the companion for this reply */
     care?: { earlier: string[]; pass: string };
+    /** they asked what is on their screen: look before the brain says a word */
+    sight?: boolean;
     session: Session;
     me: Character;
     cast: Character[];
@@ -964,7 +976,8 @@ export class Cortex {
     // many seconds to read on every turn and confuses small models; the set never changes, so
     // its prompt can be reused from turn to turn
     const nextBrain = chain.next();
-    if (nextBrain && nextBrain.kind === "openai" && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(nextBrain.baseUrl) && smallModel(nextBrain.model)) {
+    // (and Groq's free plan takes 8,000 tokens a minute, which her whole toolbox alone would use up)
+    if (nextBrain && nextBrain.kind === "openai" && (/api\.groq\.com/.test(nextBrain.baseUrl) || (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(nextBrain.baseUrl) && smallModel(nextBrain.model)))) {
       // one or two more when her network is sure that's what is being asked for
       const extra = new Set((thought?.tools ?? []).filter((t) => t.p > 0.35 && !LOCAL_TOOLS.has(t.name)).slice(0, 2).map((t) => t.name));
       tools = tools.filter((t) => LOCAL_TOOLS.has(t.name) || t.name.startsWith("mcp__") || extra.has(t.name));
@@ -1039,6 +1052,7 @@ export class Cortex {
     const manual = a.headless || a.care?.pass || care?.safety.active ? "" : aboutHerself(a.utterance, small);
     if (manual) extra.push(manual);
     if (job && tools.length) extra.push(JOB);
+    if (a.sight) extra.push(LOOKED);
     if (a.care?.pass) extra.push(a.care.pass);
     else extra.push(...plan);
     const messages: ChatMessage[] = withContext([{ role: "system", content: system }, ...transcript(s.turns.slice(-cfg.memory.workingTurns), me, castMap)], turnContext({ memories, summary: s.summary, now: new Date(), extra }));
@@ -1067,6 +1081,16 @@ export class Cortex {
     );
     const doneOnce = new DoneOnce();
     let resting = false;
+    if (a.sight) {
+      // a brain that can see gets the picture, any other one the words on it
+      const pick = nextBrain && seesImages(nextBrain.model) ? "look_at_screen" : "describe_screen", id = newId("look_");
+      emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${pick}: they asked what is there` });
+      const { text: seen, images } = takeImages(await this.useTool(pick, {}, ctx, { me, emit, signal, turnId, sceneId: a.sceneId, session: s, cast }).catch((e: Error) => `Couldn't look: ${e.message}`));
+      const result = this.platform?.check.screen(pick, seen, watch) ?? seen;
+      watch?.full(pick, result);
+      emit({ type: "tool", turnId, characterId: me.id, name: pick, args: {}, result: truncate(result, 300), images: images.map((i) => `/api/shot/${i.name}`) });
+      messages.push({ role: "assistant", content: "", toolCalls: [{ id, name: pick, args: {} }] }, { role: "tool", toolCallId: id, name: pick, content: truncate(result, 6000), images: images.length ? images.map(({ mime, data }) => ({ mime, data })) : undefined });
+    }
     const rounds = job || a.headless ? JOB_ROUNDS : MAX_TOOL_ROUNDS;
     for (let round = 0; round < rounds && !signal.aborted; round++) {
       const out = (t: string) => once.push(t);
@@ -1497,7 +1521,13 @@ export class Cortex {
         return `Couldn't do that: ${(e as Error).message}.`;
       }
     }
-    return runHand(name, args, hands);
+    const result = await runHand(name, args, hands);
+    // "always open Chrome with my work profile": kept
+    if (name === "open_browser_profile" && args.always && /^From now on/.test(result)) {
+      const list = browserProfiles(), p = whichProfile(String(args.profile ?? ""), inBrowser(list, args.browser ? String(args.browser) : undefined)) ?? whichProfile(String(args.profile ?? ""), list);
+      if (p) this.config.update({ hands: { ...this.config.get().hands, browserProfile: { ...this.config.get().hands.browserProfile, [p.browser]: p.dir } } });
+    }
+    return result;
   }
 
   /** A step that runs straight away: do it, note it in the activity log and show it. */
@@ -1939,7 +1969,7 @@ export class Cortex {
   /** what was asked last, and when */
   private lastAsk: { text: string; at: number; scene: string } | null = null;
   /** she asked which browser profile: the next words can be just its name */
-  private profilesAsked: { until: number; browser?: string } | null = null;
+  private profilesAsked: { until: number; browser?: string; /** nothing was asked: only a plain name counts */ named?: boolean } | null = null;
   private setRight: { at: number; text: string } | null = null;
   /** Jobs the team is on, newest first. */
   readonly jobs: Job[] = [];

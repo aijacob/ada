@@ -41,7 +41,7 @@ npm start            # opens http://localhost:4317
 ADA works straight away with her built-in offline brain. For real conversation, do any one of these:
 
 - install [Ollama](https://ollama.com) and run `ollama pull qwen2.5:7b` (free, private, on your PC)
-- paste a free [Groq](https://console.groq.com) or [OpenRouter](https://openrouter.ai) key in **Settings → Brains**
+- paste a free [Google Gemini](https://aistudio.google.com/apikey) key in **Settings → Brains** (no card; Google may use free-plan text to improve its products), or one from [OpenRouter](https://openrouter.ai)
 - load an open model into the window itself in **Settings → Brains → Model in this window** (no install, no key)
 
 ### Desktop app for Windows and Mac
@@ -325,8 +325,9 @@ ADA tries a chain of brains top to bottom and falls through to the next one when
 |---|---|
 | Ollama, on this PC | Ollama running (`qwen2.5:7b` by default) |
 | LM Studio, on this PC | LM Studio's server |
-| Groq · Llama 3.3 70B | free key |
-| OpenRouter · DeepSeek | key (many free models) |
+| Google Gemini 3.5 Flash-Lite | free key, no card: the best free one for ADA |
+| OpenRouter, free models | free key, about 50 requests a day |
+| Groq · GPT-OSS 120B | free key, about 100 short requests a day |
 | Together · Qwen, Mistral | key |
 | OpenAI | key |
 | Anthropic · Claude | key |
@@ -353,6 +354,8 @@ Reorder the chain, add any OpenAI-compatible server (vLLM, llama.cpp, a gateway)
 | "Take a screenshot" | saves a PNG to Pictures › ADA Screenshots and shows it |
 | "Open Chrome and start a new tab" | opens the app, looks at the screen, clicks and types |
 | "Open Chrome with my work profile", "which Chrome profiles do I have?" | opens that browser profile (Chrome, Edge, Brave, Vivaldi), or reads them out so you can pick one |
+| "Open Chrome", with several profiles | goes straight into your usual one instead of stopping at "Who's using Chrome?"; then just say another profile's name to switch, or "always open Chrome with my work profile" |
+| "Can you see what's on my screen?" | looks, reads it, and tells you what is there |
 | "Open your settings", "open your voice settings" | opens her own settings at that page; "open Windows settings" opens the computer's |
 | "What can't you do?", "where is my data?", "how do I add a key?" | she answers from her own manual, never from a guess |
 | "Pause the music" / "turn it up" / "next song" | media keys |
@@ -545,7 +548,7 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 | Variable | |
 |---|---|
-| `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TOGETHER_API_KEY`, `MISTRAL_API_KEY` | brain keys |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TOGETHER_API_KEY`, `MISTRAL_API_KEY` | brain keys |
 | `OLLAMA_HOST` | where Ollama runs (default `http://127.0.0.1:11434`) |
 | `ADA_BRAIN` | brain to try first, e.g. `groq` |
 | `ELEVENLABS_API_KEY` | premium voices |

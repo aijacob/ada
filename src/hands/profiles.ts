@@ -67,11 +67,13 @@ export function browserProfiles(platform = process.platform): BrowserProfile[] {
 const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}@. ]+/gu, " ").replace(/\s+/g, " ").trim();
 const ORDINAL: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, to: 2, too: 2, for: 4 };
 
-/** Which profile somebody means by these words: its name, the account, a person, or its number in the list. */
-export function whichProfile(said: string, list: BrowserProfile[]): BrowserProfile | null {
+/** Which profile somebody means by these words: its name, the account, a person, or its number in the list (`named`: only a name will do). */
+export function whichProfile(said: string, list: BrowserProfile[], named = false): BrowserProfile | null {
   const w = flat(said).replace(/^(?:the|my|our|a)\s+/, "").replace(/\s+(?:profile|account|one|user)$/, "").replace(/^(?:profile|account|user)\s+/, "").replace(/^(?:called|named|for|of)\s+/, "").trim();
   if (!w || !list.length) return null;
   const names = (p: BrowserProfile) => [p.name, p.person, p.email, p.email.split("@")[0], ...(/@(?!gmail|outlook|hotmail|yahoo|icloud|live)/.test(p.email) ? [p.email.split("@")[1].split(".")[0]] : [])].map(flat).filter(Boolean);
+  // nobody was asked: a stray word isn't a profile
+  if (named) return list.map((p) => ({ p, s: Math.max(0, ...[p.name, p.person].map(flat).filter((x) => x.length > 2).map((x) => alike(w, x))) })).filter((x) => x.s >= 0.84).sort((a, b) => b.s - a.s)[0]?.p ?? null;
   const same = list.filter((p) => names(p).includes(w));
   if (same.length) return same.find((p) => p.last) ?? same[0];
   if (/^(?:last|usual|normal|main|default|regular)$/.test(w)) return list.find((p) => p.dir === "Default") ?? list.find((p) => p.last) ?? list[0];
@@ -91,17 +93,32 @@ export function profileCommand(p: BrowserProfile | { browser: string; dir: "gues
   const args = [p.dir === "guest" ? "--guest" : `--profile-directory=${p.dir}`, ...(url ? [url] : [])];
   if (platform === "darwin") return ["open", ["-na", b.name, "--args", ...args]];
   const exe = (b.exe[platform] ?? []).find(there);
-  return exe ? [exe, args] : null;
+  if (exe) return [exe, args];
+  // installed somewhere else: Windows knows where, by its short name (only without an address, which "start" could misread)
+  const word = { "Google Chrome": "chrome", "Microsoft Edge": "msedge", "Brave Browser": "brave", Vivaldi: "vivaldi" }[b.name];
+  return platform === "win32" && word && !url ? ["cmd.exe", ["/d", "/c", "start", "", word, ...args]] : null;
 }
 export async function openProfile(p: BrowserProfile | { browser: string; dir: "guest" }, url = ""): Promise<void> {
   const c = profileCommand(p, url);
   if (!c) throw new Error(`I couldn't find where ${p.browser} is installed`);
   await new Promise<void>((ok, fail) => {
     // no shell in between: the folder and the address are handed over as they are
-    const child = spawn(c[0], c[1], { stdio: "ignore", detached: true, windowsHide: false, shell: false });
+    const child = spawn(c[0], c[1], { stdio: "ignore", detached: true, windowsHide: /cmd\.exe$/.test(c[0]), shell: false });
     child.once("error", fail);
     child.once("spawn", () => (child.unref(), ok()));
   });
+}
+
+export const shortName = (browser: string) => browser.replace(/^(?:Google|Microsoft) /, "").replace(/ Browser$/, "");
+/**
+ * Plain "open Chrome", with several profiles: the one chosen for good, else the one used last. Null when
+ * the app isn't a browser, or there is only one profile and nothing to choose.
+ */
+export function usualProfile(app: string, chosen: Record<string, string> = {}, all: BrowserProfile[] = browserProfiles()): BrowserProfile | null {
+  const b = BROWSERS.find((x) => x.re.test(app.toLowerCase()));
+  const list = b ? all.filter((p) => p.browser === b.name) : [];
+  if (!b || list.length < 2) return null;
+  return list.find((p) => p.dir === chosen[b.name]) ?? list.find((p) => p.last) ?? list[0];
 }
 
 /** Two profiles can share a name in different browsers: then the browser is said too. */
@@ -115,21 +132,28 @@ export function listProfiles(list: BrowserProfile[]): string {
   return [...by].map(([b, n]) => `${b}: ${n.join(", ")}`).join(". ");
 }
 
-export interface ProfileAsk { action: "open" | "list"; profile?: string; browser?: string; url?: string }
+export interface ProfileAsk { action: "open" | "list"; /** from now on */ always?: boolean; profile?: string; browser?: string; url?: string }
 const B = "(?:google chrome|chrome|chrome browser|microsoft edge|edge|brave browser|brave|vivaldi|browser)";
 const OPEN = "(?:open(?: up)?|launch|start|run|switch to|change to|go to|use|bring up|show me|get|pull up)";
 /** "Open my work profile in Chrome", said any way round. Null when it isn't about a profile. */
 export function profileAsk(t: string): ProfileAsk | null {
+  const tidy = (s: string) => s.replace(/^(?:the|my|a|our)\s+/, "").replace(/\s+(?:profile|account|user)$/, "").trim();
   const b = (s?: string) => (s && !/^browser$/.test(s) ? { browser: s } : {});
   let m = new RegExp(`^(?:what|which|list|show me|tell me|do i have(?: any)?|how many|read me|name)(?: are| all)?(?: my| the| of my)*\\s*(${B})?(?:'s)? ?profiles(?: (?:do i have|are there|have i got|are set up))?(?: (?:on|in|for|from)(?: (?:my )?(${B}|computer|pc|laptop|this computer))?)?$`).exec(t);
   if (m) return { action: "list", ...b(m[1] ?? m[2]) };
+  // "always open chrome with my work profile", "make old port my default chrome profile", "use the work profile from now on"
+  m = new RegExp(`^(?:always|by default|from now on,?) (?:open|use|start|launch) (?:my |the )?(?:(${B}) (?:with|as|in|using|on) )?(?:the |my )?(.{1,40}?)(?: profile| account)?(?: (?:in|for|on) (${B}))?$`).exec(t);
+  if (m && (m[1] || m[3])) return { action: "open", always: true, profile: tidy(m[2]), ...b(m[1] ?? m[3]) };
+  m = new RegExp(`^(?:make|set|use) (?:the |my )?(.{1,40}?)(?: profile| account)? (?:as )?(?:my |the )?(?:default|main|usual|normal|standard) (?:(${B}) )?(?:profile|account)$`).exec(t);
+  if (m) return { action: "open", always: true, profile: tidy(m[1]), ...b(m[2]) };
+  m = new RegExp(`^(?:set|change) (?:my |the )?(?:default |main )?(?:(${B}) )?(?:default |main )?profile to (?:the |my )?(.{1,40})$`).exec(t);
+  if (m) return { action: "open", always: true, profile: tidy(m[2]), ...b(m[1]) };
   // "open chrome profiles", "open my chrome profiles"
   m = new RegExp(`^${OPEN} (?:my |the |a |all my )?(${B})?(?:'s)? ?profiles?$`).exec(t);
   if (m) return { action: "list", ...b(m[1]) };
   // guest and private ones
   m = new RegExp(`^${OPEN} (?:a |the )?(?:(${B}) (?:as|in|with)(?: a| the)? guest(?: (?:profile|mode|window))?|guest (?:profile|window|mode)(?: (?:in|on|of) (${B}))?|(${B}) guest(?: (?:profile|mode|window))?)$`).exec(t);
   if (m) return { action: "open", profile: "guest", ...b(m[1] ?? m[2] ?? m[3]) };
-  const tidy = (s: string) => s.replace(/^(?:the|my|a|our)\s+/, "").replace(/\s+(?:profile|account|user)$/, "").trim();
   // "open chrome with the work profile", "open chrome as Athul", "open chrome in my old port account"
   m = new RegExp(`^${OPEN} (?:my |the |up )?(${B})(?: (?:and )?(?:with|as|in|on|using|under|for|and (?:go|switch) to|to))+ (?:the |my |a )?(.{1,50}?)( profile| account| user)?(?: selected)?$`).exec(t);
   if (m && (m[3] || new RegExp(`^${OPEN} (?:my |the |up )?${B} as `).test(t))) return { action: "open", profile: tidy(m[2]), ...b(m[1]) };

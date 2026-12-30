@@ -175,8 +175,9 @@ test("look at the screen: no question (seeing isn't acting), the brain sees the 
   // these screen tests count captures exactly, so the always-on look-ahead is switched off for them
   await api("pilot", "PUT", { live: false });
   requests.length = 0;
-  script.push({ tool: "look_at_screen" }, { text: "I can see your screen." });
-  const seen = await say("what's on my screen?", { ok: true, always: true });
+  // she looks before the brain is asked, so its first words can be about what is there
+  script.push({ text: "Your lease is open in Word, on page two." });
+  const seen = await say("can you see whats on the screen", { ok: true, always: true });
   assert.ok(!seen.some((e) => e.type === "approval"), "looking doesn't ask");
   const tool = seen.find((e) => e.type === "tool" && e.name === "look_at_screen");
   assert.match(tool.result, /2×2 image/);
@@ -185,7 +186,8 @@ test("look at the screen: no question (seeing isn't acting), the brain sees the 
   assert.equal(img.status, 200);
   assert.equal(img.headers.get("content-type"), "image/jpeg");
   // the follow-up request carries the picture for a vision model
-  const follow = requests[1].messages;
+  const follow = requests[0].messages;
+  assert.match(JSON.stringify(follow), /Never answer only that you can see it/);
   const pic = follow.find((m) => m.role === "user" && Array.isArray(m.content));
   assert.ok(pic, "image message sent");
   assert.match(pic.content[1].image_url.url, /^data:image\/jpeg;base64,/);

@@ -10,11 +10,13 @@ import { ownPanel } from "../dist/server/cortex/ownpanels.js";
 import { saying, plain } from "../dist/server/cortex/sayings.js";
 import { reflexes } from "../dist/server/cortex/reflexes.js";
 import { DoneOnce, Once, sameThing } from "../dist/server/cortex/once.js";
-import { inBrowser, parseProfiles, profileAsk, profileCommand, whichProfile } from "../dist/server/hands/profiles.js";
+import { inBrowser, parseProfiles, profileAsk, profileCommand, usualProfile, whichProfile } from "../dist/server/hands/profiles.js";
 import { ABOUT, askedOutright } from "../dist/server/cortex/aboutada.js";
 import { aboutHerself, findHelp, HELP, isHelpRequest } from "../dist/server/cortex/help.js";
 import { isEcho } from "../dist/server/voice/echo.js";
 import { modelsFor, taskModelsFor } from "../dist/server/hands/localbrain.js";
+import { sayScreen, screenAsk } from "../dist/server/cortex/sight.js";
+import { ConfigStore } from "../dist/server/config.js";
 import { isTask } from "../dist/server/cortex/tasks.js";
 
 test("her settings are hers, however it is said", () => {
@@ -66,7 +68,9 @@ test("a profile is opened with its folder, with no shell in between", () => {
   assert.deepEqual(args, ["--profile-directory=Default", "https://oldport.ae/"]);
   assert.deepEqual(profileCommand(p, "", "darwin"), ["open", ["-na", "Google Chrome", "--args", "--profile-directory=Default"]]);
   assert.equal(profileCommand(p, 'https://x.com/" --load-extension=evil', "win32", () => true), null);
-  assert.equal(profileCommand(p, "", "win32", () => false), null);
+  // installed somewhere unusual: Windows finds it by its short name, but never with an address on that line
+  assert.deepEqual(profileCommand(p, "", "win32", () => false), ["cmd.exe", ["/d", "/c", "start", "", "chrome", "--profile-directory=Default"]]);
+  assert.equal(profileCommand(p, "https://oldport.ae/?a=1&b=2", "win32", () => false), null);
   assert.equal(inBrowser(parseProfiles("Microsoft Edge", STATE), "chrome").length, 0);
 });
 
@@ -116,11 +120,11 @@ test("she doesn't answer her own voice", () => {
   for (const [t, ms] of [["yes", 200], ["yes open the notes please and call Neha", 900], ["open the notes", 2500], ["what time is it", 400], ["shall I open the notes", 9000], ["stop", 0]]) assert.ok(!isEcho(t, said, ms), t);
 });
 
-const now = { version: "1.12.0", brain: "Groq with llama-3.3-70b-versatile", spare: ["Ollama with qwen3.5"], here: false, ears: "", who: "ADA", data: "/home/x/.ada" };
+const now = { version: "1.12.0", brain: "Google Gemini with gemini-3.5-flash-lite", spare: ["Ollama with qwen3.5"], here: false, ears: "", who: "ADA", data: "/home/x/.ada" };
 test("the usual questions about her are answered at once, from what is true", () => {
   for (const [q, id] of [["who are you", "whatisada"], ["Ada, what does ADA stand for?", "whatisada"], ["who made you?", "maker"], ["are you free", "maker"], ["which model are you using right now", "brains"], ["what version are you", "version"], ["do you work offline?", "offline"], ["where is my data stored", "privacydata"], ["are you always listening to me", "privacydata"], ["what can't you do", "limits"], ["how do I add an API key", "addkey"], ["how do i change your voice", "changevoice"], ["who is Mint", "characters"], ["how do I move the beanbag", "widget"], ["how can i open a chrome profile", "profiles"], ["how do I create a custom command", "teach"], ["can you tell me what your limitations are", null], ["what are your system requirements", "needs"], ["what are your shortcuts", "shortcuts"], ["what can you access on my computer", "hands"], ["tell me about yourself", "whatisada"]])
     assert.equal(askedOutright(q, now)?.id ?? null, id, q);
-  assert.match(askedOutright("what brain are you using", now).say, /Groq/);
+  assert.match(askedOutright("what brain are you using", now).say, /Gemini/);
   assert.match(askedOutright("what version are you", now).say, /1\.12\.0/);
   for (const q of ["who is Marie Curie", "what model is my car", "how do I change my tyre", "how much does a flight cost", "are you hungry", "what can you see"]) assert.equal(askedOutright(q, now), null, q);
 });
@@ -163,4 +167,43 @@ setTimeout(() => { console.log("READY"); require("readline").createInterface({ i
     psHost.kill();
     process.env.PATH = path;
   }
+});
+
+test("plain \"open Chrome\" with several profiles goes straight into one", () => {
+  const p = parseProfiles("Google Chrome", STATE);
+  assert.equal(usualProfile("chrome", {}, p).name, "Old Port", "the one used last");
+  assert.equal(usualProfile("google chrome", { "Google Chrome": "Profile 1" }, p).name, "Work", "or the one chosen for good");
+  assert.equal(usualProfile("chrome", { "Google Chrome": "Profile 77" }, p).name, "Old Port", "a chosen one that is gone");
+  assert.equal(usualProfile("chrome", {}, p.slice(0, 1)), null, "one profile: Chrome opens as ever");
+  assert.equal(usualProfile("notepad", {}, p), null);
+  assert.equal(usualProfile("edge", {}, p), null);
+  for (const [t, name, browser] of [["always open chrome with my work profile", "work", "chrome"], ["make old port my default chrome profile", "old port", "chrome"], ["make old port my default profile", "old port"], ["set my chrome profile to personal", "personal", "chrome"], ["from now on open chrome as work", "work", "chrome"]]) {
+    const a = profileAsk(plain(t));
+    assert.deepEqual([a?.always, a?.profile, a?.browser], [true, name, browser], t);
+  }
+  assert.equal(profileAsk(plain("open chrome with my work profile")).always, undefined);
+  // right after, a name alone is enough; an ordinary sentence isn't taken for one
+  assert.equal(whichProfile("personal", p, true).name, "Personal");
+  assert.equal(whichProfile("old bort", p, true).name, "Old Port");
+  for (const t of ["two", "thanks", "what time is it", "hello", "close it"]) assert.equal(whichProfile(t, p, true), null, t);
+});
+
+test("a question about the screen is known however it is put, and answered with what is there", () => {
+  for (const t of ["can you see whats on the screen", "Can you see what's on the screen?", "can you see what is on my screen", "Ada, can you see my screen", "do you see my screen?", "what's on my screen", "whats on the screen right now", "what do you see", "what can you see on my screen", "look at my screen", "take a look at the screen", "can you look at my screen and tell me what it says", "tell me what's on my screen", "describe my screen", "read the screen", "what am I looking at", "what is happening on my screen", "can you tell me what is on the screen", "are you able to see what's on my screen", "do you know what's on my screen", "check my screen", "can you read what is written on the screen", "what's showing on my screen", "see what is on my screen", "what do you see on the screen right now"])
+    assert.ok(screenAsk(t), t);
+  for (const t of ["can you see me", "take a screenshot", "clean the screen", "what's on tv", "what's on my calendar", "share my screen", "make the screen brighter", "what is on the menu", "can you see the point", "click the button on the screen", "turn off the screen", "what do you think", "record my screen", "look up the weather"]) assert.ok(!screenAsk(t), t);
+  const seen = "In front: Lease 2026.docx - Word\nOpen windows: Lease 2026.docx - Word; Inbox - Gmail - Google Chrome\nIn the front window: Button 'Save'\nWritten on the screen, from the top:\nFile Home\nLease agreement for the third floor\nThe rent is 90,000 a year\n12:40";
+  assert.equal(sayScreen(seen), "You have Lease 2026.docx - Word in front. It says: Lease agreement for the third floor. The rent is 90,000 a year. Also open: Inbox - Gmail - Google Chrome.");
+  assert.match(sayScreen(""), /couldn't read/);
+});
+
+test("a brain whose model was switched off by its maker gets one that works; your own choices stay", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cfg-"));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ brains: [{ id: "groq", kind: "openai", enabled: true, apiKey: "gsk_x", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" }, { id: "openrouter", kind: "openai", enabled: true, apiKey: "sk-or", baseUrl: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-chat" }, { id: "gemini", kind: "openai", enabled: false, apiKey: "", baseUrl: "x", model: "gemini-2.5-flash" }] }));
+  const b = Object.fromEntries(new ConfigStore(dir).get().brains.map((x) => [x.id, x]));
+  assert.equal(b.groq.model, "openai/gpt-oss-120b");
+  assert.equal(b.groq.apiKey, "gsk_x");
+  assert.equal(b.openrouter.model, "deepseek/deepseek-chat", "a model that is paid for is left alone");
+  assert.equal(b.gemini.model, "gemini-3.5-flash-lite");
+  assert.equal(b.gemini.enabled, true);
 });

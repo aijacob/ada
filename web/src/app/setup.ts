@@ -236,7 +236,7 @@ export async function runSetup(ctx: Ctx): Promise<void> {
         edition.store ? tog("Download my private local brain", brainOk, (v) => (brainOk = v)) : null,
         h("div", { class: "setup-meter" }, bar),
         status,
-        h("details", null, h("summary", null, "Add a cloud brain for sharper answers (optional)"), keyField("groq", "Groq key", "Free tier; very fast. console.groq.com"), keyField("openai", "OpenAI key", "platform.openai.com"), keyField("anthropic", "Anthropic key", "console.anthropic.com")),
+        h("details", null, h("summary", null, "Add a cloud brain for sharper answers (optional)"), keyField("gemini", "Google Gemini key", "Free, no card: aistudio.google.com/apikey. The best free one for ADA. Google may use free-plan text to improve its products."), keyField("openrouter", "OpenRouter key", "Free models, about 50 requests a day. openrouter.ai"), keyField("openai", "OpenAI key", "platform.openai.com"), keyField("anthropic", "Anthropic key", "console.anthropic.com")),
       );
     },
     leave: async () => {

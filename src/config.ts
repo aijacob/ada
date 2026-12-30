@@ -224,6 +224,8 @@ export interface AdaConfig {
     whatsapp: { autoSend: boolean };
     /** With no email account connected, emails are sent from a compose window here (ADA presses Send after you approve). */
     composeWith: "gmail" | "outlook" | "app";
+    /** which profile a browser is opened with, when it has several ("Google Chrome": "Profile 2"); else the one used last */
+    browserProfile: Record<string, string>;
     /** Ask before acting. "always" cannot be turned off for sending email. */
     ask: { open: boolean; readFiles: boolean; web: boolean; readMail: boolean; act: boolean };
   };
@@ -314,14 +316,20 @@ function defaultApps(): Record<string, string> {
   return { files: "nautilus", firefox: "firefox", chrome: "google-chrome", "vs code": "code", terminal: "x-terminal-emulator" };
 }
 
+/** Switched off by the company that ran them (Groq: 16 August 2026 for the first two, 17 July and 14 September for the others). */
+const GONE = new Set(["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b", "qwen/qwen3.6-27b", "meta-llama/llama-4-scout-17b-16e-instruct"]);
+/** What earlier versions suggested: nobody chose these. */
+const OLD_DEFAULTS = new Set(["llama-3.3-70b-versatile", "gemini-2.5-flash", "deepseek/deepseek-chat"]);
+
 export const DEFAULT_BRAINS: BrainSpec[] = [
   { id: "ollama", kind: "openai", label: "Ollama (on this PC)", enabled: true, baseUrl: "http://127.0.0.1:11434/v1", apiKey: "", model: "qwen2.5:7b", tools: true, timeout: 30 },
   { id: "lmstudio", kind: "openai", label: "LM Studio (on this PC)", enabled: false, baseUrl: "http://127.0.0.1:1234/v1", apiKey: "", model: "local-model", tools: false, timeout: 30 },
-  { id: "groq", kind: "openai", label: "Groq · Llama 3.3 70B", enabled: true, baseUrl: "https://api.groq.com/openai/v1", apiKey: "", model: "llama-3.3-70b-versatile", tools: true, timeout: 15 },
-  { id: "openrouter", kind: "openai", label: "OpenRouter · DeepSeek", enabled: true, baseUrl: "https://openrouter.ai/api/v1", apiKey: "", model: "deepseek/deepseek-chat", tools: true, timeout: 25 },
+  // the free key that suits her best: room for her long requests, and several hundred answers a day
+  { id: "gemini", kind: "openai", label: "Google Gemini (free key)", enabled: true, baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", apiKey: "", model: "gemini-3.5-flash-lite", tools: true, timeout: 25 },
+  { id: "groq", kind: "openai", label: "Groq · GPT-OSS 120B", enabled: true, baseUrl: "https://api.groq.com/openai/v1", apiKey: "", model: "openai/gpt-oss-120b", tools: true, timeout: 15 },
+  { id: "openrouter", kind: "openai", label: "OpenRouter · free models", enabled: true, baseUrl: "https://openrouter.ai/api/v1", apiKey: "", model: "openrouter/free", tools: true, timeout: 30 },
   { id: "together", kind: "openai", label: "Together · Qwen", enabled: false, baseUrl: "https://api.together.xyz/v1", apiKey: "", model: "Qwen/Qwen2.5-72B-Instruct-Turbo", tools: true, timeout: 20 },
   { id: "mistral", kind: "openai", label: "Mistral", enabled: false, baseUrl: "https://api.mistral.ai/v1", apiKey: "", model: "mistral-small-latest", tools: true, timeout: 20 },
-  { id: "gemini", kind: "openai", label: "Google Gemini", enabled: false, baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", apiKey: "", model: "gemini-2.5-flash", tools: true, timeout: 25 },
   { id: "deepseek", kind: "openai", label: "DeepSeek", enabled: false, baseUrl: "https://api.deepseek.com/v1", apiKey: "", model: "deepseek-chat", tools: true, timeout: 25 },
   { id: "vllm", kind: "openai", label: "vLLM (on this PC or your server)", enabled: false, baseUrl: "http://127.0.0.1:8000/v1", apiKey: "", model: "local-model", tools: true, timeout: 30 },
   { id: "openai", kind: "openai", label: "OpenAI", enabled: true, baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini", tools: true, timeout: 20 },
@@ -347,6 +355,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
     contacts: [],
     whatsapp: { autoSend: false },
     composeWith: "gmail",
+    browserProfile: {},
     // opening apps, files and websites is harmless and easy to undo, so it doesn't ask by default
     // act: ask before every click and key press. Off: ADA clicks and types when you ask her to,
     // and still asks before anything that sends, pays or deletes
@@ -571,7 +580,12 @@ export class ConfigStore {
     const stored = Array.isArray(raw?.brains) ? raw.brains : [];
     const seen = new Set<string>();
     const brains: BrainSpec[] = [];
-    for (const b of stored) {
+    for (const b0 of stored) {
+      const fresh = DEFAULT_BRAINS.find((d) => d.id === b0?.id);
+      // models that were switched off by their maker: a key that worked would fail with them. And a choice that
+      // was never the user's (no key yet) follows the newer default
+      const gone = GONE.has(String(b0?.model)), untouched = !b0?.apiKey && OLD_DEFAULTS.has(String(b0?.model));
+      const b = fresh && (gone || untouched) ? { ...b0, model: fresh.model, label: fresh.label, ...(untouched ? { enabled: fresh.enabled, timeout: fresh.timeout } : {}) } : b0;
       const n = normBrain(b, DEFAULT_BRAINS.find((d) => d.id === b?.id));
       if (n && !seen.has(n.id)) (brains.push(n), seen.add(n.id));
     }
@@ -604,6 +618,7 @@ export class ConfigStore {
       .filter((x) => x && typeof x.url === "string" && /^(https?|webcal):\/\//.test(x.url))
       .map((x) => ({ label: String(x.label || "Calendar").slice(0, 60), url: x.url.replace(/^webcal:/, "https:").slice(0, 600) }))
       .slice(0, 10);
+    c.hands.browserProfile = Object.fromEntries(Object.entries(c.hands.browserProfile ?? {}).filter(([k, v]) => k.length < 40 && /^(?:Default|Profile \d{1,4})$/.test(String(v))));
     if (!["gmail", "outlook", "app"].includes(c.hands.composeWith as string)) c.hands.composeWith = "gmail";
     c.hands.mail = (c.hands.mail as any[]).map(normMail).filter((m): m is MailAccount => !!m).slice(0, 5);
     c.hands.contacts = (c.hands.contacts as any[]).map(normContact).filter((x): x is Contact => !!x).slice(0, 500);

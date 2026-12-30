@@ -1,3 +1,4 @@
+import { sayScreen } from "../cortex/sight.js";
 import { sayFound } from "../agents/ask.js";
 import { company } from "../cortex/company.js";
 import type { ChatMessage, GenOptions, GenResult, Provider, ToolCall } from "./types.js";
@@ -47,10 +48,12 @@ export function speakResult(name: string, result: string): string {
     case "find_files":
       if (!items.length) return `[[mood:curious]] ${result}`;
       return `[[gesture:nod]] Found ${items.length}. The best match is ${items[0].replace(/ at .*$/, "")}. Want me to open it?`;
+    case "describe_screen":
+      return sayScreen(result);
     case "open_file":
     case "open_app":
     case "open_url":
-      return /^Opened/.test(result) ? "[[gesture:nod]] Done. It's open." : result;
+      return /just say its name\.$/.test(result) ? result : /^Opened/.test(result) ? "[[gesture:nod]] Done. It's open." : result;
     case "press_keys":
       return /^Pressed/.test(result) ? "Done." : result.split("\n")[0];
     // these say their first paragraph; the rest is for the screen

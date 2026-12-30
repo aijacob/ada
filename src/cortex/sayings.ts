@@ -1,3 +1,4 @@
+import { screenAsk } from "./sight.js";
 import { profileAsk } from "../hands/profiles.js";
 import { SITES } from "./reflexes.js";
 import { digits, percent } from "./numbers.js";
@@ -58,6 +59,7 @@ function person(s: string, c: SayingContext): string | null {
 }
 
 export function saying(text: string, c: SayingContext): Saying | null {
+  if (screenAsk(text)) return { name: "describe_screen", args: {} };
   const t = plain(text);
   if (!t || t.length > 300) return null;
   return sound(t) ?? screen(t) ?? win(t, c) ?? system(t) ?? play(t) ?? browse(t) ?? people(text, t, c) ?? note(text, t) ?? alarms(t) ?? open(t, c) ?? weather(t);
@@ -343,7 +345,7 @@ function alarms(t: string): Saying | null {
 function open(t: string, c: SayingContext): Saying | null {
   // "open Chrome with my work profile" is not just "open Chrome"
   const p = profileAsk(t.replace(/^(?:can|could|may|let) (?:i|me) (?:have |get )?/, ""));
-  if (p) return { name: "open_browser_profile", args: { ...(p.action === "open" ? { profile: p.profile } : {}), ...(p.browser ? { browser: p.browser } : {}) } };
+  if (p) return { name: "open_browser_profile", args: { ...(p.action === "open" ? { profile: p.profile } : {}), ...(p.browser ? { browser: p.browser } : {}), ...(p.always ? { always: true } : {}) } };
   let m = /^(?:open(?: up)?|launch|start(?: up)?|run|fire up|load(?: up)?|boot up|get)\s+(.{2,60}?)(?: up| open)?$/.exec(t);
   if (m) {
     const what = m[1].replace(/^(?:the|my)\s+/, "");

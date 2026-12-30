@@ -12,7 +12,7 @@ import { readFile } from "node:fs/promises";
 import { transcribe } from "../voice/index.js";
 import { approvalLevel, type Level } from "../cortex/confirm.js";
 import { composeLink, looksLikeCompose, sendKeys } from "./mailsetup.js";
-import { browserProfiles, called, inBrowser, listProfiles, openProfile, whichProfile, type BrowserProfile } from "./profiles.js";
+import { browserProfiles, called, inBrowser, listProfiles, openProfile, shortName, usualProfile, whichProfile, type BrowserProfile } from "./profiles.js";
 import { placeFor } from "./places.js";
 import * as desk from "./desktop.js";
 import { accessRoots, allowed, findFiles, human, listFolder, makeFolder, moveItem, readText, searchRoots, trashItem, writable, writeDocument } from "./files.js";
@@ -52,11 +52,11 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
   open_browser_profile: {
     name: "open_browser_profile",
     description: "Open one of the user's browser profiles (Chrome, Edge, Brave), e.g. their work or personal profile, optionally at a web address. Leave `profile` out to get the list of profiles. Use this, not open_app, whenever a profile or an account of the browser is named.",
-    parameters: { type: "object", properties: { profile: { type: "string", description: "Its name, the account's email, a number, or 'guest'" }, browser: { type: "string", description: "chrome, edge or brave; optional" }, url: { type: "string", description: "Optional: a page to open in it" } } },
+    parameters: { type: "object", properties: { profile: { type: "string", description: "Its name, the account's email, a number, or 'guest'" }, browser: { type: "string", description: "chrome, edge or brave; optional" }, url: { type: "string", description: "Optional: a page to open in it" }, always: { type: "boolean", description: "Use this profile from now on whenever the browser is opened" } } },
   },
   describe_screen: {
     name: "describe_screen",
-    description: "Read what's on the screen as text: the window in front, the other open windows, and the buttons, links and fields visible. Fast, and works with any model; use look_at_screen when you need to see the picture.",
+    description: "Read what's on the screen as text: the window in front, the other open windows, the buttons, links and fields visible, and the words written there. Fast, and works with any model; use look_at_screen when you need to see the picture.",
     parameters: { type: "object", properties: {} },
   },
   open_app: {
@@ -389,14 +389,17 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const p = /^guest\b/i.test(want) ? { browser: here[0].browser, dir: "guest" as const, name: "a guest window" } : whichProfile(want, here) ?? whichProfile(want, all);
         if (!p) return `I couldn't find a profile called "${want}". ${listProfiles(here)}.`;
         const name = p.dir === "guest" ? p.name : called(p as BrowserProfile, here);
+        const short = shortName(p.browser);
+        if (args.always && p.dir !== "guest") return `From now on I open ${short} with your ${name} profile.`;
         await gate(ask.open, "Open a browser profile", `${p.browser}: ${name}`);
         await desk.stepAside();
         await openProfile(p as BrowserProfile, url);
-        return p.dir === "guest" ? `Opened a guest window in ${p.browser}.` : `Opened ${p.browser.replace("Google ", "").replace("Microsoft ", "").replace(" Browser", "")} with the ${name} profile.`;
+        return p.dir === "guest" ? `Opened a guest window in ${p.browser}.` : `Opened ${short} with the ${name} profile.`;
       }
       case "describe_screen": {
-        const t = await desk.screenContext(0, true);
-        return t || "I can't read the screen right now.";
+        // the windows and buttons, and the words that are written there
+        const [t, words] = await Promise.all([desk.screenContext(0, true), desk.screenText()]);
+        return [t, words && `Written on the screen, from the top:\n${words}`].filter(Boolean).join("\n") || "I can't read the screen right now.";
       }
       case "open_app": {
         const want = String(args.name ?? "").toLowerCase().trim();
@@ -415,6 +418,9 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         }
         await gate(ask.open, "Open an app", key);
         await desk.stepAside();
+        // a browser with several profiles stops at "Who's using it?": go straight into the usual one
+        const usual = usualProfile(key, cfg.hands.browserProfile);
+        if (usual && (await openProfile(usual).then(() => true, () => false))) return `Opened ${shortName(usual.browser)} with your ${usual.name} profile. For another one, just say its name.`;
         await launchApp(apps[key]);
         return `Opened ${key}.`;
       }

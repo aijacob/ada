@@ -1794,6 +1794,32 @@ $kinds = @{}; foreach ($e in $all) { $k = $e.Current.ControlType.ProgrammaticNam
   return { targets, from: numbered.from, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window: window + `; native sees ${native}` + (nativeUiaError ? `; native UI Automation: ${nativeUiaError}` : "") };
 }
 
+/** What is written on the main screen, line by line from the top; "" when there is no reader or nothing to read. */
+export async function screenText(limit = 3000): Promise<string> {
+  if (state.pilot.privateApp.trim()) return "";
+  const rows = await Promise.race([screenWords().catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 9000))]);
+  if (!rows) return "";
+  const lines: { y: number; x: number; t: string }[] = [];
+  let now: { y: number; x: number; t: string } | null = null;
+  for (const r of rows) {
+    if (r.trim() === "LINE") {
+      now = null;
+      continue;
+    }
+    const [x, y, , , word] = r.split("\t");
+    if (!word?.trim()) continue;
+    if (!now) lines.push((now = { x: Number(x) || 0, y: Number(y) || 0, t: word.trim() }));
+    else now.t += ` ${word.trim()}`;
+  }
+  const out = lines.filter((l) => /[\p{L}\p{N}]{2}/u.test(l.t)).sort((a, b) => (Math.abs(a.y - b.y) < 8 ? a.x - b.x : a.y - b.y)).map((l) => l.t);
+  let text = "";
+  for (const l of [...new Set(out)]) {
+    if (text.length + l.length > limit) break;
+    text += `${l}\n`;
+  }
+  return text.trim();
+}
+
 /** The words on the main screen ("x\ty\tw\th\tword" rows, "LINE" between lines), or null with no reader. */
 async function screenWords(): Promise<string[] | null> {
   let rows: string[] = [];

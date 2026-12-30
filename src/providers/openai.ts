@@ -86,6 +86,8 @@ export class OpenAIProvider implements Provider {
       }));
 
     if (this.straight) body.reasoning_effort = "none";
+    // online models that think first: briefly, or the answer to "hello" is all thinking and no words
+    else if (/gpt-oss|^gemini-(?:3|4|flash)/i.test(String(body.model))) body.reasoning_effort = "low";
     const send = () => fetch(this.url("/chat/completions"), { method: "POST", headers: this.headers(), body: JSON.stringify(body), signal: opts.signal });
     let res = await send();
     // a server that doesn't know the word gets it without

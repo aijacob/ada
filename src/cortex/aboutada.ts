@@ -74,7 +74,7 @@ Buttons along the top:
     say: "I use a chain of brains: if one is down or slow, the next one answers. Add a key, change the order or switch models in Settings, Brains. Say open your brains and I'll show you.",
     body: `Settings › Brains. She tries the chain from top to bottom; if one is down, slow or out of quota, the next one answers, and an offline brain with fixed abilities always comes last. "Which goes first" chooses between the fastest (brains with a key first) and the order as listed.
 On this computer: Ollama (she installs it and picks a model for this computer by herself), LM Studio, vLLM, or a model inside her own window. A chat model answers small talk; on a computer with enough memory a stronger one is used for tasks with several steps.
-Online, with your own key: Groq, OpenRouter, Together, Mistral, Google Gemini, DeepSeek, OpenAI, Anthropic, or any server that speaks the OpenAI format ("Add a server").
+Online, with your own key: Google Gemini, Groq, OpenRouter, Together, Mistral, DeepSeek, OpenAI, Anthropic, or any server that speaks the OpenAI format ("Add a server").
 To add a key: Settings › Brains, paste it at that brain, press Test, then Save chain. Keys stay on this computer. A key for a fast online brain is the single biggest step up for answers and for longer tasks.
 Studio can give each character a brain of her own.`,
   },
@@ -83,8 +83,26 @@ Studio can give each character a brain of her own.`,
     title: "Adding a key for an online brain",
     keys: ["add a key", "api key", "paste key", "connect openai", "connect groq", "make you smarter"],
     asks: [/^(?:how|where) (?:do|can|could|should) i (?:add|put|enter|set|paste|use|change|get)(?: in)? (?:an? |my |the |your )?(?:api |groq |openai |openrouter |gemini |anthropic |brain )*keys?$/, /^how (?:do|can) i (?:make you|get you to be) (?:smarter|cleverer|faster|better|stronger)$/, /^how (?:do|can) i (?:change|switch|pick|choose|set) (?:your|the) (?:brain|model|ai model|ai)$/],
-    say: "Open Settings, Brains. Paste a key at one of the online brains, press Test, then Save chain. Groq and OpenRouter have free ones, and they make me faster and better at long jobs. Say open your brains to go there.",
-    body: `Settings › Brains: paste the key at that brain, press Test (it says whether it works and lists the models), then Save chain. Free keys: console.groq.com and openrouter.ai. Keys are kept in the data folder on this computer and are never shown again in full.`,
+    say: "Open Settings, Brains. Paste a key at one of the online brains, press Test, then Save chain. Google Gemini has a free one that suits me best, from aistudio.google.com. It makes me faster and better at long jobs. Say open your brains to go there.",
+    body: `Settings › Brains: paste the key at that brain, press Test (it says whether it works and lists the models), then Save chain. Free keys, no card (December 2026): Google Gemini at aistudio.google.com/apikey suits her best, with room for long requests and roughly 500 answers a day; Google may use free-plan text to improve its products. OpenRouter (openrouter.ai) gives about 50 requests a day over several free models. Groq (console.groq.com) gives about 100 a day but takes only short requests; its key also hears speech. With more than one key, the next takes over when one runs out. Keys are kept in the data folder on this computer and are never shown again in full.`,
+  },
+  {
+    id: "connect",
+    title: "What you can connect to her, free",
+    keys: ["connect", "connections", "integrations", "what can i connect", "free", "link my", "plug in", "services", "accounts", "telegram", "home assistant", "hue", "tool server", "mcp", "notion", "obsidian"],
+    asks: [/^what (?:all )?(?:can|could) (?:i|you) (?:connect|link|hook up|plug in|integrate)(?: (?:to|with))?(?: (?:you|to you|with you|ada))?(?: (?:for )?free)?$/, /^what (?:do|can) you (?:connect|integrate|link) (?:to|with)$/],
+    say: "For free: a Google Gemini key for a smarter brain, your email, your calendar, Telegram on your phone, your Discord server, home cameras, Philips Hue lights and Home Assistant. Notes and other apps come in through tool servers, in Settings, Platform.",
+    body: `All free:
+- Brains (Settings › Brains): a Google Gemini key is the best free one; OpenRouter and Groq as spares; Ollama on this computer needs none.
+- Email (Settings › Hands): Gmail, Zoho, iCloud, Yahoo or any account with IMAP, with an app password.
+- Calendar (Settings › Hands): the secret iCal link of Google Calendar, Outlook or iCloud. She reads it.
+- Phone (Settings › Home & phone): a Telegram bot of your own; then she writes to you and answers you there.
+- Discord (Settings › Discord): a bot for your server.
+- Home (Settings › Home & phone): Home Assistant, Philips Hue, ONVIF and RTSP cameras. "Find my devices" looks for them.
+- Coding agents, when they are installed.
+- Notes and documents: Console › Knowledge takes text and Markdown files (notes kept in Obsidian are such files).
+- Tool servers (Settings › Platform): programs that give her new tools, for example Notion, a browser of her own, or files. Take them from their maker's own page; their tools ask before each use.
+Working already with no account: weather, news, web search, earthquakes and storms, planes and satellites, public cameras, medicine information, Wikipedia.`,
   },
   {
     id: "offline",

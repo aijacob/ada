@@ -12,6 +12,7 @@ import { getEvents } from "./hands/calendar.js";
 import { installedApps } from "./hands/apps.js";
 import { listMail } from "./hands/mail.js";
 import { launchApp, openWithSystem } from "./hands/os.js";
+import { browserProfiles } from "./hands/profiles.js";
 import { MemoryStore } from "./memory/store.js";
 import { BrowserBridge } from "./providers/browser.js";
 import { usage, UsageLog } from "./providers/usage.js";
@@ -1428,6 +1429,9 @@ export function startServer(o: ServerOptions) {
     if (area === "hands" && id === "apps" && method === "GET") {
       return send(res, 200, { platform: process.platform, apps: await installedApps(url.searchParams.get("refresh") === "1") });
     }
+
+    // the names of the browser profiles, for choosing the usual one
+    if (area === "hands" && id === "profiles" && method === "GET") return send(res, 200, { profiles: browserProfiles().map(({ browser, dir, name, email }) => ({ browser, dir, name, email })) });
 
     if (area === "hands" && id === "launch" && method === "POST") {
       const b = await json(req);

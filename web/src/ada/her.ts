@@ -693,7 +693,7 @@ export class Her {
     if (so.face && this.facesArt) {
       const fp = (this.facePaint ??= (() => {
         const c = document.createElement("canvas");
-        c.width = c.height = 384;
+        c.width = c.height = 512;
         const q = new Painter(c);
         q.texture(0, this.art as TexImageSource, true);
         q.texture(3, this.facesArt as TexImageSource, true);
@@ -703,7 +703,8 @@ export class Her {
       const onto = mul(move(fp.c.width / 2, fp.c.height / 2), mul(grow(z, z), move(-a168[0], -a168[1])));
       fp.q.begin();
       this.mask.draw(fp.q, this.look, mul(onto, F), 0, 0, 0, z * Math.sqrt(Math.abs(F[0] * F[3] - F[1] * F[2])), 3);
-      if (this.m.glasses) fp.q.add(this.m.glasses.pose([ONE, ONE, ONE]), onto);
+      // glasses are painted on her face only where her body has none of its own
+      if (this.m.glasses && !so.ownGlasses) fp.q.add(this.m.glasses.pose([ONE, ONE, ONE]), onto);
       fp.q.end([]);
       so.setFace(fp.c);
     }

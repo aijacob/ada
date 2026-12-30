@@ -135,6 +135,9 @@ export class Solid {
     const [g, more] = await Promise.all([new GLTFLoader().loadAsync(url), fetch(url.replace(/\.glb$/, ".json")).then((r) => (r.ok ? r.json() : null), () => null)]);
     const so = new Solid(g.scene, paintedTall, paintedHip);
     so.face = more?.face ?? null;
+    so.ownGlasses = more?.glasses === true;
+    // her head as large against her body as it is painted
+    if (typeof more?.head === "number" && more.head > 0.8 && more.head < 1.25) so.part.Head.bone.scale.setScalar(more.head);
     return so;
   }
   /**
@@ -144,6 +147,8 @@ export class Solid {
    */
   /** how much her face is toward the eye: 1 looking at you, 0 in profile. Seen from her side, only the front of her face keeps its painting: what lay round onto her cheek would be seen stretched */
   private faceTurn = { value: 1 };
+  /** whether her body wears glasses of its own (then none are painted on her face) */
+  ownGlasses = false;
   setFace(picture: HTMLCanvasElement) {
     const f = this.face, m = this.mesh?.material as MeshStandardMaterial | undefined;
     if (!f || !m || !this.mesh?.geometry.getAttribute("_face")) return false;
@@ -155,8 +160,8 @@ export class Solid {
         sh.uniforms.faceMap = { value: t };
         sh.uniforms.faceAt = { value: new Vector3(at[0], at[1], scale) };
         sh.uniforms.faceTurn = this.faceTurn;
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float _face;\nuniform vec3 faceAt;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFaceUv = vec2(0.5) + (position.xy - faceAt.xy) * faceAt.z;\nvNz = normal.z;\nvFace = _face * smoothstep(0.02, 0.3, normal.z);");
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D faceMap;\nuniform float faceTurn;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <map_fragment>", "#include <map_fragment>\n{ vec2 q = clamp(vFaceUv, 0.0, 1.0); vec4 fc = texture2D(faceMap, q); float fw = fc.a * smoothstep(0.0, 0.5, vFace) * step(abs(vFaceUv.x - 0.5), 0.5) * step(abs(vFaceUv.y - 0.5), 0.5); fw *= mix(smoothstep(0.45, 0.8, vNz), 1.0, smoothstep(0.45, 0.85, faceTurn)); diffuseColor.rgb = mix(diffuseColor.rgb, fc.rgb, fw); }");
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float _face;\nuniform vec3 faceAt;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFaceUv = vec2(0.5) + (position.xy - faceAt.xy) * faceAt.z;\nvNz = normal.z;\nvFace = _face * smoothstep(0.02, 0.22, normal.z);");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D faceMap;\nuniform float faceTurn;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <map_fragment>", "#include <map_fragment>\n{ vec2 q = clamp(vFaceUv, 0.0, 1.0); vec4 fc = texture2D(faceMap, q); vec2 e = (vFaceUv - 0.5) * 2.0; float fw = fc.a * vFace * (1.0 - smoothstep(0.8, 1.0, length(e * vec2(1.0, 0.96)))); diffuseColor.rgb = mix(diffuseColor.rgb, fc.rgb, fw); }").replace("#include <opaque_fragment>", "// she is painted with her own light and shade: most of what is seen is the painting as it is, the lamps only round her a little\noutgoingLight = mix(outgoingLight, diffuseColor.rgb, 0.7);\n#include <opaque_fragment>");
       };
       m.needsUpdate = true;
     }
@@ -190,8 +195,8 @@ export class Solid {
     this.root = model;
     this.scene.add(model);
     // her paintings carry their own light and shade: here she is lit evenly, with only a little from one side to round her
-    this.scene.add(new HemisphereLight(0xffffff, 0xb9b0c8, 2.75));
-    const sun = new DirectionalLight(0xfff4e6, 0.75);
+    this.scene.add(new HemisphereLight(0xffffff, 0xb4abc4, 2.4));
+    const sun = new DirectionalLight(0xfff4e6, 1.15);
     sun.position.set(-1.2, 2.2, 3);
     this.scene.add(sun);
     model.updateMatrixWorld(true);

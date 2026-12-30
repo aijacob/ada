@@ -2,6 +2,10 @@
 // not answering her own voice, and the questions people ask about her.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { psHost } from "../dist/server/hands/desktop.js";
 import { ownPanel } from "../dist/server/cortex/ownpanels.js";
 import { saying, plain } from "../dist/server/cortex/sayings.js";
 import { reflexes } from "../dist/server/cortex/reflexes.js";
@@ -137,4 +141,26 @@ test("a stronger brain for tasks, where there is room for it", () => {
   assert.ok(modelsFor({ ramGB: 16, vramGB: 0, appleSilicon: false })[0]);
   for (const t of ["find the lease in my documents and email it to Neha", "open notepad and write a shopping list for a barbecue", "go through my unread email and tell me what is urgent", "fill in this form with my details", "look at my screen and click the blue button, then save it"]) assert.ok(isTask(t), t);
   for (const t of ["hello", "how are you today", "what is the capital of France", "thanks", "tell me a joke", "I had a long day and I'm tired"]) assert.ok(!isTask(t), t);
+});
+
+test("a screen helper that is slow to start is waited for, not started over and over", { skip: process.platform === "win32" }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "slow-ps-")), fake = join(dir, "powershell.exe"), path = process.env.PATH;
+  writeFileSync(fake, `#!${process.execPath}
+setTimeout(() => { console.log("READY"); require("readline").createInterface({ input: process.stdin }).on("line", (l) => { const r = JSON.parse(l); console.log(JSON.stringify({ id: r.id, ok: true, out: Buffer.from(r.s, "base64").toString() })); }); }, 1500);
+`);
+  chmodSync(fake, 0o755);
+  process.env.PATH = dir + delimiter + path;
+  const before = psHost.started;
+  try {
+    psHost.warm();
+    // these can't wait that long: they are told so, and the helper goes on starting
+    await assert.rejects(psHost.run("'one'", {}, 200), /still starting/);
+    await assert.rejects(psHost.run("'two'", {}, 200), /still starting/);
+    assert.equal(await psHost.run("'three'", {}, 6000), "'three'");
+    assert.equal(psHost.started - before, 1);
+    assert.equal(psHost.served, 1, "what was given up on is not done late");
+  } finally {
+    psHost.kill();
+    process.env.PATH = path;
+  }
 });

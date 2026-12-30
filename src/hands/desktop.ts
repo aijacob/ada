@@ -252,6 +252,9 @@ class PsHost {
   private seq = 0;
   private waiting = new Map<number, { ok: (s: string) => void; fail: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   private chain: Promise<unknown> = Promise.resolve();
+  /** it has compiled its helpers and listens; on a slow computer, just after sign-in, that can take a minute */
+  ready = false;
+  private onReady: { ok: () => void; fail: (e: Error) => void }[] = [];
   broken = 0;
   started = 0;
   served = 0;
@@ -261,6 +264,8 @@ class PsHost {
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 ${PS_PRELUDE}
+[Console]::Out.WriteLine('READY')
+[Console]::Out.Flush()
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($null -eq $line) { break }
@@ -276,13 +281,26 @@ while ($true) {
     const encoded = Buffer.from(loop, "utf16le").toString("base64");
     const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], { windowsHide: true, shell: false });
     this.started += 1;
+    this.ready = false;
+    this.buf = "";
+    const began = Date.now();
+    // never ready at all: that one is stuck
+    const stuck = setTimeout(() => this.child === child && !this.ready && (psSlow("never got ready"), child.kill()), 150_000);
+    stuck.unref?.();
     child.stdout!.setEncoding("utf8");
     child.stdout!.on("data", (d: string) => {
+      if (this.child !== child) return;
       this.buf += d;
       let i;
       while ((i = this.buf.indexOf("\n")) >= 0) {
         const line = this.buf.slice(0, i).trim();
         this.buf = this.buf.slice(i + 1);
+        if (line === "READY" && !this.ready) {
+          this.ready = true;
+          clearTimeout(stuck);
+          if (Date.now() - began > 8000) psSlow(`took ${Date.now() - began} ms to start`);
+          for (const w of this.onReady.splice(0)) w.ok();
+        }
         if (!line.startsWith("{")) continue;
         try {
           const r = JSON.parse(line);
@@ -305,6 +323,9 @@ while ($true) {
     const gone = () => {
       if (this.child !== child) return;
       this.child = null;
+      this.ready = false;
+      clearTimeout(stuck);
+      for (const w of this.onReady.splice(0)) w.fail(new Error("PowerShell stopped"));
       for (const [, w] of this.waiting) (clearTimeout(w.timer), w.fail(new Error("PowerShell stopped")));
       this.waiting.clear();
     };
@@ -321,13 +342,31 @@ while ($true) {
   }
   static exitHooked = false;
 
+  /** Start it now, so the first request doesn't have to wait. */
+  warm() {
+    if (!this.child) this.start();
+  }
+  /**
+   * Until it listens, for `ms` at most. It is left to finish starting whatever happens: starting over is what
+   * made a slow computer slower. Nothing has been handed to it yet, so nothing is done late by surprise.
+   */
+  private listening(ms: number): Promise<void> {
+    if (this.ready) return Promise.resolve();
+    return new Promise((ok, fail) => {
+      const w = { ok: () => (clearTimeout(t), ok()), fail: (e: Error) => (clearTimeout(t), fail(e)) };
+      const t = setTimeout(() => ((this.onReady = this.onReady.filter((x) => x !== w)), fail(new Error("my screen helper is still starting; try again in a moment"))), Math.max(0, ms));
+      this.onReady.push(w);
+    });
+  }
+
   /** Run one script; one at a time, in order. */
   run(script: string, env: Record<string, string>, timeout = 20000): Promise<string> {
     const asked = Date.now();
-    const next = this.chain.then(
-      () =>
-        new Promise<string>((ok, fail) => {
-          if (!this.child) this.start();
+    const next = this.chain.then(async () => {
+      this.warm();
+      await this.listening(timeout - (Date.now() - asked));
+      return new Promise<string>((ok, fail) => {
+          if (!this.child) return fail(new Error("PowerShell stopped"));
           const id = ++this.seq;
           // exit would end the whole PowerShell; inside one request it means "stop this script"
           const code = script.replace(/\bexit\b/g, "return");
@@ -346,8 +385,8 @@ while ($true) {
           };
           this.waiting.set(id, { ok: done(ok), fail: done(fail), timer });
           this.child!.stdin!.write(JSON.stringify({ id, env, s: Buffer.from(code, "utf8").toString("base64") }) + "\n");
-        }),
-    );
+      });
+    });
     this.chain = next.catch(() => {});
     return next;
   }
@@ -355,6 +394,8 @@ while ($true) {
   kill() {
     const c = this.child;
     this.child = null;
+    this.ready = false;
+    for (const w of this.onReady.splice(0)) w.fail(new Error("PowerShell stopped"));
     try {
       c?.kill();
     } catch {
@@ -413,7 +454,7 @@ export function psRestart() {
 
 /** Start the warm PowerShell early (Windows), so the first action is quick too. */
 export function warmUp() {
-  if (OS === "win32") void ps("'ready'").catch(() => {});
+  if (OS === "win32") psHost.warm();
 }
 
 const PS_PRELUDE = `$ErrorActionPreference = 'Stop'

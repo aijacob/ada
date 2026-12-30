@@ -384,5 +384,20 @@ test("bodies in space: each figure has a model with a skeleton, and a place on i
     const f = JSON.parse(readFileSync(join(root, "web/public", who, "body.json"), "utf8")).face;
     // between her eyes: in the middle, high up, at the front of her head; a painting pixel is about a millimetre there
     assert.ok(Math.abs(f.at[0]) < 0.02 && f.at[1] > 1.2 && f.at[1] < 1.6 && f.at[2] > 0.1 && f.k > 0.0009 && f.k < 0.002);
+    // her painted face is raised to the body's own skin on a gentle curve, never by more than a shade or two
+    assert.ok(Array.isArray(f.curve) && f.curve.length === 3 && f.curve.every((k) => k > 0.6 && k < 1.9), `${who}: ${f.curve}`);
+    // and for when she is seen from the side, her head has the model's own features: a small picture beside the model
+    const more = JSON.parse(readFileSync(join(root, "web/public", who, "body.json"), "utf8"));
+    assert.match(more.side, /^[\w.-]+\.webp$/);
+    const side = readFileSync(join(root, "web/public", who, more.side));
+    assert.equal(side.subarray(0, 4).toString() + side.subarray(8, 12).toString(), "RIFFWEBP");
+    assert.ok(side.length > 20_000 && side.length < 400_000, `${who}: ${side.length}`);
   }
+  // the shader that draws them takes her face from the front and the model's own from the side
+  const solid = readFileSync(join(root, "web/src/ada/solid.ts"), "utf8");
+  assert.match(solid, /fSide = 1\.0 - smoothstep\(0\.42, 0\.66, faceTurn\)/);
+  assert.match(solid, /\(1\.0 - fSide\)/);
+  // Mint's resting face is the soft, closed smile of her sheet
+  assert.ok(FACES.easy && !("as" in FACES.easy));
+  assert.match(readFileSync(join(root, "web/src/ada/duo.ts"), "utf8"), /name: "Mint"[^\n]*\n[^\n]*\n[^\n]*face: "easy"/);
 });

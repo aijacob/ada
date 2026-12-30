@@ -32,6 +32,8 @@ export function parts(f: Face): { top: Mix; lidL: Mix; lidR: Mix; lips: Mix } {
 /** Her faces. */
 export const FACES: Record<string, Face> = {
   calm: { lips: { content: 0.85, smug: 0.15 } },
+  // the face Mint wears when nothing is going on: the soft, closed smile of her sheet
+  easy: { top: "smile", lids: "smile", lips: { content: 0.85, smile: 0.15 }, blush: 0.1 },
   smile: { as: "smile", blush: 0.1 },
   grin: { as: "grin", blush: 0.2 },
   laugh: { as: "laugh", blush: 0.35 },

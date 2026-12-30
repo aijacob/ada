@@ -6,7 +6,7 @@
  * frame: x to her left, y up, z the way she faces) and puts her bones there: the pelvis where it is told, each
  * foot on its mark with the knee finding its place, every other bone turned the shortest way to its direction.
  */
-import { Bone, CanvasTexture, DirectionalLight, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Quaternion, Scene, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, BufferAttribute, type Texture } from "three";
+import { Bone, CanvasTexture, DirectionalLight, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Quaternion, Scene, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, BufferAttribute, DataTexture, TextureLoader, type Texture } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export type V3 = [number, number, number];
@@ -131,11 +131,16 @@ export class Solid {
   /** where her painted face lies on this head: the point between her eyes (as she stands at rest), and metres to a painting pixel there */
   face: { at: V3; k: number; /** the same point on her painting, and how far from it the picture of her face reaches */ p168?: [number, number]; half?: number } | null = null;
   private faceTex: CanvasTexture | null = null;
+  private sideTex: Texture | null = null;
   static async load(url: string, paintedTall: number, paintedHip: number): Promise<Solid> {
     const [g, more] = await Promise.all([new GLTFLoader().loadAsync(url), fetch(url.replace(/\.glb$/, ".json")).then((r) => (r.ok ? r.json() : null), () => null)]);
     const so = new Solid(g.scene, paintedTall, paintedHip);
     so.face = more?.face ?? null;
     so.ownGlasses = more?.glasses === true;
+    // what her head wears when she is seen from the side: the model's own eye, brow and mouth, which go round it
+    if (typeof more?.side === "string" && /^[\w.-]+$/.test(more.side)) {
+      so.sideTex = await new TextureLoader().loadAsync(url.replace(/[^/]+$/, more.side)).then((t) => ((t.flipY = false), (t.colorSpace = SRGBColorSpace), t), () => null);
+    }
     // her head as large against her body as it is painted
     if (typeof more?.head === "number" && more.head > 0.8 && more.head < 1.25) so.part.Head.bone.scale.setScalar(more.head);
     return so;
@@ -161,9 +166,11 @@ export class Solid {
         sh.uniforms.faceAt = { value: new Vector3(at[0], at[1], scale) };
         sh.uniforms.faceTurn = this.faceTurn;
         // her painted face in the colour of this body's own skin
-        sh.uniforms.faceTint = { value: new Vector3(...((f as { tint?: V3 }).tint ?? [1, 1, 1])) };
+        // her painted face is raised to this body's skin on a curve that keeps its light and shade (and never burns out)
+        sh.uniforms.faceCurve = { value: new Vector3(...((f as { curve?: V3 }).curve ?? [1, 1, 1])) };
+        sh.uniforms.sideMap = { value: this.sideTex ?? new DataTexture(new Uint8Array(4), 1, 1) };
         sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float _face;\nuniform vec3 faceAt;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFaceUv = vec2(0.5) + (position.xy - faceAt.xy) * faceAt.z;\nvNz = normal.z;\nvFace = _face * smoothstep(0.02, 0.22, normal.z);");
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D faceMap;\nuniform float faceTurn;\nuniform vec3 faceTint;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <map_fragment>", "#include <map_fragment>\n{ vec2 q = clamp(vFaceUv, 0.0, 1.0); vec4 fc = texture2D(faceMap, q); vec2 e = (vFaceUv - 0.5) * 2.0; float fw = fc.a * vFace * (1.0 - smoothstep(0.8, 1.0, length(e * vec2(1.0, 0.96)))); diffuseColor.rgb = mix(diffuseColor.rgb, min(fc.rgb * faceTint, vec3(1.0)), fw); }").replace("#include <opaque_fragment>", "// she is painted with her own light and shade: most of what is seen is the painting as it is, the lamps only round her a little\noutgoingLight = mix(outgoingLight, diffuseColor.rgb, 0.7);\n#include <opaque_fragment>");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D faceMap;\nuniform sampler2D sideMap;\nuniform float faceTurn;\nuniform vec3 faceCurve;\nvarying vec2 vFaceUv;\nvarying float vFace;\nvarying float vNz;").replace("#include <map_fragment>", "#include <map_fragment>\n// turned away from the eye, her head shows the model's own features; toward it, her painted face\nfloat fSide = 1.0 - smoothstep(0.42, 0.66, faceTurn);\n#ifdef USE_MAP\n{ vec4 sd = texture2D(sideMap, vMapUv); diffuseColor.rgb = mix(diffuseColor.rgb, sd.rgb, sd.a * fSide); }\n#endif\n{ vec2 q = clamp(vFaceUv, 0.0, 1.0); vec4 fc = texture2D(faceMap, q); vec2 e = (vFaceUv - 0.5) * 2.0; float fw = fc.a * vFace * (1.0 - fSide) * (1.0 - smoothstep(0.8, 1.0, length(e * vec2(1.0, 0.96)))); vec3 fs = pow(max(fc.rgb, vec3(0.0)), vec3(1.0 / 2.2)); fs = 1.0 - pow(max(1.0 - fs, vec3(0.0)), faceCurve); diffuseColor.rgb = mix(diffuseColor.rgb, pow(fs, vec3(2.2)), fw); }").replace("#include <opaque_fragment>", "// she is painted with her own light and shade: most of what is seen is the painting as it is, the lamps only round her a little\noutgoingLight = mix(outgoingLight, diffuseColor.rgb, 0.7);\n#include <opaque_fragment>");
       };
       m.needsUpdate = true;
     }

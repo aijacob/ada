@@ -79,7 +79,7 @@ export const PEOPLE: Record<Who, Somebody> = {
   mint: {
     name: "Mint", dir: "mint", build: MINT, pet: "corgi", dances: true, meow: ["Woof!", "Arf!", "Wuff?"],
     hi: ["Hey hey!", "Hi hi.", "Yo!", "What are we playing?", "Up for a dance?"], pat: ["Hehe.", "That's nice.", "Aww.", "My hair!"], poke: ["Boop!", "Hey!", "That tickles.", "Tag, you're it!", "What's up?"], many: ["Okay, okay!", "I'm getting dizzy...", "Stop, haha!"], back: ["Oh, hello!", "There you are!", "Miss me?"],
-    likes: ["console", "uke", "music", "cube", "popcorn", "phone", "drink", "bowl", "tablet", "easy", "lap"], whims: ["dance", "dance", "hips", "hairflip", "wave", "stretch", "peek", "hop", "twirl"], face: "smile",
+    likes: ["console", "uke", "music", "cube", "popcorn", "phone", "drink", "bowl", "tablet", "easy", "lap"], whims: ["dance", "dance", "hips", "hairflip", "wave", "stretch", "peek", "hop", "twirl"], face: "easy",
   },
 };
 type Rest = "stand" | "floor" | "side" | "edge" | "bag";

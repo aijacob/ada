@@ -45,7 +45,7 @@ export function placeFor(spoken: string, platform = process.platform): Place | n
   if (/^(recycle bin|trash|bin)$/.test(s))
     return win ? { label: "Recycle Bin", target: "shell:RecycleBinFolder", kind: "shell" } : mac ? { label: "Trash", target: join(home, ".Trash"), kind: "folder" } : { label: "Trash", target: join(home, ".local", "share", "Trash", "files"), kind: "folder" };
   if (/^(settings|system settings|pc settings|windows settings|preferences|system preferences)$/.test(s))
-    return win ? { label: "Settings", target: "ms-settings:", kind: "link" } : mac ? { label: "System Settings", target: "System Settings", kind: "app" } : null;
+    return win ? { label: "Windows Settings", target: "ms-settings:", kind: "link" } : mac ? { label: "System Settings", target: "System Settings", kind: "app" } : null;
   if (/^(wi-?fi|wifi settings|network|internet settings)$/.test(s)) return win ? { label: "Wi-Fi settings", target: "ms-settings:network-wifi", kind: "link" } : mac ? { label: "Wi-Fi settings", target: "x-apple.systempreferences:com.apple.Network-Settings.extension", kind: "link" } : null;
   if (/^(bluetooth|bluetooth settings)$/.test(s)) return win ? { label: "Bluetooth settings", target: "ms-settings:bluetooth", kind: "link" } : mac ? { label: "Bluetooth settings", target: "x-apple.systempreferences:com.apple.BluetoothSettings", kind: "link" } : null;
   if (/^(display|display settings|screen settings)$/.test(s)) return win ? { label: "Display settings", target: "ms-settings:display", kind: "link" } : mac ? { label: "Display settings", target: "x-apple.systempreferences:com.apple.Displays-Settings.extension", kind: "link" } : null;

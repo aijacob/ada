@@ -296,9 +296,14 @@ export const PLATFORM_TOOLS: Record<string, ToolDef> = {
     description: "Open the full output of a coding agent's job on screen (the latest one if no job id). Use when the user says 'show me that'.",
     parameters: { type: "object", properties: { job: { type: "string" } } },
   },
+  open_ada: {
+    name: "open_ada",
+    description: "Open one of ADA's OWN windows for the user: her settings (brains, voice, hands, apps, contacts, day, home, discord, platform, troubleshoot, about), look (characters, widget, mountains), camera, studio (personality), memory, mind, console (automations, usage, inbox), commands. For the computer's own settings use open_place.",
+    parameters: { type: "object", properties: { page: { type: "string", description: "Which one, e.g. 'settings', 'voice', 'brains', 'camera', 'memory'" } }, required: ["page"] },
+  },
   ada_help: {
     name: "ada_help",
-    description: "Look up how one of ADA's own features works (headset buttons, approvals and codes, language, music ducking, coding agents, desktop buddy, screen control...). Use it when the user asks how to use ADA.",
+    description: "Look something up in ADA's own manual: what she is, what she can and can't do, where each setting is, how any feature works (brains and keys, voice, permissions, privacy, the desktop widget, browser profiles, automations, camera, phone...). Always use it before answering a question about yourself that your notes don't cover.",
     parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
   },
 };

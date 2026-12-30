@@ -82,6 +82,11 @@ export class Speaker {
   get busy() {
     return !!this.playing || this.q.length > 0;
   }
+  /** how long she has been quiet, in milliseconds (0 while she speaks) */
+  private quietAt = -1e9;
+  get quietFor() {
+    return this.busy ? 0 : performance.now() - this.quietAt;
+  }
   /** what she is saying, and just said: to tell her own voice in the microphone from yours */
   private said: string[] = [];
   get saying(): string {
@@ -156,7 +161,10 @@ export class Speaker {
         this.breath = 0;
         if (!this.playing) void this.next();
       }, this.muted ? 0 : item.pause);
-    } else this.onIdle();
+    } else {
+      this.quietAt = performance.now();
+      this.onIdle();
+    }
   }
 
   private async next() {

@@ -17,6 +17,8 @@ export interface DuoSettings {
   home: number;
   /** ADA, Mint or both of them */
   who: Cast;
+  /** where you left the beanbag, 0 left to 1 right; it starts in the corner she lives in */
+  bagAt?: number;
 }
 export const duoSettings = (): DuoSettings => ({ size: 1, cat: true, roam: 1, home: 0.88, who: "ada", ...store.get<Partial<DuoSettings>>("duo", {}) });
 
@@ -37,7 +39,11 @@ export class HomeDuo {
   constructor(private o: { inset: () => number; settings: () => void; desktop?: () => void; ready: () => void; /** the other one is asked for: she comes, here and wherever else they are */ bring?: (who: Cast) => void }) {
     document.addEventListener("pointermove", (e) => this.move(e), { passive: true });
     document.addEventListener("pointerdown", (e) => this.down(e), true);
-    document.addEventListener("pointerup", () => this.duo?.release());
+    const drop = () => (document.body.classList.remove("duo-held"), this.duo?.release());
+    document.addEventListener("pointerup", drop);
+    document.addEventListener("pointercancel", drop);
+    window.addEventListener("blur", drop);
+    document.addEventListener("wheel", (e) => void (this.free(e) && this.duo!.wheel(e.clientX, e.clientY, e.deltaY)), { passive: true });
     document.addEventListener("contextmenu", (e) => this.context(e), true);
   }
   get settings() {
@@ -75,7 +81,9 @@ export class HomeDuo {
           return { floor: innerHeight - 14, left: 14, right, ledge: dock && dock.width > 200 && dock.right < right ? { y: dock.top + 3, left: dock.left + 20, right: dock.right - 20 } : null };
         },
         // each has a beanbag of her own here too: in the corner she lives in
-        bag: () => ({ at: this.s.home > 0.5 ? 0.97 : 0.03, colour: castOf(this.s.who) === "mint" ? "teal" : "violet" }),
+        bag: () => ({ at: this.s.bagAt ?? (this.s.home > 0.5 ? 0.97 : 0.03), colour: castOf(this.s.who) === "mint" ? "teal" : "violet" }),
+        onBag: (at) => ((this.s = { ...this.s, bagAt: at }), store.set("duo", this.s)),
+        onLost: () => setTimeout(() => (this.duo?.destroy(), (this.duo = null), void this.show(this.on)), 1200),
       }, { home: 0.14 });
       for (const d of this.duo.duos) (d as any).onEdge = (e: boolean) => this.host.classList.toggle("over", e);
     } catch (e) {
@@ -155,6 +163,7 @@ export class HomeDuo {
     if (e.button !== 0 || !this.free(e)) return;
     this.duo!.pointer(e.clientX, e.clientY);
     if (this.duo!.press(e.clientX, e.clientY)) {
+      document.body.classList.add("duo-held");
       e.preventDefault();
       e.stopPropagation();
     }

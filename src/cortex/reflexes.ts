@@ -417,7 +417,7 @@ function directControl(t: string): Reflex | null {
 }
 
 /** Steps that can follow one another in one breath. */
-const CHAINABLE = new Set(["press_keys", "type_text", "click_on", "click_number", "show_numbers", "hide_numbers", "scroll", "wait", "open_app", "open_url", "open_place", "switch_to_window", "media_control"]);
+const CHAINABLE = new Set(["press_keys", "type_text", "click_on", "click_number", "show_numbers", "hide_numbers", "scroll", "wait", "open_app", "open_url", "open_place", "open_browser_profile", "switch_to_window", "media_control"]);
 
 /**
  * Several steps in one breath: "press tab, then press enter, then select all",

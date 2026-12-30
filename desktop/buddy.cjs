@@ -1,7 +1,7 @@
 // ADA and Mint on the desktop: they walk along the top of the taskbar with the cat and the corgi, sit, nap and play.
-// They live in a see-through window along the bottom of the screen that lets every click through,
-// except on them. Pick her up and the window grows, so she can be carried anywhere;
-// let go over another screen and she lives there from then on.
+// They live in a see-through window over the desktop that lets every click through, except on them.
+// It keeps its size: growing and shrinking a see-through window is what made them flash.
+// Carry one of them over to another screen and the window comes along; they live there from then on.
 const { BrowserWindow, screen, ipcMain, Menu, dialog, app } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -26,26 +26,40 @@ function area() {
   return d.workArea;
 }
 const size = () => Math.max(0.6, Math.min(1.8, Number(hooks.size?.()) || 1));
-/** the strip along the taskbar, or the whole screen while she is being carried */
+/** everything above the taskbar, two rows short of the top, so it never counts as a full screen */
 function bounds() {
   const wa = area();
-  const h = big ? wa.height : Math.min(wa.height, Math.round(TALL * size() * 1.62) + 70);
-  return { x: wa.x, y: wa.y + wa.height - h, width: wa.width, height: h };
+  return { x: wa.x, y: wa.y + 2, width: wa.width, height: wa.height - 2 };
 }
 function fit() {
   if (!win || win.isDestroyed() || packed) return;
   const b = bounds(), now = win.getBounds();
-  if (b.x !== now.x || b.y !== now.y || b.width !== now.width || b.height !== now.height) win.setBounds(b);
+  // on a screen scaled to 125% or 150% a window comes back a pixel off what was asked for: that is no reason to move it
+  if (["x", "y", "width", "height"].some((k) => Math.abs(b[k] - now[k]) > 2)) win.setBounds(b);
 }
+let fitting = null;
+const fitSoon = () => (clearTimeout(fitting), (fitting = setTimeout(fit, 400)));
 /** Out on the desktop, or out of sight while ADA's own window is in front. */
 let out = true;
+let leaving = null;
+let wanted = null;
 function show(on) {
+  clearTimeout(wanted);
   if (on === out) return;
+  // the focus hops from window to window while you switch: wait until it has settled
+  wanted = setTimeout(() => showNow(on), on ? 260 : 90);
+}
+function showNow(on) {
   out = on;
+  clearTimeout(leaving);
   if (!win || win.isDestroyed() || (!ready && !packed)) return;
   tell("seen", on);
   if (on) win.showInactive();
-  else win.hide();
+  else {
+    if (!packed) win.setIgnoreMouseEvents(true);
+    // they fade away first
+    leaving = setTimeout(() => win && !win.isDestroyed() && !out && win.hide(), packed ? 0 : 320);
+  }
 }
 const tell = (what, v) => win && !win.isDestroyed() && ready && win.webContents.send("buddy", what, v);
 
@@ -103,6 +117,8 @@ function open() {
     maximizable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
+    // a tool window: other programs don't take it for something that covers them, and it isn't in Alt+Tab
+    ...(process.platform === "win32" ? { type: "toolbar" } : {}),
     focusable: false,
     hasShadow: false,
     show: false,
@@ -117,19 +133,27 @@ function open() {
     win.loadFile(path.join(__dirname, "buddy.html"));
     win.webContents.once("did-finish-load", () => ((ready = true), win.webContents.send("buddy", "pack", frames), out && win.showInactive()));
   } else {
+    // kept layered for good: switching that on and off with every touch of the mouse makes Windows redraw it
+    if (process.platform === "win32") win.setOpacity(1);
     win.setIgnoreMouseEvents(true);
+    win.webContents.on("render-process-gone", () => setTimeout(() => win && !win.isDestroyed() && ((ready = false), win.loadURL(hooks.url())), 1500));
     win.loadURL(hooks.url());
     win.webContents.on("did-fail-load", () => setTimeout(() => win && !win.isDestroyed() && win.loadURL(hooks.url()), 3000));
   }
   win.once("closed", () => (win = null));
   clearInterval(timer);
-  // where the mouse is, so she can look at it; and whether the screen changed under her
-  let n = 0;
+  // where the mouse is, so she can look at it
+  let over = 0;
   timer = setInterval(() => {
     if (!win || win.isDestroyed()) return;
-    if (++n % 40 === 0 && !big) fit();
-    if (packed || !ready) return;
+    if (packed || !ready || !out) return;
     const p = screen.getCursorScreenPoint();
+    // carried over to another screen: the window goes there too
+    if (big) {
+      const d = screen.getDisplayNearestPoint(p);
+      over = d.id === displayId ? 0 : over + 1;
+      if (over > 3) (over = 0), (displayId = d.id), fit();
+    }
     if (p.x === last.x && p.y === last.y) return;
     last = p;
     const w = win.getBounds();
@@ -210,17 +234,9 @@ function wire() {
   });
   ipcMain.on("buddy-at", (e, b) => mine(e) && Array.isArray(b) && (at = b));
   // over one of them the mouse is hers; everywhere else it goes to whatever is behind
-  ipcMain.on("buddy-solid", (e, on) => mine(e) && !packed && win.setIgnoreMouseEvents(!on));
-  ipcMain.on("buddy-room", (e, on) => {
-    if (!mine(e) || packed) return;
-    if (!on) {
-      // let go over another screen: that one is home now
-      const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-      if (big && d.id !== displayId) displayId = d.id;
-    }
-    big = !!on;
-    fit();
-  });
+  ipcMain.on("buddy-solid", (e, on) => mine(e) && !packed && win.setIgnoreMouseEvents(!on || !out));
+  ipcMain.on("buddy-room", (e, on) => mine(e) && !packed && (big = !!on));
+  ipcMain.on("buddy-size", (e, v) => mine(e) && Number.isFinite(v) && hooks.setSize?.(Math.min(1.8, Math.max(0.6, v))));
   // a sprite pack moves with its window
   let carry = null;
   ipcMain.on("buddy-drag", (e, phase) => {
@@ -267,13 +283,12 @@ function wire() {
       { label: "Hide from the desktop", click: () => hooks.hide?.() },
     ]).popup({ window: win });
   });
-  screen.on("display-metrics-changed", () => fit());
-  screen.on("display-removed", () => fit());
+  for (const e of ["display-metrics-changed", "display-removed", "display-added"]) screen.on(e, fitSoon);
 }
 
 /** Where she and the cat are on the screen, for whoever compares two looks at it. */
 function boxes() {
-  if (!win || win.isDestroyed() || !win.isVisible()) return [];
+  if (!win || win.isDestroyed() || !out || !win.isVisible()) return [];
   const w = win.getBounds();
   return packed ? [w] : at.map((b) => ({ x: w.x + b.x - 24, y: w.y + b.y - 24, width: b.w + 48, height: b.h + 48 }));
 }

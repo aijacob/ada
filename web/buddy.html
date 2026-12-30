@@ -7,6 +7,8 @@
     <style>
       html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
       .duo { position: fixed; inset: 0; overflow: hidden; }
+      .duo { transition: opacity 0.22s; }
+      .duo.away { opacity: 0; }
       .duo-canvas { position: absolute; left: 0; top: 0; }
       .duo-say { position: absolute; left: 0; top: 0; max-width: 320px; padding: 8px 14px; border-radius: 16px; background: #fff; color: #241638; font-size: 14px; font-weight: 500; line-height: 1.35; width: max-content; opacity: 0; transition: opacity 0.18s; box-shadow: 0 6px 22px rgba(5, 0, 20, 0.3); }
       .duo-say::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 11px; height: 11px; background: inherit; transform: translateX(-50%) rotate(45deg); border-radius: 0 0 3px 0; }
@@ -22,7 +24,7 @@
       .duo-puff svg { display: block; filter: drop-shadow(0 2px 4px rgba(20, 5, 50, 0.35)); }
       @keyframes duo-puff { 0% { opacity: 0; transform: translate(-50%, 0) scale(0.4); } 18% { opacity: 1; transform: translate(calc(-50% + var(--dx) * 0.2), calc(var(--dy) * 0.25)) scale(1.08); } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), var(--dy)) rotate(var(--turn)) scale(0.95); } }
       body.grab { cursor: grab; }
-      body.grab:active { cursor: grabbing; }
+      body.held { cursor: grabbing; }
     </style>
   </head>
   <body>

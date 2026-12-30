@@ -787,6 +787,8 @@ app.whenReady().then(async () => {
     if (page) void shell.openExternal(page).catch(() => {});
   });
   // her name was heard while she was tucked away: appear in the corner, without taking focus
+  // something of hers was asked for ("open your settings"): the full window comes to the front
+  ipcMain.handle("present", () => summon(false));
   ipcMain.handle("wake", () => {
     if (win && !win.isVisible()) {
       // she is out on the desktop: she looks up, and no second ADA appears

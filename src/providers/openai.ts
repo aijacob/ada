@@ -61,6 +61,11 @@ export class OpenAIProvider implements Provider {
     return h;
   }
 
+  /** Models on this computer that would think at length before every word: they are asked to answer straight away. */
+  private get straight() {
+    return /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):11434\b/.test(this.o.baseUrl) && /^(?:ada-(?:brain|tasks)|qwen3\.\d|qwen4)\b/i.test(this.o.model);
+  }
+
   private url(path: string) {
     return this.o.baseUrl.replace(/\/+$/, "") + path;
   }
@@ -80,12 +85,11 @@ export class OpenAIProvider implements Provider {
         function: { name: t.name, description: t.description, parameters: t.parameters },
       }));
 
-    const res = await fetch(this.url("/chat/completions"), {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify(body),
-      signal: opts.signal,
-    });
+    if (this.straight) body.reasoning_effort = "none";
+    const send = () => fetch(this.url("/chat/completions"), { method: "POST", headers: this.headers(), body: JSON.stringify(body), signal: opts.signal });
+    let res = await send();
+    // a server that doesn't know the word gets it without
+    if (res.status === 400 && body.reasoning_effort) (delete body.reasoning_effort, (res = await send()));
     if (!res.ok || !res.body) throw new Error(`model request failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
 
     let text = "";
@@ -142,6 +146,7 @@ export class OpenAIProvider implements Provider {
         messages: toWire(messages, seesImages(opts.model || this.o.model)),
         temperature: opts.temperature ?? 0.3,
         max_tokens: opts.maxTokens ?? 600,
+        ...(this.straight ? { reasoning_effort: "none" } : {}),
       }),
       signal: opts.signal,
     });

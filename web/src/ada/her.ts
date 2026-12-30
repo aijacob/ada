@@ -324,7 +324,6 @@ export class Her {
   private spin = new Spring(0, 70, 15);
   /** the sheet of her painted faces, and the small picture her face is painted on for her body in space */
   facesArt: CanvasImageSource | null = null;
-  private facePaint: { c: HTMLCanvasElement; q: Painter } | null = null;
   /** how much each arm is held before her body: it comes there, and leaves, in a moment */
   private before = [0, 0];
   private beforeBy = 1;
@@ -689,29 +688,11 @@ export class Her {
       if (at_ > this.talk.track.dur + 0.25) this.talk = null;
     }
     this.fingers(dt);
-    // her face: the painted one, with all it does, painted fresh and laid into the skin of her head
-    if (so.face && this.facesArt) {
-      const fp = (this.facePaint ??= (() => {
-        const c = document.createElement("canvas");
-        c.width = c.height = 512;
-        const q = new Painter(c);
-        q.texture(0, this.art as TexImageSource, true);
-        q.texture(3, this.facesArt as TexImageSource, true);
-        return { c, q };
-      })());
-      const F = this.b.fit?.F ?? ONE, half = so.face.half ?? 175, a168 = so.face.p168 ?? [362.3, 274.8], z = fp.c.width / (2 * half);
-      const onto = mul(move(fp.c.width / 2, fp.c.height / 2), mul(grow(z, z), move(-a168[0], -a168[1])));
-      fp.q.begin();
-      this.mask.draw(fp.q, this.look, mul(onto, F), 0, 0, 0, z * Math.sqrt(Math.abs(F[0] * F[3] - F[1] * F[2])), 3);
-      // glasses are painted on her face only where her body has none of its own
-      if (this.m.glasses && !so.ownGlasses) fp.q.add(this.m.glasses.pose([ONE, ONE, ONE]), onto);
-      fp.q.end([]);
-      so.setFace(fp.c);
-    }
     // where drawing her costs much, every other picture of her is kept for two
     const t0 = performance.now(), keep = this.cost > 7 && (this.kept = !this.kept);
     this.beforeBy = dt > 0 ? 1 - Math.exp(-dt / 0.22) : 1;
-    if (!keep) so.pose(this.joints(), dt * (this.cost > 7 ? 2 : 1));
+    // her face is the model's own, and moves like the rest of her
+    if (!keep) so.express(this.look), so.pose(this.joints(), dt * (this.cost > 7 ? 2 : 1));
     // she turns as a body turns: quickly, but through every angle on the way
     if (!this.spun) this.spin.set(this.yaw.x), (this.spun = true);
     this.spin.to(near(this.yaw.x, this.spin.x), dt);

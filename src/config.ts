@@ -196,7 +196,7 @@ export interface AdaConfig {
    * on a laptop's processor takes several seconds a reply); "local" keeps the order as listed.
    * dailyTokenLimit: a daily budget of API tokens for the usage meter (0: no budget).
    */
-  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean; prefer?: "fast" | "local"; dailyTokenLimit?: number };
+  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean; /** a stronger model on this computer for jobs with several steps, where there is room for it */ tasks?: boolean; prefer?: "fast" | "local"; dailyTokenLimit?: number };
   elevenlabs: { apiKey: string };
   memory: {
     enabled: boolean;
@@ -258,7 +258,7 @@ export interface AdaConfig {
  * 3 (1.10): "good morning" gives the real briefing instead of listing what isn't connected.
  */
 export const SETTINGS_VERSION = 3;
-const QUIET_OPEN = ["open_app", "open_url", "open_file", "open_place", "open_folder", "switch_to_window"];
+const QUIET_OPEN = ["open_app", "open_url", "open_file", "open_place", "open_browser_profile", "open_folder", "switch_to_window"];
 
 export type Permission = "ask" | "allow" | "deny";
 

@@ -1,5 +1,6 @@
 import type { ChatMessage } from "../providers/types.js";
 import type { Character, Turn } from "../types.js";
+import { CARD } from "./aboutada.js";
 import { GESTURE_VALUES, LOOK_VALUES } from "./expression.js";
 import { aboutLines, WITH_PEOPLE } from "./company.js";
 
@@ -55,6 +56,8 @@ export function systemPrompt(p: PromptInput): string {
       "The computer: you can work on the user's computer. To do something in an app: open_app or switch_to_window, then look_at_screen to see it, then click_on a labelled button (or click at a position on the screenshot), type_text and press_keys. After each step the result says which window is in front; look again when the screen itself matters, and use wait_for_change rather than a fixed wait while something loads. To show the user something, annotate (circle, box, arrow, note) or point_at. Prefer a direct tool (create_file, draft_email, open_url, send_email) over clicking through an app. take_screenshot is for when the user asks for a screenshot. Never type passwords, card numbers or codes, and never press buy, pay or send in a web page; ask the user to do that.",
     );
   }
+  lines.push("", CARD);
+  lines.push("", "Say each thing once. When you used a tool, don't announce it again afterwards: add only what is new. Never repeat an earlier reply unless you are asked to.");
   lines.push("", "Only say you did something when a tool result shows it was done. If a tool failed, say so plainly.");
   if (p.handoffFrom) lines.push(`${p.handoffFrom.name} just handed the conversation to you: ${p.handoffFrom.reason}`);
   return lines.join("\n");

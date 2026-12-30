@@ -156,6 +156,9 @@ export class Crew {
     this.lead = a.duo;
     return true;
   }
+  wheel(x: number, y: number, by: number): boolean {
+    return this.duos.some((d) => d.wheel(x, y, by));
+  }
   release(): boolean {
     return this.duos.map((d) => d.release()).some(Boolean);
   }

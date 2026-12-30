@@ -58,8 +58,9 @@ export function shell(title: string, tabs: [string, string][], active: string, r
   window.dispatchEvent(new Event("ada-layout"));
 }
 
-export function openPanel(name: string, tab?: string) {
-  if (current === name && panelOpen() && !tab) return closePanel();
+/** `stay`: asked for by voice, so a panel that is open already stays open. */
+export function openPanel(name: string, tab?: string, stay = false) {
+  if (current === name && panelOpen() && !tab) return stay ? undefined : closePanel();
   onClose?.();
   onClose = null;
   current = name;
@@ -597,6 +598,8 @@ function brainsTab(body: HTMLElement) {
       }),
       "A model running on a laptop's processor takes a few seconds to start each reply; one reached with an API key starts in about a second.",
     ),
+    toggle("A stronger model on this computer for tasks", app.config.brain?.tasks !== false, (v) => void saveConfig({ brain: { ...app.config.brain, tasks: v } }, v ? "She'll fetch it if this computer has room for it." : "The quick model does everything.")),
+    h("p", { class: "muted" }, "For jobs with several steps, on computers with 24 GB of memory or more (a 7 GB download, once). Slower than the quick one, and better at finishing."),
     toggle("Keep card numbers, codes, passwords and keys from online brains", app.config.hideSecrets !== false, (v) => void saveConfig({ hideSecrets: v }, v ? "Secrets stay on this computer." : "Online brains see everything you send now.")),
     h("p", { class: "muted" }, "They're swapped for a stand-in before anything is sent, and put back in the answer. A brain on this computer sees the real thing. Pictures of your screen can't be checked this way."),
     listEl,

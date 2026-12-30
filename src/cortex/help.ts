@@ -3,6 +3,8 @@
  * model and no internet. `ada help` prints them; `ada help <question>` finds the best one.
  */
 
+import { ABOUT } from "./aboutada.js";
+
 export interface HelpTopic {
   id: string;
   title: string;
@@ -14,7 +16,7 @@ export interface HelpTopic {
   body: string;
 }
 
-export const HELP: HelpTopic[] = [
+const PAGES: HelpTopic[] = [
   {
     id: "start",
     title: "What ADA can do",
@@ -470,9 +472,12 @@ Modes: background (your pointer stays put), drive (ADA moves the mouse; move you
     title: "Memory and fresh starts",
     keys: ["memory", "remember", "forget", "fresh", "new conversation", "reset", "start over"],
     say: "I remember facts about you across days. The conversation itself starts fresh after twelve hours of quiet; say start over to do it now.",
-    body: `Long-term memory keeps facts and insights (Settings › Memory). The running conversation starts fresh after 12 hours of silence (Settings › Voice › Fresh start after), and "start over" clears it at once; what was learned stays.`,
+    body: `Long-term memory keeps facts and insights (the Memory button at the top, or "open your memory"). The running conversation starts fresh after 12 hours of silence (Settings › Voice › Fresh start after), and "start over" clears it at once; what was learned stays.`,
   },
 ];
+
+/** Every page there is: how things are done, and what she knows about herself. */
+export const HELP: HelpTopic[] = [PAGES[0], ...ABOUT, ...PAGES.slice(1)];
 
 const words = (s: string) =>
   s
@@ -482,19 +487,51 @@ const words = (s: string) =>
     .filter((w) => w.length > 1 && !STOP.has(w));
 const STOP = new Set(["how", "do", "does", "can", "the", "a", "an", "to", "is", "it", "i", "my", "me", "you", "your", "what", "with", "for", "of", "on", "in", "and", "or", "about", "help", "please", "ada"]);
 
+/** How rare a word is among the pages: "reminder" says more than "settings". */
+let rare: Map<string, number> | null = null;
+const weight = (w: string) => {
+  if (!rare) {
+    const seen = new Map<string, number>();
+    for (const t of HELP) for (const x of new Set(words(`${t.title} ${t.keys.join(" ")} ${t.body}`).map(root))) seen.set(x, (seen.get(x) ?? 0) + 1);
+    rare = new Map([...seen].map(([x, n]) => [x, Math.log((HELP.length + 1) / n)]));
+  }
+  return rare.get(root(w)) ?? 0;
+};
+const root = (w: string) => (w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, "") : w);
+
+/** The pages that fit a question, best first, with how well each does. */
+export function rankHelp(question: string): { page: HelpTopic; score: number }[] {
+  const q = ` ${question.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, " ").trim()} `, qw = [...new Set(words(question).map(root))];
+  return HELP.map((page) => {
+    let score = 0;
+    for (const k of page.keys) if (q.includes(` ${k.replace(/[^\p{L}\p{N}']+/gu, " ")} `)) score += 2.4 + 1.2 * k.split(" ").length;
+    const top = new Set(words(`${page.title} ${page.keys.join(" ")}`).map(root)), body = new Set(words(page.body).map(root));
+    for (const w of qw) score += (top.has(w) ? 1 : body.has(w) ? 0.35 : 0) * weight(w);
+    return { page, score };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+}
+
 /** The page that best answers a question, or null. */
 export function findHelp(question: string): HelpTopic | null {
-  const q = question.toLowerCase();
-  const qw = new Set(words(question));
-  let best: { t: HelpTopic; s: number } | null = null;
-  for (const t of HELP) {
-    let s = 0;
-    for (const k of t.keys) if (q.includes(k)) s += 3 + k.split(" ").length;
-    for (const w of words(`${t.title} ${t.keys.join(" ")}`)) if (qw.has(w)) s += 1;
-    if (s > 0 && (!best || s > best.s)) best = { t, s };
-  }
-  if (!best && /^(help|what can you do|what do you do)\b/i.test(question.trim())) return HELP[0];
-  return best?.t ?? null;
+  if (/^(help|what can you do|what do you do)\b[\s.?!]*$/i.test(question.trim())) return HELP[0];
+  const [best] = rankHelp(question);
+  return best && best.score >= 1.2 ? best.page : null;
+}
+
+/**
+ * Is she asked about herself, in whatever words? Then what her pages say about it, for the brain that
+ * answers. `short`: a small brain on this computer gets one page, cut to its first half.
+ */
+export function aboutHerself(text: string, short = false): string {
+  const t = text.toLowerCase();
+  if (t.length > 400) return "";
+  const asks = /\b(?:how|where|what|which|why|can|could|do|does|did|are|is|when|who|will|should|explain|tell|show)\b/.test(t);
+  const her = /\b(?:you|your|yours|yourself|ada|mint|widget|this (?:app|program|assistant|platform|thing|software)|settings?|bean ?bag)\b/.test(t);
+  if (!asks || !(her || /\b(?:how|where) (?:do|can|could|should) i\b/.test(t))) return "";
+  const found = rankHelp(text).filter((x) => x.score >= (her ? 4 : 5.5)).slice(0, short ? 1 : 3);
+  if (!found.length) return "";
+  const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}...` : s);
+  return `From your own manual (this is true; use only what answers the question, in your own words, and say where the setting is):\n${found.map((x) => `[${x.page.title}] ${short ? `${x.page.say} ${cut(x.page.body, 700)}` : cut(x.page.body, 2200)}`).join("\n")}`;
 }
 
 /** Is this utterance a request for ADA's own help (rather than help with something else)? */
@@ -508,7 +545,9 @@ export function isHelpRequest(text: string): string | null {
   if (can && findHelp(can[1])) return can[1];
   if (!m) return null;
   const topic = m[1].replace(/^(the |your |my )/i, "").replace(/ work$/i, "");
-  return findHelp(topic) ? topic : null;
+  const [best] = rankHelp(topic);
+  // "how do I change the font" is a question about whatever is on the screen, not about her
+  return best && best.score >= (/^(?:i|we|you|they|people|one)\b/i.test(topic) ? 7 : 3) ? topic : null;
 }
 
 /** All pages as markdown, for `ada help` and docs/HELP.md. */

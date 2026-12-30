@@ -74,6 +74,8 @@ export function toolsFor(me: Character, onStage: Character[], memoryEnabled: boo
   const names = me.tools.includes("get_time") && !me.tools.includes("get_weather") ? [...me.tools, "get_weather"] : [...me.tools];
   // and whoever can turn the music up can turn the computer's volume to 40
   if (names.includes("media_control") && !names.includes("pc_control")) names.push("pc_control");
+  // and whoever can open Chrome can open it as one of your profiles
+  if (names.includes("open_app") && !names.includes("open_browser_profile")) names.push("open_browser_profile");
   return names
     .filter((t) => (t in HAND_TOOLS ? handsEnabled : true))
     .filter((t) => (t === "handoff" || t === "consult" ? onStage.length > 1 : true))

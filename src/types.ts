@@ -125,6 +125,8 @@ export type CortexEvent =
   | { type: "care"; characterId: string; open: boolean; safety?: boolean; choices?: { label: string; say: string }[]; card?: { place: string; emergency: string; lines: [string, string][]; directory: string }; beats?: { text: string; wait: number }[]; then?: { text: string; choices?: { label: string; say: string }[] }; breathe?: { name: string; in: number; hold: number; out: number; rest: number; seconds: number }; beat?: number }
   /** "Take meeting notes" / "stop the notes": the window with the microphone does it. */
   | { type: "meeting"; action: "start" | "stop" }
+  /** "Open your settings": one of her own panels, opened (or closed) in her window. */
+  | { type: "panel"; characterId: string; panel: string; tab?: string; close?: boolean; say: string }
   | { type: "approval-closed"; id: string; ok: boolean }
   | { type: "done"; turnId: string }
   | { type: "error"; turnId?: string; message: string };

@@ -57,6 +57,8 @@ export interface DuoOptions {
   onDouble?: () => void;
   onDrag?: (on: boolean) => void;
   onPress?: () => void;
+  /** the graphics chip was reset (sleep, a new driver): everything has to be drawn afresh */
+  onLost?: () => void;
   /** where somebody else stands: nobody stops right in front of them */
   others?: () => number[];
 }
@@ -110,6 +112,9 @@ export class Duo {
   readonly me: Somebody;
   readonly canvas = document.createElement("canvas");
   private p: Painter;
+  /** her pet has a small picture of its own, so it can be anywhere she isn't */
+  readonly petCanvas = document.createElement("canvas");
+  private pp: Painter;
   private faceCanvas: HTMLCanvasElement;
   private bubble = document.createElement("div");
   private raf = 0;
@@ -163,8 +168,8 @@ export class Duo {
   private stroke = 0;
   private dpr = 1;
   petOn = true;
-  /** the whole pair is drawn on one small canvas that follows them about */
-  private size = { w: 0, h: 0 };
+  /** each is drawn on a small canvas that follows her, or it, about */
+  private size = { w: 0, h: 0, pw: 0, ph: 0 };
   private dead = false;
   /** her beanbag, when she has one */
   readonly bag: Bag | null = null;
@@ -210,6 +215,8 @@ export class Duo {
   private constructor(private o: DuoOptions, sheet: Sheet, art: HTMLImageElement, faces: HTMLImageElement, net: ArrayBuffer, hand: ArrayBuffer, private moves: Moves, bag: HTMLImageElement | null, private things: HTMLImageElement | null, private dance: Dance | null, private takes: Takes | null = null, looks: Takes | null = null) {
     this.performing = looks && new Performing(looks);
     this.p = new Painter(this.canvas);
+    this.pp = new Painter(this.petCanvas);
+    for (const c of [this.canvas, this.petCanvas]) c.addEventListener("webglcontextlost", () => this.dead || this.o.onLost?.());
     const k = 1.5, fw = Math.ceil(SIDE.box[2] * k) + 8;
     const f = (this.faceCanvas = document.createElement("canvas"));
     f.width = fw + 4 + Math.ceil(CAT_BOX[2] * k);
@@ -226,14 +233,19 @@ export class Duo {
     }
     this.living = this.takes && new Living(this.takes);
     this.cat = this.me.pet === "corgi" ? new Corgi(sheet) : new Cat(sheet, g, k, fw + 4);
-    this.cat.painter = this.p;
+    this.cat.painter = this.pp;
+    this.pp.texture(0, art, true);
+    this.pp.texture(1, f, true);
     this.p.texture(0, art, true);
     this.p.texture(1, f, true);
     this.p.texture(3, faces, true);
-    this.canvas.className = "duo-canvas";
-    this.canvas.setAttribute("aria-hidden", "true");
+    for (const c of [this.canvas, this.petCanvas]) (c.className = "duo-canvas"), c.setAttribute("aria-hidden", "true");
+    // who is in front of whom is settled in here and nowhere else
+    o.host.style.isolation = "isolate";
+    this.canvas.style.zIndex = "3";
     this.bubble.className = "duo-say";
-    o.host.append(this.canvas, this.bubble);
+    o.host.append(this.canvas, this.petCanvas, this.bubble);
+    this.bubble.style.zIndex = "9";
     if (things) this.p.texture(2, things, true);
     if (bag) {
       this.bag = new Bag(o.host, bag, this.canvas);
@@ -257,14 +269,16 @@ export class Duo {
     return this.o.tall();
   }
   private resize() {
-    const H = this.H, dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.ceil(H * 2.7), h = Math.ceil(H * 1.62);
+    const H = this.H, dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.ceil(H * 2), h = Math.ceil(H * 1.62), pw = Math.ceil(H * 1.3), ph = Math.ceil(H * 0.9);
     if (w === this.size.w && h === this.size.h && dpr === this.dpr) return;
-    this.size = { w, h };
+    this.size = { w, h, pw, ph };
     this.dpr = dpr;
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
+    for (const [c, x, y] of [[this.canvas, w, h], [this.petCanvas, pw, ph]] as [HTMLCanvasElement, number, number][]) {
+      c.width = Math.round(x * dpr);
+      c.height = Math.round(y * dpr);
+      c.style.width = `${x}px`;
+      c.style.height = `${y}px`;
+    }
   }
 
   /* ---------------- what others tell her ---------------- */
@@ -532,24 +546,45 @@ export class Duo {
     // she lands a moment after she lets go
     setTimeout(() => this.rest === "bag" && (this.bag?.thump(2.6), (this.her.ruffle = -1.2), this.her.wind.gust = 0.3), 300);
   }
-  private bagHeld: { dx: number; moved: boolean; x0: number } | null = null;
+  private bagHeld: { dx: number; dy: number; moved: boolean; x0: number; y0: number } | null = null;
+  /** the beanbag through the air: how high it is, and how fast it goes; null when it stands where it belongs */
+  private bagFly: { vx: number; vy: number } | null = null;
+  /** the pet lies in the beanbag, or was put somewhere and stays there a while */
+  private perch = false;
+  private catStay = 0;
+  private vx = 0;
+  private cvx = 0;
+  /** let go over the beanbag: she slides down into her seat */
+  private sliding = 0;
+  /** quick turns of the mouse, one after the other: a tickle, or a good shake */
+  private wiggle = { dir: 0, n: 0, at: 0, next: 0 };
+  private shaken = 0;
+  private get bagLift() {
+    return this.bag?.lift ?? 0;
+  }
+  /** the beanbag is off the floor, or being moved */
+  private get bagAway() {
+    return !!this.bagHeld?.moved || !!this.bagFly;
+  }
 
   hit(x: number, y: number): "her" | "cat" | "bag" | "say" | null {
     if (this.asking) {
       const r = this.bubble.getBoundingClientRect();
       if (x > r.left && x < r.right && y > r.top && y < r.bottom) return "say";
     }
-    const H = this.H, near = ([a, b]: [number, number], r: number) => Math.hypot(x - this.left - a / this.dpr, y - this.top - b / this.dpr) < r;
-    if (this.petOn && (near(this.cat.spots.head, H * 0.085) || near(this.cat.spots.body, H * 0.095))) return "cat";
+    const H = this.H, near = ([a, b]: [number, number], r: number, l = this.left, u = this.top) => Math.hypot(x - l - a / this.dpr, y - u - b / this.dpr) < r;
+    if (this.petOn && (near(this.cat.spots.head, H * 0.085, this.pleft, this.ptop) || near(this.cat.spots.body, H * 0.095, this.pleft, this.ptop))) return "cat";
     const s = this.her.spots;
     if (near(s.head, H * 0.15) || near(s.chest, H * 0.125) || near(s.hip, H * 0.1)) return "her";
     // legs, while she stands
     if (this.rest === "stand" && Math.abs(x - this.x) < H * 0.09 && y > this.y - H * 0.42 && y < this.y) return "her";
-    if (this.bag && this.o.bag?.() && this.bag.hit(x, y, this.o.room().floor)) return "bag";
+    if (this.bag && this.o.bag?.() && this.bag.hit(x, y, this.o.room().floor - this.bag.lift)) return "bag";
     return null;
   }
   private left = 0;
   private top = 0;
+  private pleft = 0;
+  private ptop = 0;
 
   /** The mouse moved (anywhere). Returns what it is over, if that is one of them. */
   pointer(x: number, y: number): "her" | "cat" | "bag" | "say" | null {
@@ -560,9 +595,14 @@ export class Duo {
     const moved = Math.hypot(x - m.x, y - m.y);
     m.x = x; m.y = y; m.at = t;
     if (this.bagHeld) {
-      const h = this.bagHeld, b = this.bag!, r = this.o.room();
-      if (!h.moved && Math.abs(x - h.x0) > 7) (h.moved = true), this.rest === "bag" && this.getUp();
-      if (h.moved) this.o.onBag?.(clamp((x - h.dx - r.left - b.width / 2 - this.H * 0.13) / Math.max(1, r.right - r.left - b.width - this.H * 0.26)));
+      const h = this.bagHeld;
+      if (!h.moved && Math.hypot(x - h.x0, y - h.y0) > 7) {
+        h.moved = true;
+        this.bagFly = null;
+        this.o.onDrag?.(true);
+        // whoever is in it goes along for the ride
+        if (this.rest === "bag") this.wakeQuiet(), this.setMood("surprised", 1.2);
+      }
       return "bag";
     }
     if (this.held) {
@@ -575,8 +615,9 @@ export class Duo {
         this.rest = "stand";
         this.o.onDrag?.(true);
         if (h.who === "her") this.setMood("surprised", 1.4);
-        else this.cat.look.meow = 1;
+        else (this.cat.look.meow = 1), (this.perch = false);
       }
+      if (h.moved && h.who === "her" && this.turns(m.vx, 900, 6)) (this.shaken = t), this.setMood("dizzy", 2);
       return h.who;
     }
     const hit = this.hit(x, y), over = hit === "bag" || hit === "say" ? null : hit;
@@ -585,12 +626,39 @@ export class Duo {
       m.since = t;
     }
     if (over) this.touched = performance.now();
+    if (over === "her" && !this.asking && this.quiet && this.turns(m.vx, 240, 6)) {
+      // back and forth over her, quickly: that tickles
+      this.wakeQuiet();
+      this.rest === "bag" ? this.setMood("laugh", 2.4) : this.do("laugh");
+      this.say(pick(["That tickles!", "Hehe, stop!", "Okay, okay!"]));
+    }
     if (over === "her" && Math.abs(m.vx) > 260) this.her.ruffle = clamp(this.her.ruffle + m.vx / 9000, -1.6, 1.6);
     if (over === "cat") {
       this.stroke += moved;
       if (this.nap === false && this.cplan.do === "sleep") this.cat.ear = 1;
     }
     return hit;
+  }
+  /** The mouse went back and forth `many` times in a row, faster than `fast`. */
+  private turns(vx: number, fast: number, many: number): boolean {
+    const w = this.wiggle, t = this.now, dir = Math.abs(vx) > fast ? Math.sign(vx) : 0;
+    if (t - w.at > 0.45) w.n = 0;
+    if (!dir) return false;
+    if (dir !== w.dir) (w.dir = dir), w.n++;
+    w.at = t;
+    if (w.n < many || t < w.next) return false;
+    w.n = 0;
+    w.next = t + 5;
+    return true;
+  }
+  /** The wheel turned over one of them: her hair blows, the pet is stroked, the beanbag is patted. */
+  wheel(x: number, y: number, by: number): boolean {
+    const who = this.hit(x, y);
+    if (!who || who === "say") return false;
+    if (who === "her") this.her.ruffle = clamp(this.her.ruffle + Math.sign(by) * 0.7, -1.8, 1.8);
+    else if (who === "bag") this.bag!.thump(0.9);
+    else (this.stroke += this.H * 0.2), (this.cat.ear = 1);
+    return true;
   }
   private wakeQuiet() {
     this.nap = false;
@@ -601,7 +669,7 @@ export class Duo {
     const who = this.hit(x, y);
     if (!who || who === "say") return false; // (her bubble has real buttons)
     if (who === "bag") {
-      this.bagHeld = { dx: x - this.bag!.x, moved: false, x0: x };
+      this.bagHeld = { dx: x - this.bag!.x, dy: y - (this.o.room().floor - this.bag!.lift), moved: false, x0: x, y0: y };
       return true;
     }
     this.o.onPress?.();
@@ -612,17 +680,24 @@ export class Duo {
     const bag = this.bagHeld;
     if (bag) {
       this.bagHeld = null;
-      this.bag!.thump(bag.moved ? 1.6 : 1.2);
+      if (bag.moved) {
+        const m = this.mouse, still = this.now - m.at > 0.12;
+        this.bagFly = { vx: still ? 0 : clamp(m.vx * 0.5, -1600, 1600), vy: still ? 0 : clamp(m.vy * 0.4, -1100, 500) };
+        return true;
+      }
+      this.bag!.thump(1.2);
       // a click on it: off she goes to rest, or up she gets
-      if (!bag.moved) this.rest === "bag" ? this.getUp() : this.settle("bag");
+      this.rest === "bag" ? this.getUp() : this.settle("bag");
       return true;
     }
     const h = this.held;
     if (!h) return false;
     this.held = null;
     if (h.moved) {
-      if (h.who === "her") (this.falling = true), (this.vy = clamp(this.mouse.vy * 0.4, -900, 400));
-      else (this.cvy = clamp(this.mouse.vy * 0.4, -900, 400)), setTimeout(() => this.o.onDrag?.(false), 1200);
+      // let go while the mouse still moves: she flies on a little
+      const m = this.mouse, still = this.now - m.at > 0.12, vx = still ? 0 : clamp(m.vx * 0.55, -1700, 1700), vy = still ? 0 : clamp(m.vy * 0.45, -1200, 500);
+      if (h.who === "her") (this.falling = true), (this.vy = vy), (this.vx = vx);
+      else (this.cvy = vy), (this.cvx = vx), (this.catStay = this.now + 25), (this.cplan = { do: "jump", x: this.cx, until: this.now + 6 }), this.o.onDrag?.(false);
       return true;
     }
     this.tap(h.who, h.x0, h.y0);
@@ -696,7 +771,7 @@ export class Duo {
 
   /** the right number of pictures a second for what is going on */
   private get fps() {
-    if (this.asking || this.held || this.falling || this.act || this.goal || this.speed > 1 || this.her.talk || this.cplan.do === "zoom" || this.cplan.do === "hunt" || this.cplan.do === "go" || this.cplan.do === "jump") return 60;
+    if (this.asking || this.held || this.falling || this.bagAway || this.cair || this.act || this.goal || this.speed > 1 || this.her.talk || this.cplan.do === "zoom" || this.cplan.do === "hunt" || this.cplan.do === "go" || this.cplan.do === "jump") return 60;
     if (this.state !== "idle" || this.now - this.mouse.at < 1.2) return 40;
     return this.nap ? 15 : 24;
   }
@@ -759,27 +834,44 @@ export class Duo {
     }
     const ground = onLedge ? ledge!.y : r.floor;
     // the bag was moved from under her, or put away
-    if (this.rest === "bag" && (!this.bag || !this.o.bag?.() || Math.abs(this.x - this.spot) > H * 0.12)) this.getUp();
+    if (this.rest === "bag" && (!this.bag || !this.o.bag?.() || (Math.abs(this.x - this.spot) > H * 0.12 && !this.bagAway && t > this.sliding))) this.getUp();
+    const rides = this.rest === "bag" && this.bagAway;
+    if (rides) (this.x = this.spot), (this.y = r.floor - this.bagLift);
+    else if (this.rest === "bag" && t < this.sliding) this.x += (this.spot - this.x) * (1 - Math.exp(-dt * 13));
     this.comeAlong(t, r, still);
     if (this.falling) {
       this.vy += 2600 * dt;
       this.y += this.vy * dt;
-      if (this.y >= ground) {
+      this.x += this.vx * dt;
+      const a = r.left + H * 0.2, z = Math.max(a, r.right - H * 0.2), b = this.bag;
+      // off the side of the screen, a little slower
+      if ((this.x < a && this.vx < 0) || (this.x > z && this.vx > 0)) (this.x = clamp(this.x, a, z)), (this.vx *= -0.45);
+      const dizzy = t - this.shaken < 6;
+      if (b && this.o.bag?.() && !this.bagAway && this.vy > 0 && Math.abs(this.x - b.x) < H * 0.26 && this.y > ground - H * 0.24) {
+        // into the beanbag with her
+        this.falling = false;
+        this.vy = this.vx = 0;
+        this.sliding = t + 0.6;
+        this.sink();
+        this.o.onDrag?.(false);
+        this.setMood(dizzy ? "dizzy" : "happy", 2.6);
+      } else if (this.y >= ground) {
         this.y = ground;
         this.falling = false;
-        this.vy = 0;
+        this.vy = this.vx = 0;
         this.puff("spark", this.x, this.y - H * 0.06);
         this.o.onDrag?.(false);
         her.pose.sq = -0.07;
-        this.do(pick(["hips", "giggle", "wave"]));
+        this.do(dizzy ? "dizzy" : pick(["hips", "giggle", "wave"]));
+        this.shaken = 0;
       }
       her.ease({ s1: 140, e1: 20, s2: 140, e2: 20, k1: 0.3, k2: 0.1 }, dt, 140);
       her.live(dt, 0);
       return;
     }
-    this.y += (ground - this.y) * (1 - Math.exp(-dt * 14));
+    if (!rides) this.y += (ground - this.y) * (1 - Math.exp(-dt * 14));
     const lo = r.left + H * 0.2, hi = Math.max(lo, r.right - H * 0.2);
-    if (!this.goal && !this.held) this.x = clamp(this.x, lo, hi);
+    if (!this.goal && !this.held && !rides) this.x = clamp(this.x, lo, hi);
 
     let pose: Moment = {}, yaw = 0, stiff = 95, walking = 0, recorded = false;
     // how she stands right now, as somebody really did; only moved on when it is needed
@@ -1085,12 +1177,46 @@ export class Duo {
     const b = this.bag;
     if (!b) return;
     const o = this.o.bag?.() ?? null, wide = 620 * s * 1.02, pad = this.H * 0.13; // her hair hangs over the back of it
-    if (o) {
-      const to = mix(r.left + wide / 2 + pad, r.right - wide / 2 - pad, clamp(o.at));
+    const lo = r.left + wide / 2 + pad, hi = Math.max(lo + 1, r.right - wide / 2 - pad), where = () => clamp((b.x - lo) / (hi - lo));
+    const sat = this.rest === "bag" && this.her.pose.bag > 0.1;
+    if (o && this.bagHeld?.moved) {
+      const m = this.mouse;
+      b.x = clamp(m.x - this.bagHeld.dx, lo - pad, hi + pad);
+      b.lift = Math.max(0, r.floor - (m.y - this.bagHeld.dy));
+      // it swings from where you hold it
+      if (this.now - m.at > 0.08) m.vx *= 0.9;
+      b.lean += (clamp(m.vx / 1400, -1, 1) * Math.min(1, b.lift / (this.H * 0.1)) * 13 - b.lean) * (1 - Math.exp(-dt * 9));
+      if (!sat) b.dir = where() < 0.5 ? 1 : -1;
+    } else if (o && this.bagFly) {
+      const f = this.bagFly;
+      f.vy += 2600 * dt;
+      b.lift -= f.vy * dt;
+      b.x += f.vx * dt;
+      b.lean *= Math.exp(-dt * 9);
+      if ((b.x < lo && f.vx < 0) || (b.x > hi && f.vx > 0)) (b.x = clamp(b.x, lo, hi)), (f.vx *= -0.4);
+      if (b.lift <= 0) {
+        b.lift = 0;
+        const hard = f.vy;
+        // full of beans: it lands with a flop, hardly bounces, and slides a little way
+        if (hard > 160) b.thump(clamp(hard / 420, 1, 4)), this.rest === "bag" && ((this.her.pose.sq = -0.03), (this.her.ruffle = 1));
+        f.vy = hard > 700 ? -hard * 0.22 : 0;
+        f.vx *= Math.exp(-dt * 11);
+      }
+      if (!sat) b.dir = where() < 0.5 ? 1 : -1;
+      if (b.lift <= 0 && !f.vy && Math.abs(f.vx) < 30) {
+        this.bagFly = null;
+        b.x = clamp(b.x, lo, hi);
+        this.o.onBag?.(where());
+        this.o.onDrag?.(false);
+        if (this.rest === "bag") this.setMood("happy", 2.4);
+      }
+    } else if (o) {
+      const to = mix(lo, hi, clamp(o.at));
+      b.lean *= Math.exp(-dt * 9);
       b.x = b.x && Math.abs(b.x - to) < r.right - r.left ? b.x + (to - b.x) * (1 - Math.exp(-dt * 16)) : to;
-      b.dir = o.at < 0.5 ? 1 : -1;
+      if (!sat || !b.dir) b.dir = o.at < 0.5 ? 1 : -1;
     }
-    b.draw(dt, s, r.floor, o && BAG_COLOURS[o.colour] ? o.colour : "violet", this.rest === "bag" && !this.goal ? clamp(this.her.pose.bag) : 0, this.dpr, !!o);
+    b.draw(dt, s, r.floor, o && BAG_COLOURS[o.colour] ? o.colour : "violet", this.rest === "bag" && !this.goal ? clamp(this.her.pose.bag) : this.perch ? 0.4 : 0, this.dpr, !!o);
   }
 
   /** You moved over: a moment later she comes along. */
@@ -1258,6 +1384,24 @@ export class Duo {
       this.cair = true;
       return;
     }
+    // curled up in the empty beanbag, wherever that goes
+    if (this.perch) {
+      const b = this.bag;
+      if (!b || !this.o.bag?.() || this.rest === "bag" || p.do !== "sleep") (this.perch = false), (this.cvy = -H * 0.7), (this.cair = true), (this.cplan = { do: "jump", x: this.cx, until: t + 1 });
+      else {
+        const to = b.x + b.seat * 0.4, at = r.floor - b.lift - H * 0.135;
+        this.cx = this.bagAway ? to : this.cx + (to - this.cx) * (1 - Math.exp(-dt * 12));
+        this.cy = this.bagAway ? at : this.cy + (at - this.cy) * (1 - Math.exp(-dt * 12));
+        if (m.over === "cat" && this.stroke > H * 0.55) c.purr = 1;
+        else this.stroke *= Math.exp(-dt * 1.5);
+        say("sleep");
+        c.look.happy = c.purr > 0.3 ? 1 : 0;
+        c.look.open += (0 - c.look.open) * (1 - Math.exp(-dt / 0.07));
+        c.lean = 0;
+        if (Math.random() < dt / 3) this.puff("z", this.cx, this.cy - H * 0.2);
+        return;
+      }
+    }
     // up on her lap, in the beanbag
     const s = H / TALL, b = this.bag, lap = b && this.rest === "bag" && this.using?.id === "lap" && this.her.pose.bag > 0.85 ? { x: this.x - b.dir * 196 * s, y: r.floor - 356 * s } : null;
     if (lap && (this.up > 0 || (Math.abs(this.cx - this.x - b!.dir * H * 0.12) < H * 0.09 && this.cy >= r.floor - 1))) {
@@ -1283,11 +1427,28 @@ export class Duo {
     if (this.cair || this.cvy < 0 || this.cy < r.floor - 1) {
       this.cvy += 2400 * dt;
       this.cy += this.cvy * dt;
+      this.cx += this.cvx * dt;
+      const a = r.left + H * 0.14, z = r.right - H * 0.14;
+      if ((this.cx < a && this.cvx < 0) || (this.cx > z && this.cvx > 0)) (this.cx = clamp(this.cx, a, z)), (this.cvx *= -0.5);
+      if (this.cvx) c.dir = this.cvx < 0 ? -1 : 1;
       say("jump");
+      // dropped into the empty beanbag: that is a good place for a nap
+      const soft = this.bag;
+      if (soft && this.o.bag?.() && this.catStay > t && !this.bagAway && this.rest !== "bag" && this.cvy > 0 && Math.abs(this.cx - soft.x) < H * 0.24 && this.cy > r.floor - H * 0.16) {
+        this.cvx = this.cvy = 0;
+        this.cair = false;
+        this.perch = true;
+        soft.thump(1.6);
+        this.cplan = { do: "sleep", x: this.cx, until: t + 120 };
+        return;
+      }
       if (this.cy >= r.floor) {
         this.cy = r.floor;
-        this.cvy = 0;
-        this.cair = false;
+        // let fall from high up: one small bounce
+        const hard = this.cvy;
+        this.cvy = hard > 1100 ? -hard * 0.2 : 0;
+        this.cvx *= this.cvy ? 0.6 : 0;
+        this.cair = !!this.cvy;
         c.sq.v = -5;
         if (p.do === "jump" || p.do === "hunt") this.cplan = { do: "sit", x: this.cx, until: t + rnd(4, 9) };
       }
@@ -1309,12 +1470,13 @@ export class Duo {
     if (this.nap && this.rest === "bag" && b && p.do !== "sleep" && p.do !== "go") this.cplan = { do: "go", x: this.x + b.dir * H * 0.34, until: t + 8 };
     else if (this.nap && p.do !== "sleep" && p.do !== "go") this.cplan = Math.abs(dist) > H * 0.5 ? { do: "go", x: this.x + Math.sign(dist || 1) * H * 0.36, until: t + 8 } : { do: "sleep", x: this.cx, until: t + 900 };
     // it keeps up with her
-    if (Math.abs(dist) > H * 0.92 && p.do !== "hunt" && p.do !== "zoom") this.cplan = { do: "go", x: this.x + Math.sign(dist) * H * 0.4, until: t + 9, run: Math.abs(dist) > H * 1.05 };
+    // (unless you put it somewhere: there it stays for a while)
+    if (t > this.catStay && Math.abs(dist) > H * 0.92 && p.do !== "hunt" && p.do !== "zoom") this.cplan = { do: "go", x: this.x + Math.sign(dist) * H * 0.4, until: t + 9, run: Math.abs(dist) > H * 1.05 };
     if (t > p.until && p === this.cplan) this.catPlan(t, r);
     const q = this.cplan;
     if (q.do === "go" || q.do === "hunt" || q.do === "zoom") {
       if (q.do === "hunt" && t - m.at < 0.4) q.x = m.x;
-      const to = clamp(clamp(q.x, this.x - H * 1.12, this.x + H * 1.12), lo, hi), d = to - this.cx, run = q.run, v = H * (run ? 1.7 : 0.48);
+      const to = clamp(q.x, lo, hi), d = to - this.cx, run = q.run, v = H * (run ? 1.7 : 0.48);
       this.cspeed += (v - this.cspeed) * (1 - Math.exp(-dt * 6));
       if (Math.abs(d) < H * 0.03) {
         if (q.do === "zoom") (q.x = this.x + (this.cx > this.x ? -1 : 1) * rnd(0.6, 1.05) * H);
@@ -1363,7 +1525,7 @@ export class Duo {
   private cblink = 2;
 
   private catPlan(t: number, r: Room) {
-    const H = this.H, n = Math.random(), beside = () => clamp(this.x + pick([-1, 1]) * rnd(0.34, 0.75) * H, r.left + H * 0.14, r.right - H * 0.14);
+    const H = this.H, n = Math.random(), beside = () => clamp((t < this.catStay ? this.cx : this.x) + pick([-1, 1]) * rnd(0.34, 0.75) * H, r.left + H * 0.14, r.right - H * 0.14);
     if (this.o.still?.()) this.cplan = { do: pick(["sit", "loaf", "sleep"] as const), x: this.cx, until: t + rnd(30, 60) };
     else if (n < 0.26) this.cplan = { do: "go", x: beside(), until: t + 9 };
     else if (n < 0.52) this.cplan = { do: "sit", x: this.cx, until: t + rnd(8, 20) };
@@ -1382,18 +1544,13 @@ export class Duo {
     const { w, h } = this.size, H = this.H, q = this.her.pose;
     // when she sits on an edge, her feet hang below it
     if (q.edge > 0.3 !== this.edgeWas) this.onEdge?.((this.edgeWas = !this.edgeWas));
-    const hang = q.edge * 512 * s, feet = this.y + hang;
-    const low = Math.max(this.y + q.edge * 330 * s, this.petOn ? this.cy : 0) + H * 0.05;
-    const mid = this.petOn ? (this.x + clamp(this.cx, this.x - H * 1.2, this.x + H * 1.2)) / 2 : this.x;
-    this.left = Math.round(mid - w / 2);
-    this.top = Math.round(Math.min(low, this.held?.moved && this.held.who === "cat" ? this.y + H * 0.05 : low) - h);
+    const hang = q.edge * 512 * s, feet = this.y + hang, low = this.y + q.edge * 330 * s + H * 0.05;
+    this.left = Math.round(this.x - w / 2);
+    this.top = Math.round(low - h);
     const d = this.dpr, p = this.p;
     p.begin();
-    // a resting cat lies in front of her feet; a passing one goes behind
-    const behind = this.cplan.do === "go" && this.rest === "stand";
     let again = false;
     const ground = this.o.room().floor - this.top, lit = this.o.shade?.() ?? 1;
-    if (this.petOn) this.cat.spotUnder(p, (this.cx - this.left) * d, ground * d, Math.max(0, ground - (this.cy - this.top)) * d);
     if (q.edge < 0.5) {
       const lift = Math.max(0, ground - (this.y - this.top));
       const up = this.her.pose.up;
@@ -1402,10 +1559,7 @@ export class Duo {
       this.her.pose.up = up;
     }
     p.under();
-    const cat = () => this.petOn && (again = this.cat.draw(p, (this.cx - this.left) * d, (this.cy - this.top) * d) || again);
-    if (behind) cat();
     again = this.her.draw(p, (this.x + this.step - this.left) * d, (feet - this.top) * d, dt) || again;
-    if (!behind) cat();
     if (again) p.texture(1, this.faceCanvas, true);
     // the light comes from the upper left: a shadow lying back along the floor, and a soft one on
     // whatever is behind them. While she listens or speaks, a glow round her instead
@@ -1421,20 +1575,45 @@ export class Duo {
     }
     p.end(soft);
     this.canvas.style.transform = `translate(${this.left}px, ${this.top}px)`;
+    this.canvas.style.zIndex = this.held?.moved && this.held.who === "her" ? "7" : "3";
+    this.drawPet(lit);
     if (this.bubble.classList.contains("on")) {
-      const spot = this.bubbleOn === "cat" ? this.cat.spots.head : this.her.spots.head, x = this.left + spot[0] / d, y = this.top + spot[1] / d - H * (this.bubbleOn === "cat" ? 0.14 : 0.185);
+      const pet = this.bubbleOn === "cat", spot = pet ? this.cat.spots.head : this.her.spots.head, x = (pet ? this.pleft : this.left) + spot[0] / d, y = (pet ? this.ptop : this.top) + spot[1] / d - H * (this.bubbleOn === "cat" ? 0.14 : 0.185);
       const half = this.bubble.offsetWidth / 2 + 8, W = this.o.host.clientWidth || innerWidth;
       this.bubble.style.transform = `translate(${clamp(x, half, Math.max(half, W - half))}px, ${y}px) translate(-50%, -100%)`;
     }
+  }
+
+  private drawPet(lit: number) {
+    const e = this.petCanvas, on = this.petOn, { pw, ph } = this.size, d = this.dpr, H = this.H, p = this.pp;
+    if ((e.style.display !== "none") !== on) e.style.display = on ? "" : "none";
+    if (!on) return;
+    this.pleft = Math.round(this.cx - pw / 2);
+    this.ptop = Math.round(this.cy + H * 0.06 - ph);
+    const floor = this.o.room().floor - (this.perch ? this.bagLift + H * 0.135 : 0) - this.ptop, high = Math.max(0, floor - (this.cy - this.ptop)), G = floor * d, W = e.width, h = e.height;
+    p.begin();
+    this.cat.spotUnder(p, (this.cx - this.pleft) * d, floor * d, high * d);
+    p.under();
+    if (this.cat.draw(p, (this.cx - this.pleft) * d, (this.cy - this.ptop) * d)) p.texture(1, this.faceCanvas, true);
+    const down = (x: number, y: number): [number, number] => [x + (G - y) * 0.42, G - (G - y) * 0.17], top01 = 1 - G / h, soft: Soft[] = [];
+    if (high < H * 0.04 && !this.perch) soft.push({ corners: [down(0, 0), down(W, 0), down(0, h), down(W, h)], tint: [0.02, 0, 0.05, 0.42 * lit], fade: [top01 + (H * d * 0.4) / h, top01] });
+    const dx = H * 0.022 * d, dy = H * 0.016 * d;
+    soft.push({ corners: [[dx, dy], [W + dx, dy], [dx, h + dy], [W + dx, h + dy]], tint: [0.02, 0, 0.05, 0.3 * lit] });
+    p.end(soft);
+    e.style.transform = `translate(${this.pleft}px, ${this.ptop}px)`;
+    // a passing one goes behind her, one on her lap sits inside the beanbag, a resting one lies in front of everything
+    e.style.zIndex = this.held?.moved && this.held.who === "cat" ? "7" : this.up ? "4" : this.cplan.do === "go" && this.rest === "stand" ? "2" : "6";
   }
 
   dispose() {
     this.dead = true;
     cancelAnimationFrame(this.raf);
     this.canvas.remove();
+    this.petCanvas.remove();
     this.bag?.dispose();
     this.bubble.remove();
     this.o.host.querySelectorAll(".duo-puff").forEach((e) => e.remove());
     this.p.dispose();
+    this.pp.dispose();
   }
 }

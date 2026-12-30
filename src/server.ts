@@ -71,7 +71,7 @@ import { Checks } from "./check/index.js";
 import { Mind, MIND_SIZE } from "./mind/index.js";
 import { SEEDS } from "./mind/seeds.js";
 import { readText } from "./hands/files.js";
-import { ensureLocalBrain, type SetupStatus } from "./hands/localbrain.js";
+import { ensureLocalBrain, ensureTaskBrain, type SetupStatus } from "./hands/localbrain.js";
 import { report as healthReport, runChecks, summary as healthSummary, type Check } from "./platform/health.js";
 import { psHost, psPing, psRestart, screenContext, beginRun } from "./hands/desktop.js";
 import { frontApp, fullScreen, idleSeconds, noDisturb, screenPicture, warmUp } from "./hands/desktop.js";
@@ -162,6 +162,7 @@ export function startServer(o: ServerOptions) {
   const memory = new MemoryStore(o.dataDir);
   const bridge = new BrowserBridge();
   const cortex = new Cortex(config, characters, memory, bridge, o.dataDir);
+  cortex.version = VERSION;
   // music ducking: lowered while ADA listens or speaks, restored after (and after a crash)
   const ducker = new Ducker(o.dataDir);
   void ducker.restoreSaved().catch(() => 0);
@@ -1726,6 +1727,12 @@ export function startServer(o: ServerOptions) {
     // forget that the local brain was unreachable a moment ago
     cortex.refresh();
     broadcastAll({ type: "brain-ready", model: st.model });
+    cortex.localBase = (st.base ?? "").replace(/-instruct.*$/, "");
+    // and the stronger one for tasks, while she is already answering with the quick one
+    if (config.get().brain.tasks !== false) {
+      cortex.taskModel = (await ensureTaskBrain({ baseUrl: spec.baseUrl, onStatus: (x) => broadcastAll({ type: "setup", ...x }) })) ?? "";
+      if (cortex.taskModel) log.info("tasks go to the stronger local brain");
+    }
   }
   // her better ears: the desktop app gets them by itself (the Store edition once setup has said so); anywhere else, on a click
   // (the tests say ADA_NO_DOWNLOADS: nothing of 670 MB is fetched behind their back)

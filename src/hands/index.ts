@@ -12,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import { transcribe } from "../voice/index.js";
 import { approvalLevel, type Level } from "../cortex/confirm.js";
 import { composeLink, looksLikeCompose, sendKeys } from "./mailsetup.js";
+import { browserProfiles, called, inBrowser, listProfiles, openProfile, whichProfile, type BrowserProfile } from "./profiles.js";
 import { placeFor } from "./places.js";
 import * as desk from "./desktop.js";
 import { accessRoots, allowed, findFiles, human, listFolder, makeFolder, moveItem, readText, searchRoots, trashItem, writable, writeDocument } from "./files.js";
@@ -45,8 +46,13 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
   },
   open_place: {
     name: "open_place",
-    description: "Open a place on the computer by name: 'my PC' (This PC), File Explorer or Finder, Downloads, Documents, Desktop, Pictures, the Recycle Bin, Settings (or Wi-Fi, Bluetooth, Display, Sound settings), Task Manager, a drive like 'D drive'.",
+    description: "Open a place on the computer by name: 'my PC' (This PC), File Explorer or Finder, Downloads, Documents, Desktop, Pictures, the Recycle Bin, the computer's own Settings (or Wi-Fi, Bluetooth, Display, Sound settings), Task Manager, a drive like 'D drive'.",
     parameters: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
+  },
+  open_browser_profile: {
+    name: "open_browser_profile",
+    description: "Open one of the user's browser profiles (Chrome, Edge, Brave), e.g. their work or personal profile, optionally at a web address. Leave `profile` out to get the list of profiles. Use this, not open_app, whenever a profile or an account of the browser is named.",
+    parameters: { type: "object", properties: { profile: { type: "string", description: "Its name, the account's email, a number, or 'guest'" }, browser: { type: "string", description: "chrome, edge or brave; optional" }, url: { type: "string", description: "Optional: a page to open in it" } } },
   },
   describe_screen: {
     name: "describe_screen",
@@ -371,6 +377,22 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         if (place.kind === "folder") await openWithSystem(place.target);
         else await launchApp(place.target);
         return `Opened ${place.label}.`;
+      }
+      case "open_browser_profile": {
+        const all = browserProfiles();
+        if (!all.length) return "I couldn't find any Chrome, Edge or Brave profiles on this computer.";
+        const here = inBrowser(all, args.browser ? String(args.browser) : undefined);
+        if (!here.length) return `I couldn't find any profiles in ${args.browser}. ${listProfiles(all)}.`;
+        const want = String(args.profile ?? "").trim();
+        if (!want) return here.length === 1 ? `There is one profile: ${listProfiles(here)}.` : `You have ${here.length} profiles. ${listProfiles(here)}. Which one shall I open?`;
+        const url = args.url ? looksLikeUrl(String(args.url)) ?? "" : "";
+        const p = /^guest\b/i.test(want) ? { browser: here[0].browser, dir: "guest" as const, name: "a guest window" } : whichProfile(want, here) ?? whichProfile(want, all);
+        if (!p) return `I couldn't find a profile called "${want}". ${listProfiles(here)}.`;
+        const name = p.dir === "guest" ? p.name : called(p as BrowserProfile, here);
+        await gate(ask.open, "Open a browser profile", `${p.browser}: ${name}`);
+        await desk.stepAside();
+        await openProfile(p as BrowserProfile, url);
+        return p.dir === "guest" ? `Opened a guest window in ${p.browser}.` : `Opened ${p.browser.replace("Google ", "").replace("Microsoft ", "").replace(" Browser", "")} with the ${name} profile.`;
       }
       case "describe_screen": {
         const t = await desk.screenContext(0, true);

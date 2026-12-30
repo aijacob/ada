@@ -1,3 +1,4 @@
+import { profileAsk } from "../hands/profiles.js";
 import { SITES } from "./reflexes.js";
 import { digits, percent } from "./numbers.js";
 import { placeFor } from "../hands/places.js";
@@ -340,6 +341,9 @@ function alarms(t: string): Saying | null {
 // ---------------------------------------------------------------- opening things
 
 function open(t: string, c: SayingContext): Saying | null {
+  // "open Chrome with my work profile" is not just "open Chrome"
+  const p = profileAsk(t.replace(/^(?:can|could|may|let) (?:i|me) (?:have |get )?/, ""));
+  if (p) return { name: "open_browser_profile", args: { ...(p.action === "open" ? { profile: p.profile } : {}), ...(p.browser ? { browser: p.browser } : {}) } };
   let m = /^(?:open(?: up)?|launch|start(?: up)?|run|fire up|load(?: up)?|boot up|get)\s+(.{2,60}?)(?: up| open)?$/.exec(t);
   if (m) {
     const what = m[1].replace(/^(?:the|my)\s+/, "");

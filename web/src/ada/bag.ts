@@ -27,6 +27,9 @@ export class Bag {
   private was = "";
   /** the middle of the bag on the floor, in the host's pixels */
   x = 0;
+  /** how far it is off the floor, and how it tips while somebody carries it (degrees) */
+  lift = 0;
+  lean = 0;
   /** which way she faces when she sits in it: 1 right, -1 left */
   dir: 1 | -1 = -1;
 
@@ -37,6 +40,7 @@ export class Bag {
     for (const c of [this.back, this.front]) Object.assign(c.style, { position: "absolute", left: "0", top: "0", pointerEvents: "none", transformOrigin: `50% ${(GROUND / 640) * 100}%` });
     this.back.className = "bag-back";
     this.front.className = "bag-front";
+    for (const [e, z] of [[this.shade, 1], [this.back, 1], [this.front, 5]] as [HTMLElement, number][]) e.style.zIndex = String(z);
     host.insertBefore(this.shade, before);
     host.insertBefore(this.back, before);
     before.after(this.front);
@@ -96,9 +100,11 @@ export class Bag {
         for (const [n, a] of parts) if (a > 0.01) (g.globalAlpha = a), g.drawImage(this.dyed[n], 0, 0, c.width, c.height);
       }
     }
-    const wide = 1 - sq * 0.55, tall = 1 + sq, at = `translate(${this.x - w / 2}px, ${floor - GROUND * this.k}px) scale(${(this.dir * wide).toFixed(4)}, ${tall.toFixed(4)})`;
+    const wide = 1 - sq * 0.55, tall = 1 + sq, at = `translate(${this.x - w / 2}px, ${floor - this.lift - GROUND * this.k}px) rotate(${this.lean.toFixed(2)}deg) scale(${(this.dir * wide).toFixed(4)}, ${tall.toFixed(4)})`;
     this.back.style.transform = this.front.style.transform = at;
-    const sw = 700 * this.k * wide, sh = 74 * this.k;
+    // the higher it is, the fainter and wider its shadow on the floor
+    const up = Math.min(1, this.lift / (900 * this.k)), sw = 700 * this.k * wide * (1 + up * 0.25), sh = 74 * this.k;
+    this.shade.style.opacity = String(1 - 0.75 * up);
     this.shade.style.width = `${sw}px`;
     this.shade.style.height = `${sh}px`;
     this.shade.style.transform = `translate(${this.x - sw / 2 + 16 * this.k}px, ${floor - sh * 0.62}px)`;

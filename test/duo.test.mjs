@@ -371,33 +371,42 @@ test("everything she can hold has its pictures, and she knows how to hold it", (
   for (const [k, n] of Object.entries(NUDGES)) assert.ok((n.use ? n.use === "glass" || PASTIMES.some((p) => p.art.includes(n.use)) : n.pose) && (!n.face || FACES[n.face]), k);
 });
 
-test("bodies in space: each figure has a model with a skeleton, and a place on its head for her painted face", () => {
+test("bodies in space: each figure has a model with a skeleton, and a face of her own that moves", () => {
   for (const who of ["ada", "mint"]) {
-    const b = readFileSync(join(root, "web/public", who, "body.glb")), len = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + len).toString("utf8"));
+    const dir = join(root, "web/public", who), b = readFileSync(join(dir, "body.glb")), len = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + len).toString("utf8"));
     assert.equal(b.subarray(0, 4).toString(), "glTF");
     const names = j.nodes.map((n) => n.name);
     for (const n of ["Hips", "Spine", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightUpLeg", "RightLeg", "RightFoot"]) assert.ok(names.includes(n), `${who} has ${n}`);
     assert.equal(j.skins.length, 1);
     const p = j.meshes[0].primitives[0].attributes;
     for (const a of ["POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"]) assert.ok(a in p, a);
-    assert.ok(b.length < 3.5e6, "small enough to ship");
-    const f = JSON.parse(readFileSync(join(root, "web/public", who, "body.json"), "utf8")).face;
-    // between her eyes: in the middle, high up, at the front of her head; a painting pixel is about a millimetre there
-    assert.ok(Math.abs(f.at[0]) < 0.02 && f.at[1] > 1.2 && f.at[1] < 1.6 && f.at[2] > 0.1 && f.k > 0.0009 && f.k < 0.002);
-    // her painted face is raised to the body's own skin on a gentle curve, never by more than a shade or two
-    assert.ok(Array.isArray(f.curve) && f.curve.length === 3 && f.curve.every((k) => k > 0.6 && k < 1.9), `${who}: ${f.curve}`);
-    // and for when she is seen from the side, her head has the model's own features: a small picture beside the model
-    const more = JSON.parse(readFileSync(join(root, "web/public", who, "body.json"), "utf8"));
-    assert.match(more.side, /^[\w.-]+\.webp$/);
-    const side = readFileSync(join(root, "web/public", who, more.side));
-    assert.equal(side.subarray(0, 4).toString() + side.subarray(8, 12).toString(), "RIFFWEBP");
-    assert.ok(side.length > 20_000 && side.length < 400_000, `${who}: ${side.length}`);
+    assert.ok(b.length < 5.5e6, `small enough to ship: ${b.length}`);
+    // her muscles: which points each one moves, and by how much
+    const { rig } = JSON.parse(readFileSync(join(dir, "body.json"), "utf8")), bin = readFileSync(join(dir, "rig.bin"));
+    const have = rig.fields.map(([n]) => n);
+    for (const n of ["shutR", "shutL", "browInR", "browOutL", "jaw", "up", "down"]) assert.ok(have.includes(n), `${who} can move ${n}`);
+    assert.ok(rig.count > 3000 && rig.first + rig.count <= j.accessors[p.POSITION].count, `${who}: ${rig.count}`);
+    // no muscle pulls skin further than a few centimetres
+    for (const [n, , reach] of rig.fields) assert.ok(Math.abs(reach) < 0.09, `${who} ${n}: ${reach}`);
+    assert.ok(bin.length > 100_000 && bin.length < 900_000, `${who}: ${bin.length}`);
+    assert.equal(readFileSync(join(dir, "eyes.webp")).subarray(8, 12).toString(), "WEBP");
+    // the pasted-on face and the still picture for the side are gone
+    assert.ok(!existsSync(join(dir, "side.webp")));
   }
-  // the shader that draws them takes her face from the front and the model's own from the side
-  const solid = readFileSync(join(root, "web/src/ada/solid.ts"), "utf8");
-  assert.match(solid, /fSide = 1\.0 - smoothstep\(0\.42, 0\.66, faceTurn\)/);
-  assert.match(solid, /\(1\.0 - fSide\)/);
+  assert.doesNotMatch(readFileSync(join(root, "web/src/ada/solid.ts"), "utf8"), /setFace|faceTex|fSide/);
   // Mint's resting face is the soft, closed smile of her sheet
   assert.ok(FACES.easy && !("as" in FACES.easy));
   assert.match(readFileSync(join(root, "web/src/ada/duo.ts"), "utf8"), /name: "Mint"[^\n]*\n[^\n]*\n[^\n]*face: "easy"/);
+});
+
+test("everything on the desktop can be carried, and the window never changes size for it", () => {
+  const read = (f) => readFileSync(join(root, f), "utf8"), main = read("desktop/buddy.cjs"), page = read("web/src/ada/buddy.ts"), duo = read("web/src/ada/duo.ts");
+  // growing and shrinking the see-through window is what made them flash
+  assert.doesNotMatch(main, /big \? wa\.height/);
+  assert.match(main, /setOpacity\(1\)/);
+  assert.doesNotMatch(page, /onPress/);
+  // the beanbag, with whoever is in it; the pet, on a picture of its own; her
+  for (const re of [/this\.bagFly = \{ vx/, /const rides = this\.rest === "bag" && this\.bagAway/, /readonly petCanvas/, /this\.perch = true/, /into the beanbag with her/]) assert.match(duo, re);
+  // a drag can't get stuck
+  for (const e of ["pointercancel", "lostpointercapture", "blur"]) assert.ok(page.includes(`"${e}"`), e);
 });

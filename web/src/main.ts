@@ -2,6 +2,7 @@ import "./styles.css";
 import { HomeDuo } from "./ada/home";
 import { api, Link } from "./app/api";
 import { $, h, icon, store, toast } from "./app/dom";
+import { isEcho } from "../../src/voice/echo";
 import { openPanel, refreshPanel, closePanel, panelOpen } from "./app/panels";
 import { dayChanged } from "./app/daypanels";
 import { mindChanged } from "./app/mindpanel";
@@ -1008,6 +1009,16 @@ app.link.on("changed", (e) => {
   // paired or unpaired on the phone's side: the settings here follow
   if (e.what === "phone") void app.refresh();
 });
+/** "Open your settings": the page she means, in this window, which comes up if it was put away. */
+app.link.on("panel", (e) => {
+  if (!app.entered) enter();
+  if (e.close) closePanel();
+  else {
+    (window as any).adaDesktop?.present?.();
+    openPanel(e.panel, e.tab, true);
+  }
+  if (e.say) sayAsAda(e.say);
+});
 app.link.on("meeting", (e) => {
   if (e.action === "start") {
     if (app.meeting.on) sayAsAda("I'm already taking notes.");
@@ -1285,6 +1296,8 @@ async function corrected(t: string): Promise<boolean> {
 
 function hearFinal(t: string) {
   if (!t) return;
+  // the end of her own sentence, coming back through the microphone
+  if (!dictation.on && isEcho(t, app.speaker.saying, app.speaker.quietFor)) return noteHeard(t, null);
   if (dictation.on) return dictation.hear(t);
   if (!app.listener.handsFree) app.listener.stop();
   // the rest of a command said in two breaths ("open chrome, then ..." pause "... new tab")

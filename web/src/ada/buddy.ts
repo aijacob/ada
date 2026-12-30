@@ -14,6 +14,7 @@ interface Bridge {
   menu: (whose?: string) => void;
   ready: () => void;
   bag?: (at: number, whose?: string) => void;
+  size?: (v: number) => void;
   at?: (boxes: { x: number; y: number; w: number; h: number }[]) => void;
 }
 const b = (window as any).buddy as Bridge;
@@ -22,7 +23,14 @@ let duo: Crew | null = null;
 let solid = false;
 let high = innerHeight;
 
+let letGo = 0;
+/** Only over one of them is the mouse theirs. It is given back a moment later, so the edge of her hair doesn't flicker between the two. */
 const setSolid = (on: boolean) => {
+  if (on) (clearTimeout(letGo), (letGo = 0));
+  else if (solid && !letGo) return void (letGo = window.setTimeout(() => ((letGo = 0), set(false)), 140));
+  if (on) set(true);
+};
+const set = (on: boolean) => {
   if (on === solid) return;
   solid = on;
   document.body.classList.toggle("grab", on);
@@ -59,9 +67,10 @@ async function start() {
     room: () => ({ floor: innerHeight - 3, left: 4, right: innerWidth - 4 }),
     ...bagOf(alone),
     onDouble: () => b.open(),
-    // picked up: the window grows to the whole screen so she can be carried anywhere
-    onPress: () => b.room(true),
-    onDrag: (on) => on || setTimeout(() => b.room(false), 900),
+    // carried: over another screen the window comes along
+    onDrag: (on) => b.room(on),
+    // the graphics chip was reset (the computer slept, a new driver): draw them afresh
+    onLost: () => setTimeout(() => ((making = ""), void start().catch(failed)), 1200),
   }, { home: 0.2, ...bagOf(true) });
   // somebody else was chosen while these were being drawn
   if (making !== cast) return made.destroy();
@@ -89,7 +98,13 @@ b.on((what, v) => {
   }
   const d = duo;
   if (!d) return;
-  if (what === "seen") d.paused = !v;
+  if (what === "seen") {
+    // they fade out and in; nothing pops
+    document.getElementById("duo")!.classList.toggle("away", !v);
+    clearTimeout(fading);
+    if (v) d.paused = false;
+    else (drop(), set(false)), (fading = window.setTimeout(() => duo && (duo.paused = true), 260));
+  }
   else if (what === "mouse") {
     // while she is held the page hears the mouse itself
     if (!held) setSolid(!!d.pointer(v.x, v.y));
@@ -125,6 +140,7 @@ b.on((what, v) => {
   else if (what === "say") d.say(String(v).slice(0, 160), 5200);
 });
 
+let fading = 0;
 let held = false;
 let kept = 0;
 window.addEventListener("pointermove", (e) => {
@@ -136,17 +152,24 @@ window.addEventListener("pointerdown", (e) => {
   duo.pointer(e.clientX, e.clientY);
   if (duo.press(e.clientX, e.clientY)) {
     held = true;
+    document.body.classList.add("held");
     document.body.setPointerCapture?.(e.pointerId);
   }
 });
-window.addEventListener("pointerup", () => {
+const drop = () => {
+  document.body.classList.remove("held");
   if (!held) return;
   held = false;
   duo?.release();
-  setTimeout(() => !held && b.room(false), 1500);
+};
+for (const e of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) window.addEventListener(e, drop);
+window.addEventListener("wheel", (e) => {
+  if (!duo?.wheel(e.clientX, e.clientY, e.deltaY) || !e.ctrlKey) return;
+  // with Ctrl held it is her size
+  b.size?.(Math.round(Math.max(0.6, Math.min(1.8, conf.size * (e.deltaY < 0 ? 1.08 : 1 / 1.08))) * 100) / 100);
 });
 window.addEventListener("contextmenu", (e) => (e.preventDefault(), duo?.at(e.clientX, e.clientY) && b.menu(duo.whose(duo.at(e.clientX, e.clientY)!.duo))));
-// the window grows upward: they keep their place on the screen
+// another screen, or a taskbar that moved: they stay on the floor
 window.addEventListener("resize", () => {
   duo?.shift(innerHeight - high);
   high = innerHeight;

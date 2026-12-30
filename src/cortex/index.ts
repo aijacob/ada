@@ -14,6 +14,8 @@ import * as desk from "../hands/desktop.js";
 import { instantCommand, pilotToggle } from "./instant.js";
 import { stripImages, takeImages } from "../hands/images.js";
 import type { MemoryStore } from "../memory/store.js";
+import { atHome } from "../providers/chain.js";
+import type { BrainSpec } from "../config.js";
 import { BrainChain, embeddingProvider, orderBrains, type BrowserBridge, type ChatMessage } from "../providers/index.js";
 import type { OfflineHint } from "../providers/offline.js";
 import { addContact } from "../hands/people.js";
@@ -29,6 +31,12 @@ import { systemPrompt, transcript, turnContext, withContext } from "./prompt.js"
 import { extractFacts, insights, naiveSummary, summarize } from "./reflect.js";
 import { reflexes } from "./reflexes.js";
 import { fill, matchCommand } from "./user-commands.js";
+import { askedOutright, CARD, type Now } from "./aboutada.js";
+import { isTask, JOB } from "./tasks.js";
+import { ownPanel } from "./ownpanels.js";
+import { DoneOnce, Once } from "./once.js";
+import { plain } from "./sayings.js";
+import { browserProfiles, inBrowser, whichProfile } from "../hands/profiles.js";
 import { speakResult } from "../providers/offline.js";
 import { runTool, toolsFor, type ToolContext } from "./tools.js";
 import type { Platform } from "../platform/index.js";
@@ -37,7 +45,7 @@ import type { EyesAsk } from "../eyes/ask.js";
 import { ASK_BY_DEFAULT, PLATFORM_TOOLS } from "../platform/tools.js";
 import { approvalLevel, judge, makeCode, parseAnswer, spellCode, type Answer, type Level, type Pending, type Source } from "./confirm.js";
 import { isMissedRequest, summarizeMissed } from "./missed.js";
-import { findHelp, isHelpRequest } from "./help.js";
+import { aboutHerself, findHelp, HELP, isHelpRequest, rankHelp } from "./help.js";
 import { replyInstruction, t, type Lang } from "../voice/i18n.js";
 import { openWithSystem } from "../hands/os.js";
 import { getEvents } from "../hands/calendar.js";
@@ -87,15 +95,17 @@ interface Session {
 const SHARED = "shared";
 const scopeOf = (id: string) => `character:${id}`;
 const MAX_TOOL_ROUNDS = 5;
+/** a job may take more: look, click, type, look again */
+const JOB_ROUNDS = 14;
 const MAX_HANDOFFS = 2;
 const APPROVAL_TIMEOUT = 90_000;
 /** The end of a sentence in a stream, with the space after it. */
 const SENTENCE = /[.!?…]+["'”’)\]]*\s+|\n+/;
 /** Reflexes that run straight away for any brain: quick, clear, and their result says it all. */
-const QUICK_REFLEXES = new Set(["set_reminder", "get_weather", "wait", "show_numbers", "hide_numbers", "click_number", "scroll", "open_app", "open_url", "open_file", "open_place", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
+const QUICK_REFLEXES = new Set(["set_reminder", "get_weather", "wait", "show_numbers", "hide_numbers", "click_number", "scroll", "open_app", "open_url", "open_file", "open_place", "open_browser_profile", "take_screenshot", "media_control", "switch_to_window", "type_text", "press_keys", "click_on", "describe_screen"]);
 /** The tools a model on this computer gets: everyday PC work, kept short so it stays quick. */
 const LOCAL_TOOLS = new Set([
-  "open_app", "open_place", "open_url", "open_file", "find_files", "read_file", "web_search",
+  "open_app", "open_place", "open_browser_profile", "open_ada", "open_url", "open_file", "find_files", "read_file", "web_search",
   "describe_screen", "look_at_screen", "click_on", "click_number", "show_numbers", "hide_numbers", "type_text", "press_keys", "scroll", "switch_to_window",
   "media_control", "pc_control", "reminders", "send_email", "check_email", "calendar", "send_whatsapp", "create_file",
   "remember", "recall", "get_time", "get_weather", "handoff", "ada_help",
@@ -107,7 +117,7 @@ const LOCAL_TOOLS = new Set([
 const FILE_TOOLS = new Set(["create_file", "create_folder", "move_file", "delete_file"]);
 /** A small model running on this computer (ADA's own tuned copy, or anything up to about 14B). */
 export function smallModel(model: string): boolean {
-  return /^ada-brain\b/i.test(model) || /(^|[:\-_ ])(0\.\d+|1\.\d+|[1-9]|1[0-4])b\b/i.test(model);
+  return /^ada-(?:brain|tasks)\b/i.test(model) || /(^|[:\-_ ])(0\.\d+|1\.\d+|[1-9]|1[0-4])b\b/i.test(model);
 }
 /** Tools that only look at the screen. */
 // seeing never asks, and neither do the numbers (they only draw on the screen)
@@ -138,7 +148,7 @@ export class Cortex {
     private characters: CharacterStore,
     private memory: MemoryStore,
     private bridge: BrowserBridge,
-    dataDir: string,
+    private dataDir: string,
   ) {
     this.sessionsDir = join(dataDir, "sessions");
     mkdirSync(this.sessionsDir, { recursive: true });
@@ -265,6 +275,16 @@ export class Cortex {
   }
 
   /** A short line from ADA herself (not a model reply): spoken, captioned, not kept in the conversation. */
+  /** The facts about herself that change. */
+  private aboutNow(id: string): Now {
+    const me = this.characters.get(id), chain = me ? this.brain(me) : null, all = chain?.candidates() ?? [], name = (b: BrainSpec) => (b.kind === "offline" ? "my offline brain" : `${b.label.replace(/\s*\(.*?\)|\s*·.*$/g, "")}${b.model && b.kind !== "browser" ? ` with ${/^ada-brain/.test(b.model) ? this.localBase || "a model picked for this computer" : b.model.replace(/^.*\//, "").replace(/:.*$/, "")}` : ""}`);
+    return { version: this.version, brain: all[0] ? name(all[0]) : "my offline brain", spare: all.slice(1).map(name), here: !!all[0] && atHome(all[0]), ears: "", who: me?.name ?? "ADA", data: this.dataDir };
+  }
+  /** the downloaded model behind her tuned copy, when it is known */
+  localBase = "";
+  /** the stronger model on this computer for jobs with several steps ("" when there is none) */
+  taskModel = "";
+  version = "";
   private sayLine(emit: Emit, characterId: string, text: string) {
     emit({ type: "say", characterId, text });
   }
@@ -354,6 +374,10 @@ export class Cortex {
     if (!scene) return emit({ type: "error", message: `Unknown scene ${sceneId}` });
     const text = rawText.trim().slice(0, 4000);
     if (!text) return;
+    // the same words twice within a breath are one request heard twice ("next tab, next tab" is two)
+    const same = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), was = this.lastAsk;
+    this.lastAsk = { text: same, at: Date.now(), scene: sceneId };
+    if (from === "window" && was && was.text === same && was.scene === sceneId && Date.now() - was.at < 2200 && same.length > 7 && !instantCommand(text) && !/\b(?:next|previous|more|again|louder|quieter|up|down|scroll|press|click)\b/.test(same)) return emit({ type: "done", turnId: newId("t_") });
 
     const lang = this.lang();
     // A spoken answer to a waiting approval: yes, no, always, or "confirm" and the code.
@@ -405,6 +429,15 @@ export class Cortex {
       const last = [...sp.turns].reverse().find((x) => x.speaker !== "user");
       return void this.sayLine(emit, last?.speaker ?? who(), last ? last.text : t(lang, "nothingToRepeat"));
     }
+    // "open your settings": her own, never the computer's
+    const mine = ownPanel(text);
+    if (mine) {
+      if (from === "phone") return void this.sayLine(emit, who(), "My settings open in my window on the computer. Ask me there.");
+      return emit({ type: "panel", characterId: who(), panel: mine.panel, ...(mine.tab ? { tab: mine.tab } : {}), ...(mine.close ? { close: true } : {}), say: mine.say });
+    }
+    // what she is, where things are, which brain she uses: she knows that without being asked twice
+    const herself = askedOutright(text, this.aboutNow(who()));
+    if (herself) return void this.sayLine(emit, who(), herself.say);
     // small things done at once: a coin, dice, a number, a password, a stopwatch
     const q = from === "window" ? quick(text, this.stopwatch) : null;
     if (q) return emit({ type: "say", characterId: who(), text: q.say, ...(q.show ? { show: q.show } : {}) });
@@ -540,7 +573,10 @@ export class Cortex {
 
       // Everyday requests: lists, the briefing, the news, your day, the home, undo, and the computer itself. No model needed.
       const known = cfg.hands.contacts.flatMap((p) => [p.name, ...p.aliases]);
-      const day = pass || pick ? null : this.daily(routing.text, cfg, from) ?? this.everyday(saying(routing.text, { apps: cfg.hands.apps, contacts: known }), cfg);
+      const which = this.profilesAsked;
+      this.profilesAsked = null;
+      const picked = which && which.until > Date.now() && routing.text.split(/\s+/).length <= 7 ? whichProfile(plain(routing.text).replace(/^(?:open(?: up)?|use|the|my|with|go with|choose|pick)\s+/g, "").replace(/^(?:the|my)\s+/, ""), inBrowser(browserProfiles(), which.browser)) : null;
+      const day = pass || pick ? null : picked ? { name: "open_browser_profile", args: { profile: picked.email || picked.name, browser: picked.browser } } : this.daily(routing.text, cfg, from) ?? this.everyday(saying(routing.text, { apps: cfg.hands.apps, contacts: known }), cfg);
       quick: if (day && this.permission(day.name, day.args, cfg) !== "deny") {
         const id = routing.speakers[0] ?? s.active ?? cast[0]?.id;
         const me = id ? castMap.get(id) : undefined;
@@ -552,6 +588,7 @@ export class Cortex {
           // the quick way didn't get there, and a brain that can look might: on it goes
           if (!ok && may && day.name === "describe_screen" && !this.brain(me).offline) break quick;
           const say = stripExpressions(speakResult(day.name, result));
+          if (day.name === "open_browser_profile" && /Which one shall I open\?$/.test(result)) this.profilesAsked = { until: Date.now() + 60_000, ...(day.args.browser ? { browser: String(day.args.browser) } : {}) };
           emit({ type: "token", turnId, characterId: id, text: say });
           emit({ type: "reply", turnId, characterId: id, text: say });
           s.turns.push({ id: turnId, speaker: id, text: say, ts: Date.now() });
@@ -860,7 +897,9 @@ export class Cortex {
   }) {
     const { turnId, session: s, me, cast, emit, signal } = a;
     const cfg = this.config.get();
-    const chain = this.brain(me);
+    // a job with several steps gets the stronger brain on this computer, when the quick one would have had it
+    const job = !a.care?.pass && isTask(a.utterance), usual = this.brain(me);
+    const chain = job && this.taskModel && /^ada-brain\b/.test(usual.next()?.model ?? "") ? new BrainChain(() => usual.candidates().flatMap((b) => (/^ada-brain\b/.test(b.model) ? [{ ...b, id: `${b.id}-tasks`, model: this.taskModel, timeout: 240 }, b] : [b])), this.bridge) : usual;
     const others = cast.filter((c) => c.id !== me.id);
     const memOn = cfg.memory.enabled && me.memory.enabled;
     const scopes = this.scopesFor(me);
@@ -996,6 +1035,10 @@ export class Cortex {
       if (fit.length) emit({ type: "trace", turnId, characterId: me.id, stage: "skill", detail: fit.map((x) => x.skill.title).join(", ") });
     }
     // last, so it is the freshest thing the brain has read
+    // asked about herself: what her own manual says, so nothing is made up
+    const manual = a.headless || a.care?.pass || care?.safety.active ? "" : aboutHerself(a.utterance, small);
+    if (manual) extra.push(manual);
+    if (job && tools.length) extra.push(JOB);
     if (a.care?.pass) extra.push(a.care.pass);
     else extra.push(...plan);
     const messages: ChatMessage[] = withContext([{ role: "system", content: system }, ...transcript(s.turns.slice(-cfg.memory.workingTurns), me, castMap)], turnContext({ memories, summary: s.summary, now: new Date(), extra }));
@@ -1013,11 +1056,22 @@ export class Cortex {
     emit({ type: "trace", turnId, characterId: me.id, stage: "deliberate", detail: `thinking with ${reflexResults.length ? "reflex results" : `${tools.length} tools`} · ready in ${Date.now() - t0} ms` });
     let spoken = "";
     let announced = "";
-    for (let round = 0; round < MAX_TOOL_ROUNDS && !signal.aborted; round++) {
-      const out = (t: string) => {
+    // each thing is said once and done once in an answer, however many rounds of tools it takes
+    const asksAgain = /\b(?:repeat|again|once more|say that|what did you)\b/i.test(a.utterance);
+    const once = new Once(
+      (t) => {
         spoken += t;
         emit({ type: "token", turnId, characterId: me.id, text: t });
-      };
+      },
+      asksAgain ? [] : s.turns.filter((t) => t.speaker === me.id).slice(-2).flatMap((t) => t.text.split(/(?<=[.!?…])\s+/)),
+    );
+    const doneOnce = new DoneOnce();
+    let resting = false;
+    const rounds = job || a.headless ? JOB_ROUNDS : MAX_TOOL_ROUNDS;
+    for (let round = 0; round < rounds && !signal.aborted; round++) {
+      const out = (t: string) => once.push(t);
+      const run = new AbortController(), relay = () => run.abort();
+      signal.addEventListener("abort", relay);
       // about how they feel, or their health: each sentence is checked before it is said
       let held = "";
       const checked = (t: string) => {
@@ -1035,9 +1089,9 @@ export class Cortex {
         messages,
         {
           temperature: me.model?.temperature ?? cfg.brain.temperature,
-          tools: round < MAX_TOOL_ROUNDS - 1 && !reflexResults.length ? tools : undefined,
+          tools: round < rounds - 1 && !reflexResults.length && !resting ? tools : undefined,
           maxTokens: 700,
-          signal,
+          signal: run.signal,
           onBrain: (spec, label) => {
             if (label !== announced) emit({ type: "brain", turnId, characterId: me.id, label });
             announced = label;
@@ -1045,30 +1099,50 @@ export class Cortex {
           onFallback: (from, reason) => emit({ type: "trace", turnId, characterId: me.id, stage: "fallback", detail: `${from} unavailable (${truncate(reason, 80)}), trying the next brain` }),
           ...({ hint } as object),
         },
-        (d) => parser.push(d),
-      );
+        (d) => {
+          parser.push(d);
+          // going round in circles: that's enough
+          if (once.stuck) run.abort();
+        },
+      ).catch((e: Error) => {
+        if (once.stuck && !signal.aborted) return { text: "", toolCalls: [] };
+        throw e;
+      }).finally(() => signal.removeEventListener("abort", relay));
       parser.end();
       if (held.trim() && care!.sentence(held)) out(held);
+      once.end();
       if (!res.toolCalls.length) break;
       if (spoken && !/\s$/.test(spoken)) {
         spoken += " ";
         emit({ type: "token", turnId, characterId: me.id, text: " " });
       }
       messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
+      let news = 0;
       for (const call of res.toolCalls) {
+        const already = doneOnce.before(call.name, call.args);
+        if (already) {
+          emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${call.name}: already done, not again` });
+          messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: already });
+          continue;
+        }
+        news++;
         emit({ type: "trace", turnId, characterId: me.id, stage: "act", detail: `${call.name} ${truncate(JSON.stringify(call.args), 90)}` });
         const raw = await this.useTool(call.name, call.args, ctx, { me, emit, signal, turnId, sceneId: a.sceneId, session: s, cast });
         const { text: got, images } = takeImages(raw);
         // words from outside are read, never obeyed
         const result = this.platform?.check.screen(call.name, got, watch) ?? got;
         watch?.full(call.name, result);
+        doneOnce.note(call.name, call.args, result);
         // only the newest picture goes back to the brain; an unchanged screen keeps the last one
         if (images.length) for (const m of messages) if (m.role === "tool") delete m.images;
         emit({ type: "tool", turnId, characterId: me.id, name: call.name, args: call.args, result: truncate(result, 300), images: images.map((i) => `/api/shot/${i.name}`) });
         messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: truncate(result, 6000), images: images.length ? images.map(({ mime, data }) => ({ mime, data })) : undefined });
       }
+      // it only asked for what was done already: now it answers
+      resting = !news;
     }
 
+    once.finish();
     if (care && !signal.aborted) {
       // the brain said nothing usable to someone who opened up: she answers herself
       if (!stripExpressions(spoken).trim() && !a.care!.pass) {
@@ -1143,6 +1217,7 @@ export class Cortex {
     const p = this.platform;
     if (!p) return [];
     const names: string[] = ["add_to_inbox", "ada_help"];
+    if (!headless) names.push("open_ada");
     if (!headless && detectAgents(cfg.platform.agents).length) names.push("coding_agents", "ask_coding_agent", "show_agent_output");
     if (p.knowledge.count) names.push("search_knowledge");
     if (p.skills().length) names.push("use_skill");
@@ -1747,9 +1822,15 @@ export class Cortex {
         const l = p.automation.startLoop({ goal, characterId: o.me.id, everyMinutes: Number(args.every_minutes) || 20, maxRuns: Number(args.max_runs) || 10 });
         return `Started working on it in the background: every ${l.everyMinutes} minutes, up to ${l.maxRuns} runs. Progress and the result go to the inbox.`;
       }
+      case "open_ada": {
+        const page = ownPanel(`open your ${String(args.page ?? "settings").replace(/\bsettings\b/i, "").trim()} settings`.replace(/\s+/g, " "));
+        if (!page) return "I have no window called that.";
+        o.emit({ type: "panel", characterId: o.me.id, panel: page.panel, ...(page.tab ? { tab: page.tab } : {}), say: "" });
+        return `It is open in ADA's window now: ${page.say.replace(/^Here(?:'s| are) /, "")}`;
+      }
       case "ada_help": {
-        const page = findHelp(String(args.question ?? ""));
-        return page ? `${page.title}\n${page.body}` : "No help page matches. Pages: " + (await import("./help.js")).HELP.map((h) => h.title).join(", ");
+        const pages = rankHelp(String(args.question ?? "")).slice(0, 2).filter((x, i, all) => !i || x.score > all[0].score * 0.7);
+        return pages.length ? pages.map((x) => `${x.page.title}\n${x.page.body}`).join("\n\n") : "No page matches. Pages: " + HELP.map((h) => h.title).join(", ");
       }
       case "coding_agents": {
         const found = detectAgents(cfg.platform.agents);
@@ -1855,6 +1936,10 @@ export class Cortex {
   }
 
   /** the last thing she put right, in case you hold on to it */
+  /** what was asked last, and when */
+  private lastAsk: { text: string; at: number; scene: string } | null = null;
+  /** she asked which browser profile: the next words can be just its name */
+  private profilesAsked: { until: number; browser?: string } | null = null;
   private setRight: { at: number; text: string } | null = null;
   /** Jobs the team is on, newest first. */
   readonly jobs: Job[] = [];

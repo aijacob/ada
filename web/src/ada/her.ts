@@ -697,19 +697,22 @@ export class Her {
     if (!this.spun) this.spin.set(this.yaw.x), (this.spun = true);
     this.spin.to(near(this.yaw.x, this.spin.x), dt);
     if (!keep) {
-      p.texture(Her.SOLID, so.draw(this.spin.x, s), false);
+      const pic = so.draw(this.spin.x, s);
+      if (!so.eye) p.texture(Her.SOLID, pic, false);
       this.cost += (performance.now() - t0 - this.cost) * 0.05;
     }
     const fr = so.frame, d = this.slab;
-    const x0 = x - fr.x, y0 = floor - fr.y;
+    // face to face she is on somebody else's picture already
+    const own = !!so.eye, x0 = own ? 0 : x - fr.x, y0 = own ? 0 : floor - fr.y;
     d.now.set([x0, y0, x0 + fr.w, y0, x0, y0 + fr.h, x0 + fr.w, y0 + fr.h]);
-    p.add(d, ONE, 1, 1, Her.SOLID);
+    if (!own) p.add(d, ONE, 1, 1, Her.SOLID);
     const on = (n: Parameters<Solid["spot"]>[0], off?: [number, number, number]): [number, number] => { const [u, v] = so.spot(n, off); return [x0 + u, y0 + v]; };
     const head = on("Head", [0, 0.16, 0.02]), chest = on("Spine", [0, -0.02, 0]), hip = on("Hips"), right = on("RightHand", [0, 0.07, 0]), left = on("LeftHand", [0, 0.07, 0]);
     // the hand that is nearer to you is the one things are done with
     this.spots = { head, chest, hand: this.view === "S" && this.flip < 0 ? left : right, hip };
     // where her wrists are on her painting, for what she holds
     const root = mul(move(x, floor), mul(grow(s, s), move(-MID.F, -FLOOR))), back = (q: [number, number]): [number, number] => [(q[0] - x) / s + MID.F, (q[1] - floor) / s + FLOOR];
+    if (own) return (this.headX = head[0]), (this.headY = head[1]), false;
     const w1 = back(on("RightHand")), w2 = back(on("LeftHand")), e1 = back(on("RightForeArm")), e2 = back(on("LeftForeArm"));
     this.wrist(0, e1, w1, 0, dt); this.wrist(1, e2, w2, 0, dt);
     const c = back(chest), h = back(on("Head")), chestM = move(c[0] - MID.F, c[1] - this.y(560)), headM = move(h[0] - F.neck[0], h[1] - (F.neck[1] - 60));

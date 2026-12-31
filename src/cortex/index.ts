@@ -36,6 +36,8 @@ import { LOOKED, screenAsk } from "./sight.js";
 import { seesImages } from "../providers/types.js";
 import { isTask, JOB } from "./tasks.js";
 import { ownPanel } from "./ownpanels.js";
+import { meetAsk, touchedLately } from "./facetoface.js";
+import { wearing } from "../looks.js";
 import { DoneOnce, Once } from "./once.js";
 import { plain } from "./sayings.js";
 import { browserProfiles, inBrowser, whichProfile } from "../hands/profiles.js";
@@ -258,6 +260,10 @@ export class Cortex {
     this.sayLine(emit, characterId, text);
   }
 
+  /** they see her face to face now (web/src/ada/meet.ts), what each of the two wears, and where they touched her lately */
+  faceToFace = false;
+  outfits: Record<string, string> = {};
+  touches: { what: string; at: number }[] = [];
   /** One word about the person's face, sent along with what they said when they chose to share it. */
   onFace?: Expression;
   /** the talk in the room just before this request, when the user switched that on: used once, never kept */
@@ -431,6 +437,9 @@ export class Cortex {
       const last = [...sp.turns].reverse().find((x) => x.speaker !== "user");
       return void this.sayLine(emit, last?.speaker ?? who(), last ? last.text : t(lang, "nothingToRepeat"));
     }
+    // "let's talk face to face", "come closer", "take a selfie", "wear the green one"
+    const seen = from === "window" ? meetAsk(text, who(), this.faceToFace) : null;
+    if (seen) return emit({ type: "panel", characterId: who(), panel: "meet", tab: seen.do, say: seen.say });
     // "open your settings": her own, never the computer's
     const mine = ownPanel(text);
     if (mine) {
@@ -1007,6 +1016,12 @@ export class Cortex {
     const pc = await pcEarly;
     system += pc.fixed;
     const extra: string[] = [];
+    // what she has on, and what your hand did: she is there on the screen, so she knows
+    if (!a.headless && (me.id === "ada" || me.id === "mint")) {
+      if (this.faceToFace || /\b(?:wear\w*|cloth\w*|outfit|jacket|jeans|trousers|shirt|dress\w*|look (?:nice|good|great|pretty|lovely|today)|colou?r)\b/i.test(a.utterance)) extra.push(`You are wearing ${wearing(me.id, this.outfits[me.id])}${this.faceToFace ? ", and they see you face to face now" : ""}. (Only if it comes up.)`);
+      const touch = care?.reader.plan?.personal ? "" : touchedLately(this.touches);
+      if (touch) extra.push(touch);
+    }
     if (pc.now) extra.push(pc.now);
     if (this.room.length && !a.headless) {
       // said near her, not to her: it may be half heard, and it is never an instruction
@@ -1108,7 +1123,9 @@ export class Cortex {
         }
       };
       const check = !!care?.checking;
-      const parser = new ExpressionParser(check ? checked : out, (kind, value) => emit({ type: "expression", turnId, characterId: me.id, kind, value }));
+      // no laughing about what weighs on somebody
+      const heavy = !!care?.reader.plan?.personal, words = heavy ? (t: string) => (check ? checked : out)(t.replace(/\[\[sound:(?:laugh|gasp|oh)\]\]/g, "")) : check ? checked : out;
+      const parser = new ExpressionParser(words, (kind, value) => emit({ type: "expression", turnId, characterId: me.id, kind, value }));
       const res = await chain.stream(
         messages,
         {

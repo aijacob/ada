@@ -36,7 +36,7 @@ export class HomeDuo {
   private calm = matchMedia("(prefers-reduced-motion: reduce)");
   failed = "";
 
-  constructor(private o: { inset: () => number; settings: () => void; desktop?: () => void; ready: () => void; /** the other one is asked for: she comes, here and wherever else they are */ bring?: (who: Cast) => void }) {
+  constructor(private o: { inset: () => number; settings: () => void; desktop?: () => void; ready: () => void; /** the other one is asked for: she comes, here and wherever else they are */ bring?: (who: Cast) => void; outfit?: (who: Cast) => string; touched?: (what: string) => void }) {
     document.addEventListener("pointermove", (e) => this.move(e), { passive: true });
     document.addEventListener("pointerdown", (e) => this.down(e), true);
     const drop = () => (document.body.classList.remove("duo-held"), this.duo?.release());
@@ -80,6 +80,8 @@ export class HomeDuo {
           const right = innerWidth - this.o.inset() - 14, dock = document.querySelector(".dock")?.getBoundingClientRect();
           return { floor: innerHeight - 14, left: 14, right, ledge: dock && dock.width > 200 && dock.right < right ? { y: dock.top + 3, left: dock.left + 20, right: dock.right - 20 } : null };
         },
+        outfit: () => this.o.outfit?.(castOf(this.s.who)) ?? "usual",
+        onTouch: (what) => this.o.touched?.(what),
         // each has a beanbag of her own here too: in the corner she lives in
         bag: () => ({ at: this.s.bagAt ?? (this.s.home > 0.5 ? 0.97 : 0.03), colour: castOf(this.s.who) === "mint" ? "teal" : "violet" }),
         onBag: (at) => ((this.s = { ...this.s, bagAt: at }), store.set("duo", this.s)),
@@ -131,6 +133,9 @@ export class HomeDuo {
     if (g.startsWith("give ")) return void d.give(g.slice(5), who);
     if (g.startsWith("face ")) return void d.face(g.slice(5), who);
     d.do(same[g] ?? g, who);
+  }
+  dress() {
+    for (const d of this.duo?.duos ?? []) d.dress();
   }
   /** What was recognised in front of the camera: one of them has that too. */
   sees(names: string[]) {

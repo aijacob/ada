@@ -6,7 +6,7 @@
  * frame: x to her left, y up, z the way she faces) and puts her bones there: the pelvis where it is told, each
  * foot on its mark with the knee finding its place, every other bone turned the shortest way to its direction.
  */
-import { Bone, DirectionalLight, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Quaternion, Scene, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, BufferAttribute, TextureLoader, type Texture } from "three";
+import { Bone, type Camera, DirectionalLight, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, Object3D, OrthographicCamera, Quaternion, Scene, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, BufferAttribute, TextureLoader, Vector4, type IUniform, type Texture } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Look } from "./face";
 import { FaceRig } from "./facerig";
@@ -113,12 +113,30 @@ export const LIMITS = {
   bend: 42, lean: 26, twist: 40,
 } as const;
 
+interface Dyes { [k: string]: IUniform; dyeTop: IUniform<Vector4>; dyeLegs: IUniform<Vector3>; dyeAir: IUniform<Vector3>; dyeHem: IUniform<number> }
 /**
  * Skin lets light in: where the lamp leaves it the shade is warm and never black, and it glows a little at its edges.
  * Hair and cloth get a thin cool light along the outline, as if a lamp stood behind her.
  */
-function soften(m: MeshStandardMaterial) {
+function soften(m: MeshStandardMaterial, dyes: Dyes) {
   m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, dyes);
+    // other clothes: which points are her top and which her trousers is written in the model (`_cloth`), and the cloth is
+    // dyed with every fold and seam left in it; what is bright or skin there (a zip, a button, a wrist) stays as it is
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec4 dyeTop;\nuniform vec3 dyeLegs;\nuniform vec3 dyeAir;\nuniform float dyeHem;\nvarying vec3 vCloth;").replace("#include <map_fragment>", `#include <map_fragment>
+      if (dyeTop.w > 0.5) {
+        vec3 c = diffuseColor.rgb;
+        vec2 part = vCloth.xy;
+        // a hoodie and trousers of one cloth: its hem is a line, sharper than the points of the model
+        if (dyeHem > 0.0) { float all = clamp(part.x + part.y, 0.0, 1.0), up = smoothstep(dyeHem - 0.002, dyeHem + 0.002, vCloth.z); part = vec2(all * up, all * (1.0 - up)); }
+        float l = dot(c, vec3(0.3, 0.59, 0.11)), top = part.x * (1.0 - smoothstep(0.07, 0.13, l)), legs = part.y * (1.0 - smoothstep(0.17, 0.27, l));
+        // (a light cloth shows less of its weave than a dark one)
+        float lt = dot(dyeTop.rgb, vec3(0.3, 0.59, 0.11));
+        c = mix(c, dyeTop.rgb * clamp(pow(l / 0.0165, mix(0.6, 0.2, smoothstep(0.03, 0.3, lt))), 0.45, 1.9), top);
+        c = mix(c, dyeLegs * clamp(pow(l / 0.022, 0.34), 0.5, 1.6), legs * (1.0 - top));
+        diffuseColor.rgb = c;
+      }`);
+    sh.vertexShader = sh.vertexShader.replace("void main() {", "attribute vec4 _cloth;\nvarying vec3 vCloth;\nvoid main() {\n  vCloth = vec3(_cloth.xy, position.y);");
     sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `
       vec3 base = diffuseColor.rgb;
       float light = dot(base, vec3(0.3, 0.59, 0.11));
@@ -129,15 +147,36 @@ function soften(m: MeshStandardMaterial) {
       float wrap = clamp((lit + 0.55) / 1.55, 0.0, 1.0);
       outgoingLight = mix(outgoingLight, base * mix(vec3(0.80, 0.55, 0.50), vec3(1.06, 1.03, 1.0), wrap), skin * 0.6);
       outgoingLight += skin * base * vec3(0.30, 0.12, 0.07) * edge;
+      outgoingLight *= dyeAir;
       outgoingLight += (1.0 - skin) * edge * smoothstep(-0.5, 0.8, vNormal.y) * (base * 1.4 + 0.022) * vec3(0.86, 0.88, 1.0);
       #include <opaque_fragment>`);
   };
 }
 
 export class Solid {
-  private scene = new Scene();
-  private cam = new OrthographicCamera();
-  private root: Object3D;
+  readonly scene = new Scene();
+  private flatCam = new OrthographicCamera();
+  /** who looks at her: from straight ahead without perspective, or a camera of somebody's own (`eye`) */
+  private cam: Camera = this.flatCam;
+  /** Face to face she is drawn by somebody else's camera, straight onto their picture. */
+  eye: ((yaw: number) => { cam: Camera; w: number; h: number; canvas: HTMLCanvasElement }) | null = null;
+  readonly root: Object3D;
+  /** her two lamps: the sky, and the sun from the upper left */
+  readonly lamps: { sky: HemisphereLight; sun: DirectionalLight };
+  private dyes: Dyes = { dyeTop: { value: new Vector4() }, dyeLegs: { value: new Vector3() }, dyeAir: { value: new Vector3(1, 1, 1) }, dyeHem: { value: 0 } };
+  /** Dress her: the colours of an outfit (src/looks.ts), or her own clothes as they were made. */
+  wear(o: { top: [number, number, number] | null; legs: [number, number, number] | null }, hem = 0) {
+    const lin = (x: number) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+    if (o.top) this.dyes.dyeTop.value.set(lin(o.top[0]), lin(o.top[1]), lin(o.top[2]), 1);
+    else this.dyes.dyeTop.value.w = 0;
+    const l = o.legs ?? [0.1, 0.1, 0.1];
+    this.dyes.dyeHem.value = hem ? this.part.Hips.restWP.y - hem : 0;
+    this.dyes.dyeLegs.value.set(lin(l[0]), lin(l[1]), lin(l[2]));
+  }
+  /** The colour of the light where she is. */
+  air(r: number, g: number, b: number) {
+    this.dyes.dyeAir.value.set(r, g, b);
+  }
   private part = {} as Record<Name, Part>;
   /** metres to a painting pixel: she is as tall here as she is painted */
   readonly k: number;
@@ -200,10 +239,12 @@ export class Solid {
     this.root = model;
     this.scene.add(model);
     // lit like a figure in an animated film: a warm lamp from one side, a cool sky, and a soft light behind her
-    this.scene.add(new HemisphereLight(0xfbf6ff, 0xa58fb0, 1.75));
+    const sky = new HemisphereLight(0xfbf6ff, 0xa58fb0, 1.75);
+    this.scene.add(sky);
     const sun = new DirectionalLight(0xffefdc, 1.75);
     sun.position.set(-1.3, 1.9, 2.6);
     this.scene.add(sun);
+    this.lamps = { sky, sun };
     model.updateMatrixWorld(true);
     const bones: Record<string, Object3D> = {};
     model.traverse((o) => {
@@ -212,7 +253,7 @@ export class Solid {
       if ((o as Mesh).isMesh) {
         const m = (o as Mesh).material as MeshStandardMaterial;
         m.roughness = 0.78; m.metalness = 0;
-        soften(m);
+        soften(m, this.dyes);
         (o as Mesh).frustumCulled = false;
       }
     });
@@ -362,6 +403,10 @@ export class Solid {
     const p = this.part[n as Name]?.p;
     return p ? [p.x, p.y, p.z] : [0, 0, 0];
   }
+  /** how high a joint is while she stands at rest */
+  standing(n: string): number {
+    return this.part[n as Name]?.restWP.y ?? 0;
+  }
   /** her joints, by name */
   static readonly JOINTS = NAMES;
   /** where her limbs pointed and her feet stood a moment ago: nothing gets from one place to another in no time */
@@ -425,6 +470,23 @@ export class Solid {
       const up = Math.asin(Math.max(-1, Math.min(1, a.u[1]))) / RAD, rise = Math.max(0, Math.min(1, (up + 40) / 130));
       const lift = rise * rise * (3 - 2 * rise) * 40 + j.shrug * 13 - Math.max(0, -a.u[1] - 0.55) * 20, fore_ = Math.max(-0.3, Math.min(1, a.u[2])) * 14;
       this.put(`${side}Shoulder` as Name, new Quaternion().copy(qc).multiply(new Quaternion().setFromAxisAngle(Y, -sd * fore_ * RAD)).multiply(new Quaternion().setFromAxisAngle(Z, sd * lift * RAD)).multiply(P[`${side}Shoulder` as Name].restWQ));
+      // a hand goes to her face, never into it
+      {
+        const sh = P[`${side}Shoulder` as Name], up_ = P[`${side}Arm` as Name], fo = P[`${side}ForeArm` as Name], ha = P[`${side}Hand` as Name];
+        const elbow = up_.restP.clone().applyQuaternion(sh.q).add(sh.p).addScaledVector(u, fo.restWP.distanceTo(up_.restWP)), wrist = elbow.clone().addScaledVector(f, ha.restWP.distanceTo(fo.restWP));
+        const head = new Vector3(0, 0.125, 0.045).applyQuaternion(new Quaternion().copy(qc).multiply(qh)).add(P.Head.p);
+        let deep = 0;
+        const out = new Vector3();
+        for (const [along, r] of [[0, 0.16], [0.055, 0.175], [0.11, 0.17]] as const) {
+          const v = wrist.clone().addScaledVector(h, along).sub(head), d = v.length();
+          if (r - d > deep) (deep = r - d), out.copy(v);
+        }
+        if (deep > 0) {
+          // out toward you rather than through the back of her head
+          out.normalize().add(new Vector3(0, -0.15, 0.5).applyQuaternion(qc)).normalize();
+          f.copy(wrist.addScaledVector(out, deep * 1.15).sub(elbow)).normalize();
+        }
+      }
       this.limb(`${side}Arm` as Name, u, f, FORWARD.clone().applyQuaternion(qc), L.armTwist * RAD, dt);
       this.unturned(`${side}Arm` as Name, u);
       this.aim(`${side}ForeArm` as Name, f);
@@ -502,10 +564,17 @@ export class Solid {
    * The picture is on the shared canvas until the next one is drawn.
    */
   draw(yaw: number, scale: number): HTMLCanvasElement {
+    if (this.eye) {
+      this.root.rotation.y = yaw * RAD;
+      const e = this.eye(yaw);
+      this.cam = e.cam;
+      this.frame = { w: e.w, h: e.h, x: 0, y: 0 };
+      return e.canvas;
+    }
     const { r, canvas } = renderer(), ppm = scale / this.k, wide = this.tall * 2.5, high = this.tall * 1.5, under = this.tall * 0.14;
     const w = Math.ceil(wide * ppm), h = Math.ceil(high * ppm);
     if (canvas.width !== w || canvas.height !== h) r.setSize(w, h, false);
-    const c = this.cam;
+    const c = (this.cam = this.flatCam);
     c.left = -wide / 2; c.right = wide / 2; c.top = high - under; c.bottom = -under; c.near = -10; c.far = 10;
     // from a little above, the way one looks at somebody standing on a desk
     c.position.set(0, 0, 0);

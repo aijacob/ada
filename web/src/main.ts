@@ -10,6 +10,9 @@ import { MeetingNotes } from "./app/meeting";
 import { Segments } from "./app/segments";
 import { applyMyVoice } from "./app/voiceid";
 import { int16, Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
+import { forVoice } from "../../src/voice/sounds";
+import { Meet } from "./ada/meet";
+import { OUTFITS, type Frame } from "../../src/looks";
 import { localModels, resample } from "./app/localmodels";
 import { InWindowModel } from "./app/webllm";
 import { kokoro } from "./app/kokoro";
@@ -67,6 +70,8 @@ export const app = {
   listener: null as unknown as Listener,
   /** her better ears: "ready" once the recogniser runs on this computer */
   ears: { state: "off", text: "" } as { state: string; text: string; pct?: number; size?: number },
+  /** the living voice, the one that laughs: the same, with whether it has just been fetched */
+  living: { state: "off", text: "" } as { state: string; text: string; pct?: number; size?: number; fresh?: boolean; installed?: boolean },
   webllm: null as unknown as InWindowModel,
   /** what stands behind ADA, figure or orb, and every slider of it */
   look: normLook(store.get("look", {})) as Look,
@@ -281,6 +286,8 @@ export function setInboxCount(n: number) {
 }
 const webBtn = iconBtn("map", "Live map: everything ADA can do, lit up as she uses it", () => toggleWeb());
 webBtn.classList.add("keeps");
+const meetBtn = iconBtn("face", "Face to face: see her up close, change her clothes, take a picture", () => (meet.on ? meet.close() : void meet.open()));
+meetBtn.classList.add("keeps");
 const camBtn = iconBtn("camera", "Camera: follow you, hand signs, expressions", () => openPanel("camera"));
 camBtn.classList.add("keeps", "cam-btn");
 const top = h(
@@ -294,6 +301,7 @@ const top = h(
   h(
     "div",
     { class: "icons" },
+    meetBtn,
     webBtn,
     camBtn,
     cortexBtn,
@@ -320,7 +328,77 @@ const duo = new HomeDuo({
   desktop: (window as any).adaDesktop ? () => void api.put("config", { voice: { ...voiceCfg(), buddy: { ...(voiceCfg() as any).buddy, enabled: true } } }).then((r: any) => ((app.config = r.config), toast("I'm on your desktop now, just above the taskbar.")), (e: Error) => toast(e.message)) : undefined,
   ready: () => showDuo(),
   bring: (who) => present(who),
+  outfit: (who) => meet.s.outfit[who],
+  touched: (what) => app.link.send({ type: "touch", what }),
 });
+/** Face to face with her (web/src/ada/meet.ts). */
+const meet: Meet = new Meet({
+  who: () => (app.cast()[0]?.id === "mint" || (app.cast()[0]?.id !== "ada" && duo.who === "mint") ? "mint" : "ada"),
+  bring: (who) => (present(who), void meet.open(who)),
+  touched: (_who, what) => app.link.send({ type: "touch", what }),
+  dressed: () => tellOutfits(),
+  voices: () => {
+    const v = app.char(meet.who)?.voice;
+    return { engine: v?.engine ?? "", voice: v?.voice ?? "", state: app.living.state, text: app.living.text, pct: app.living.pct, installed: !!app.living.installed, mb: Math.round((app.living.size ?? 425e6) / 1e6) };
+  },
+  voice: (pick) => void giveVoice(meet.who, pick),
+  full: () => toggleFullscreen(),
+  shown: (on) => {
+    if (on && panelOpen()) closePanel();
+    meetBtn.classList.toggle("on", on);
+    showDuo();
+    app.stage?.setCovered(on);
+  },
+});
+(window as any).__meet = meet;
+function tellOutfits() {
+  app.link.send({ type: "outfit", ...meet.s.outfit });
+  duo.dress();
+  (window as any).adaDesktop?.buddy?.("outfit", meet.s.outfit);
+}
+/**
+ * Give one of them another voice: "natural", or one of the living ones (grace, emma, archer, miles), which are fetched
+ * the first time. What she sounded like before is kept, so "natural" brings that back.
+ */
+async function giveVoice(who: string, pick: string) {
+  const c = app.char(who);
+  if (!c) return;
+  const was = store.get<Record<string, string>>("naturalVoice", {});
+  if (pick !== "natural" && app.speaker.lang !== "en") return sayAsAda("My living voices speak English only, so I'll keep this one.");
+  if (c.voice.engine === "kokoro") store.set("naturalVoice", { ...was, [who]: c.voice.voice });
+  const voice = pick === "natural" ? { ...c.voice, engine: "kokoro" as const, voice: was[who] ?? (who === "mint" ? "af_bella" : "af_heart") } : { ...c.voice, engine: "lively" as const, voice: pick || (who === "mint" ? "emma" : "grace") };
+  const here = !!app.living.installed;
+  try {
+    if (pick !== "natural" && !here) await api.post("lively/get");
+    const saved = await api.put(`characters/${who}`, { ...c, voice });
+    const i = app.characters.findIndex((x) => x.id === who);
+    if (i >= 0) app.characters[i] = saved;
+    meet.refresh();
+    app.speaker.stop();
+    const say = pick === "natural" ? "Back to this voice." : here ? "[[sound:laugh]] Okay, this is me now. What do you think?" : "I'm getting that voice now. I'll change over when it's here.";
+    app.speaker.unlock();
+    app.speaker.say(who, forVoice(say), app.char(who)!.voice);
+    caption(app.char(who)!.name, say.replace(/\[\[[^\]]*\]\]\s*/g, ""));
+  } catch (e) {
+    toast(`Couldn't change the voice: ${(e as Error).message}`);
+  }
+}
+(window as any).__giveVoice = giveVoice;
+/** What was said about seeing her: "face to face", "come closer", "wear the green one", "take a selfie". */
+function meetDo(what: string) {
+  const [a, b] = what.split(":"), who = meet.on ? meet.who : app.cast()[0]?.id === "mint" ? "mint" : "ada";
+  if (a === "leave") return meet.close();
+  if (a === "voice") return void giveVoice(who, b);
+  if (a === "outfit") {
+    const now = OUTFITS.findIndex((o) => o.id === meet.s.outfit[who]);
+    return meet.wear(b === "next" ? OUTFITS[(now + 1) % OUTFITS.length].id : b, who);
+  }
+  if (a === "place") meet.set({ place: b });
+  if (a === "body" || a === "portrait" || a === "close") meet.frame(a as Frame);
+  const was = meet.on;
+  void meet.open(who);
+  if (a === "picture") setTimeout(() => void meet.picture(), was ? 1100 : 3600);
+}
 /**
  * Only one of them is here at a time, and whoever is here is who answers: ADA, straight business, or Mint, the fun
  * one. Asking for the other one (by name, from a menu, or by going to her conversation) brings her everywhere at
@@ -344,7 +422,7 @@ export function showDuo() {
   const cast = app.stage ? app.cast() : [];
   // one ADA at a time: while she walks on the desktop (in front of every window), she isn't in this one too
   const out = !!(window as any).adaDesktop && !!(voiceCfg() as any).buddy?.enabled;
-  const want = app.look.body === "ada" && cast.length > 0 && cast.every((c) => PAINTED_ONES.includes(c.id)) && !document.body.classList.contains("compact");
+  const want = !meet.on && app.look.body === "ada" && cast.length > 0 && cast.every((c) => PAINTED_ONES.includes(c.id)) && !document.body.classList.contains("compact");
   void duo.show(want && !out && app.entered);
   app.stage?.setStoodIn(want && !duo.failed);
 }
@@ -569,6 +647,7 @@ export function setLook(l: Look) {
 let lookTimer = 0;
 
 root.append(intro, web.el, overview.el, top, cortex, captions, voiceLine.el, approvals, app.camera.el, dock);
+meet.mount(root);
 
 /* ---------------- helpers ---------------- */
 
@@ -654,6 +733,7 @@ function paintedState(v: string, who = "ada") {
   if (`${who} ${on}` === painted) return;
   painted = `${who} ${on}`;
   duo.tell("state", on, who);
+  if (who === meet.who) meet.state(on);
   (window as any).adaDesktop?.buddy?.("ada", { state: on, who });
 }
 let capTimer = 0;
@@ -700,7 +780,7 @@ function say(text: string) {
   timing = { at: performance.now(), entry: last && last.sent === text ? last : null };
   lastSaid = text;
   const overheard = room.recent();
-  app.link.send({ type: "say", text, seen: app.camera.forBrain, camera: app.camera.showing, ...(overheard.length ? { room: overheard } : {}) });
+  app.link.send({ type: "say", text, seen: app.camera.forBrain, camera: app.camera.showing, meet: meet.on, ...(overheard.length ? { room: overheard } : {}) });
 }
 
 function greetAll() {
@@ -723,13 +803,13 @@ app.link.on("speaking", (e) => {
   const v = voiceCfg();
   // spoken replies are short: code, tables and long lists stay on screen
   // (what the companion says is said in full, and at the pace the moment needs)
-  const gate = v.short && !e.full ? new SpeechGate({ ...SPEAK_DEFAULTS, lang: v.language }) : null;
+  const gate = v.short && !e.full ? new SpeechGate({ ...SPEAK_DEFAULTS, lang: v.language, sounds: c2?.voice.engine === "lively" }) : null;
   buffers.set(e.characterId, {
     text: "",
     gate,
     full: !!e.full,
     sentences: new SentenceBuffer((s) => {
-      const say = gate ? gate.push(s) : s.replace(/\[\[[^\]]*\]\]/g, " ");
+      const say = gate ? gate.push(s) : forVoice(s).replace(/\[\[[^\]]*\]\]/g, " ");
       if (say && c2) app.speaker.say(c2.id, say, e.pace && e.pace !== 1 ? { ...c2.voice, rate: (c2.voice.rate || 1) * e.pace } : c2.voice);
     }),
   });
@@ -1013,7 +1093,10 @@ app.link.on("changed", (e) => {
 /** "Open your settings": the page she means, in this window, which comes up if it was put away. */
 app.link.on("panel", (e) => {
   if (!app.entered) enter();
-  if (e.close) closePanel();
+  if (e.panel === "meet") {
+    if (e.tab !== "leave") (window as any).adaDesktop?.present?.();
+    meetDo(String(e.tab ?? "open"));
+  } else if (e.close) closePanel();
   else {
     (window as any).adaDesktop?.present?.();
     openPanel(e.panel, e.tab, true);
@@ -1193,12 +1276,13 @@ app.speaker.onStart = (id) => {
   app.listener?.setPaused(true);
 };
 app.speaker.onLevel = (id, level) => app.stage.get(id)?.setTalk(level);
-app.speaker.wantMouth = () => duo.showing || !!(window as any).adaDesktop?.mouth;
+app.speaker.wantMouth = () => meet.on || duo.showing || !!(window as any).adaDesktop?.mouth;
 app.speaker.onMouth = (id, track, text, clock) => {
   const who = id === "mint" ? "mint" : "ada";
-  if (id === app.cast()[0]?.id || PAINTED_ONES.includes(id)) duo.speak(track, text, clock, who);
+  if (meet.on) who === meet.who && meet.speak(track, text, clock);
+  else if (id === app.cast()[0]?.id || PAINTED_ONES.includes(id)) duo.speak(track, text, clock, who);
   // the one on the desktop says it too
-  (window as any).adaDesktop?.mouth?.({ at: track.at, v: track.v, word: track.word, dur: track.dur, from: clock(), text: text.slice(0, 300), who });
+  (window as any).adaDesktop?.mouth?.({ at: track.at, v: track.v, word: track.word, dur: track.dur, acts: track.acts, from: clock(), text: text.slice(0, 300), who });
 };
 app.speaker.onEnd = (id) => app.stage.get(id)?.setState("idle");
 app.speaker.onIdle = () => {
@@ -1230,6 +1314,16 @@ function noteHeard(text: string, sent: string | null, other = false) {
 /** The request being timed: from sending it to her first words and her voice (for Troubleshoot). */
 let timing: { at: number; entry: any } | null = null;
 
+/** The voice that laughs and sighs: whether it is here. */
+// (the server says how the voice stands as soon as the window is connected: a good moment to say what they wear)
+app.link.on("lively", (e: any) => {
+  if (!app.living.size) setTimeout(tellOutfits, 400);
+  const was = app.speaker.living;
+  app.speaker.living = e.state === "ready";
+  if (!was && app.speaker.living && app.living.state === "starting" && app.living.fresh) toast("The living voice is ready. Say: tell me something funny.");
+  setTimeout(() => meet.refresh());
+  app.living = { ...e, fresh: e.state === "downloading" || (e.state === "starting" && app.living.fresh) };
+});
 /** Her better ears: where they stand, and the line to them. */
 app.link.on("ears", (e: any) => {
   const before = app.ears.state;
@@ -1629,7 +1723,7 @@ function enter() {
   intro.classList.add("gone");
   app.speaker.unlock();
   // start loading the natural voice now; the browser voice covers the first lines if it isn't ready yet
-  if (app.characters.some((c) => c.voice.engine === "kokoro")) kokoro.load();
+  if (app.characters.some((c) => c.voice.engine === "kokoro" || c.voice.engine === "lively")) kokoro.load();
   app.stage.summonAll(false);
   showDuo();
   setTimeout(() => duo.duo?.do("wave"), 2600);
@@ -1670,6 +1764,7 @@ async function boot() {
     const d = (window as any).adaDesktop;
     if (what === "state") return void paintedState(String(value), id);
     duo.tell(what, value, id);
+    if (id === meet.who) meet.tell(what, String(value));
     if (what === "gesture") d?.buddy?.(id === "mint" ? "do-mint" : "do", { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" }[String(value)] ?? value);
     else if (what === "mood") d?.buddy?.("mood", value);
   };

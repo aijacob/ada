@@ -223,6 +223,12 @@ export class Stage {
     this.poke(400);
   }
   private stoodIn = false;
+  private covered = false;
+  /** Face to face fills the window: the stage rests. */
+  setCovered(on: boolean) {
+    this.covered = on;
+    if (!on) this.poke(600);
+  }
   onTell: (id: string, what: string, value: string | number) => void = () => {};
 
   /** How loud the microphone is right now (0..1), while ADA listens. */
@@ -405,6 +411,8 @@ export class Stage {
     // rate otherwise, and only a few frames a second when her window is behind other apps
     const loop = (t: number) => {
       this.raf = requestAnimationFrame(loop);
+      // something else fills the window: nothing here is seen, so nothing is drawn
+      if (this.covered) return;
       const fps = !this.focused ? this.perf.bgFps : t < this.activeUntil || this.busy() ? this.perf.fps : this.perf.idleFps;
       // drawn by the processor: never more than about a third of its time, however slow it is
       const rest = this.software ? this.cost / (fps >= this.perf.fps ? 0.35 : 0.1) : 0;

@@ -19,6 +19,9 @@ import { Dance, type DanceFile } from "./dance";
 import { Living, Takes, fingers, type Take, type TakesFile } from "./takes";
 import { PLAYED, Performing, shown, type Seen } from "./realface";
 import type { Track } from "./speech";
+import type { Camera } from "three";
+import type { Solid } from "./solid";
+import { outfit } from "../../../src/looks";
 
 export type State = "idle" | "listening" | "thinking" | "speaking";
 export interface Room {
@@ -59,6 +62,15 @@ export interface DuoOptions {
   onPress?: () => void;
   /** the graphics chip was reset (sleep, a new driver): everything has to be drawn afresh */
   onLost?: () => void;
+  /** face to face: she is drawn by this camera, onto its own picture, once her body is here */
+  eye?: (so: Solid, yaw: number) => { cam: Camera; w: number; h: number; canvas: HTMLCanvasElement };
+  onBody?: (so: Solid) => void;
+  /** she stays with you: no strolls, no sitting down, nothing in her hands */
+  stays?: boolean;
+  /** which clothes (src/looks.ts) */
+  outfit?: () => string;
+  /** you touched one of them */
+  onTouch?: (what: "pat" | "poke" | "pet") => void;
   /** where somebody else stands: nobody stops right in front of them */
   others?: () => number[];
 }
@@ -229,7 +241,11 @@ export class Duo {
     // her body in space: once it is here she is drawn from it; without it, from her paintings as before
     if (o.solid !== false && typeof document !== "undefined") {
       const tall = 1368 - this.her.y(112), hip = 1368 - this.me.build.F.h1[1];
-      import("./solid").then((m) => (o.solid === true || (globalThis as { ADA_SOLID?: boolean }).ADA_SOLID || m.drawsInSpace() ? m.Solid.load(`${o.base.replace(/ada\/$/, `${this.me.dir}/`)}body.glb`, tall, hip) : null)).then((so) => (this.her.solid = so), () => {});
+      import("./solid").then((m) => (o.solid === true || (globalThis as { ADA_SOLID?: boolean }).ADA_SOLID || m.drawsInSpace() ? m.Solid.load(`${o.base.replace(/ada\/$/, `${this.me.dir}/`)}body.glb`, tall, hip) : null)).then((so) => {
+        if (so && o.eye) (so.eye = (yaw) => o.eye!(so, yaw)), o.onBody?.(so);
+        this.her.solid = so;
+        this.dress();
+      }, (e) => o.eye && this.o.onLost?.() === undefined && console.warn("her body didn't load", e));
     }
     this.living = this.takes && new Living(this.takes);
     this.cat = this.me.pet === "corgi" ? new Corgi(sheet) : new Cat(sheet, g, k, fw + 4);
@@ -262,6 +278,12 @@ export class Duo {
     this.raf = requestAnimationFrame(this.loop);
   }
 
+  /** In the clothes that were picked. */
+  dress(id = this.o.outfit?.() ?? "usual") {
+    // (how far below her hips Mint's hoodie ends)
+    this.her.solid?.wear(outfit(id), this.me.dir === "mint" ? 0.125 : 0);
+  }
+
   private get now() {
     return performance.now() / 1000;
   }
@@ -269,6 +291,7 @@ export class Duo {
     return this.o.tall();
   }
   private resize() {
+    if (this.o.eye) return void ((this.dpr = Math.min(2, window.devicePixelRatio || 1)), (this.canvas.style.display = this.petCanvas.style.display = "none"));
     const H = this.H, dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.ceil(H * 2), h = Math.ceil(H * 1.62), pw = Math.ceil(H * 1.3), ph = Math.ceil(H * 0.9);
     if (w === this.size.w && h === this.size.h && dpr === this.dpr) return;
     this.size = { w, h, pw, ph };
@@ -363,8 +386,18 @@ export class Duo {
     this.wake();
     this.her.speak(track, now);
     if (text && this.now > this.mood.until) this.setMood(feel(text), Math.max(3, track.dur + 0.6));
+    // a laugh in her voice is a laugh in her face, at that moment
+    const started = ++this.talks, clock = now ?? (() => performance.now() / 1000);
+    for (const a of track.acts ?? []) setTimeout(() => this.talks === started && this.react(a.what, a.to - a.at), Math.max(0, (a.at - (now ? clock() : 0)) * 1000 - 120));
+  }
+  private talks = 0;
+  private react(what: string, secs: number) {
+    const face: Record<string, string> = { laugh: "laugh", gasp: "surprised", sigh: "calm", uhm: "curious", oh: "curious" };
+    if (face[what]) this.setMood(face[what], secs + (what === "laugh" ? 1.1 : 0.5));
+    if (what === "laugh" && this.held === null) this.her.ruffle = Math.max(this.her.ruffle, 0.7);
   }
   hush() {
+    this.talks++;
     this.her.hush();
   }
   /** Where to look (a window, a hand the camera sees), for a while. */
@@ -568,6 +601,8 @@ export class Duo {
   }
 
   hit(x: number, y: number): "her" | "cat" | "bag" | "say" | null {
+    // face to face, meet.ts knows which part of her is touched
+    if (this.o.eye) return null;
     if (this.asking) {
       const r = this.bubble.getBoundingClientRect();
       if (x > r.left && x < r.right && y > r.top && y < r.bottom) return "say";
@@ -715,6 +750,7 @@ export class Duo {
       this.cat.ear = 1;
       if (quick) return this.zoomies();
       if (this.cplan.do === "sleep") return void ((this.cplan = { do: "stretch", x: this.cx, until: t + 1.5 }), this.puff("dots", this.cx, this.cy - this.H * 0.3));
+      this.o.onTouch?.("pet");
       this.cat.look.meow = 1;
       this.cplan = { do: "jump", x: this.cx, until: t + 0.8 };
       this.cvy = -this.H * 1.5;
@@ -728,6 +764,7 @@ export class Duo {
     k.timer = window.setTimeout(() => {
       if (wasAsleep) return void (this.do("stretch"), this.say("Mm... I'm up."));
       if (k.n >= 5) return void (this.do("dizzy"), this.say(pick(this.me.many)));
+      this.o.onTouch?.(onHead ? "pat" : "poke");
       if (onHead) {
         this.do("giggle");
         this.setMood("happy", 2.4);
@@ -737,6 +774,17 @@ export class Duo {
       this.do(pick(["hop", "wave", "hop", "kiss", "twirl", "laugh", "peek", "salute", "cheer", "hairflip"]));
       this.say(pick(this.me.poke));
     }, 260);
+  }
+  /** Face to face: you touched her here. */
+  touch(what: "head" | "stroke" | "cheek" | "hand" | "shoulder") {
+    this.wake();
+    const m = this.me;
+    if (what === "stroke") return this.setMood("happy", 2.6), (this.her.ruffle = Math.max(this.her.ruffle, 1.2)), void this.say(pick(m.pat));
+    if (what === "head") return this.setMood("happy", 2.4), this.act || this.do("nod"), void this.say(pick(m.pat));
+    if (what === "cheek") return this.setMood(m.dances ? "playful" : "surprised", 1.8), void this.say(pick(m.poke));
+    if (what === "hand") return this.setMood("smile", 3), void this.do(pick(["wave", "thumbs", "peace"]));
+    this.setMood("smile", 2.5);
+    this.say(pick(m.poke));
   }
   private catSay(text: string) {
     this.bubbleOn = "cat";
@@ -1087,6 +1135,7 @@ export class Duo {
   }
   /** Something to do where she is, a new one now and then. Null: her hands are free. */
   private busy(t: number): Pastime | null {
+    if (this.o.stays) return null;
     const at = this.rest as Where;
     if (this.given > t && this.using?.where.includes(at)) return this.using;
     if (t > this.useUntil || (this.using && !this.using.where.includes(at))) {
@@ -1222,7 +1271,7 @@ export class Duo {
   /** You moved over: a moment later she comes along. */
   private comeAlong(t: number, r: Room, still: boolean) {
     const y = this.you;
-    if (!y || y.gone || !y.walk || still || this.held || this.act || this.goal || this.nap || this.state !== "idle" || t - y.at > 1.5) return;
+    if (!y || y.gone || !y.walk || still || this.o.stays || this.held || this.act || this.goal || this.nap || this.state !== "idle" || t - y.at > 1.5) return;
     // out of the beanbag only when you really have moved over, and not from what you gave her to do
     if (t - y.since < (this.rest === "bag" ? 5 : 1.8) || (this.rest === "bag" && this.given > t) || this.asking) return;
     const to = clamp(mix(r.left, r.right, 0.5 + y.x * 0.42), r.left + this.H * 0.3, r.right - this.H * 0.3);
@@ -1232,6 +1281,13 @@ export class Duo {
   private gazeYaw = 0;
 
   private plan(t: number, r: Room, still: boolean) {
+    if (this.o.stays) {
+      this.rest = "stand";
+      this.restUntil = t + rnd(7, 18);
+      this.gazeYaw = 0;
+      if (!still && Math.random() < 0.16) this.quietAct(pick(["nod", "hairflip", "stretch"].filter((w) => ACTS[w])));
+      return;
+    }
     const roam = still ? 0 : this.o.roam?.() ?? 1, H = this.H, home = mix(r.left, r.right, this.o.home ?? 0.86);
     const sit = (how: Rest) => {
       this.rest = how;
@@ -1541,6 +1597,16 @@ export class Duo {
   private edgeWas = false;
 
   private draw(dt: number, s: number) {
+    if (this.o.eye) {
+      this.left = this.top = 0;
+      this.p.begin();
+      this.her.draw(this.p, this.x * this.dpr, this.y * this.dpr, dt);
+      if (this.bubble.classList.contains("on")) {
+        const [hx, hy] = this.her.spots.head, half = this.bubble.offsetWidth / 2 + 8, W = this.o.host.clientWidth || innerWidth;
+        this.bubble.style.transform = `translate(${clamp(hx / this.dpr, half, Math.max(half, W - half))}px, ${Math.max(60, hy / this.dpr - this.H * 0.16)}px) translate(-50%, -100%)`;
+      }
+      return;
+    }
     const { w, h } = this.size, H = this.H, q = this.her.pose;
     // when she sits on an edge, her feet hang below it
     if (q.edge > 0.3 !== this.edgeWas) this.onEdge?.((this.edgeWas = !this.edgeWas));

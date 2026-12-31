@@ -246,7 +246,7 @@ function studio(tab = "characters") {
         sec(
           "Voice",
           null,
-          h("div", { class: "two" }, field("Engine", select(c.voice.engine, [["kokoro", "Natural voice (free, runs here)"], ["browser", "Browser voice (free)"], ["openai", "OpenAI voice"], ["elevenlabs", "ElevenLabs"]], (v) => ((c.voice.engine = v as any), v === "kokoro" && !/^[ab][fm]_/.test(c.voice.voice) && (c.voice.voice = "af_heart")))), field("Voice", voiceInput(c))),
+          h("div", { class: "two" }, field("Engine", select(c.voice.engine, [["kokoro", "Natural voice (free, runs here)"], ["lively", "Living voice: laughs and sighs (free, runs here)"], ["browser", "Browser voice (free)"], ["openai", "OpenAI voice"], ["elevenlabs", "ElevenLabs"]], (v) => ((c.voice.engine = v as any), v === "kokoro" && !/^[ab][fm]_/.test(c.voice.voice) && (c.voice.voice = "af_heart"), v === "lively" && !LIVING.some(([x]) => x === c.voice.voice) && (c.voice.voice = c.id === "mint" ? "emma" : "grace"), (voiceBox.replaceChildren(voiceInput(c)))))), field("Voice", (voiceBox.replaceChildren(voiceInput(c)), voiceBox))),
           range("Rate", c.voice.rate, (v) => (c.voice.rate = v), 0.5, 2),
           range("Pitch", c.voice.pitch, (v) => (c.voice.pitch = v), 0, 2),
           h("button", { class: "b small", onclick: () => (app.speaker.unlock(), app.speaker.say(c.id, c.persona.greeting, c.voice)) }, icon("play"), " Test voice"),
@@ -312,7 +312,10 @@ function studio(tab = "characters") {
     if (start) pick(start);
   }
 
+  /** the field for the voice changes with the engine */
+  const voiceBox = h("div");
   function voiceInput(c: Character) {
+    if (c.voice.engine === "lively") return h("div", null, select(c.voice.voice, LIVING, (v) => (c.voice.voice = v)), app.living.installed ? null : h("p", { class: "hint" }, `Saving gets it once, ${Math.round((app.living.size ?? 425e6) / 1e6)} MB. English. It has a pace of its own, so rate and pitch don't change it.`));
     const id = `voices-${c.id}`;
     const natural = KOKORO_VOICES.map(([v, label]) => h("option", { value: v }, label));
     const list = h("datalist", { id }, ...natural, ...("speechSynthesis" in window ? speechSynthesis.getVoices() : []).map((v) => h("option", { value: v.name })));
@@ -665,6 +668,7 @@ function voiceTab(body: HTMLElement) {
       field("ElevenLabs key", h("input", { type: "password", value: el.apiKey, placeholder: "optional", oninput: (e: Event) => (el.apiKey = (e.target as HTMLInputElement).value) })),
       h("button", { class: "b primary", onclick: () => saveConfig({ elevenlabs: el }) }, "Save"),
     ),
+    livingSection(),
     sec("Whose voice", "Hands-free, she can answer to you alone. This filters out the TV and other people; it's not a lock, because a very similar voice or a recording can pass. How you sound is kept on this computer only.", voiceIdControl(app.listener)),
     sec(
       "Voice training",
@@ -690,6 +694,30 @@ function voiceTab(body: HTMLElement) {
     wordsSection(),
     handsFreeSection(),
   );
+}
+
+/** The four living voices, as the Studio names them. */
+const LIVING: [string, string][] = [["grace", "Grace"], ["emma", "Emma"], ["archer", "Archer (male)"], ["miles", "Miles (male)"]];
+
+/** The voice that laughs: what it is, who has it, get it or take it away. */
+function livingSection() {
+  const box = h("div"), give = (window as any).__giveVoice as (who: string, pick: string) => Promise<void>;
+  const draw = () => {
+    if (box.parentElement && !box.isConnected) return;
+    const s = app.living, mb = Math.round((s.size ?? 425e6) / 1e6), who = app.characters.filter((c) => c.id === "ada" || c.id === "mint");
+    const pick = (c: Character) => field(`${c.name}'s voice`, select(c.voice.engine === "lively" ? c.voice.voice : "natural", [["natural", "Her natural voice"], ...LIVING], (v) => void give(c.id, v).then(draw)));
+    box.replaceChildren(
+      ...([
+        s.state === "downloading" ? h("div", null, h("p", null, s.text), h("div", { class: "setup-meter" }, h("i", { class: "setup-meter-fill", style: `width:${s.pct ?? 0}%` })), h("div", { class: "row" }, h("button", { class: "b", onclick: () => void api.post("lively/cancel") }, "Pause the download"))) : null,
+        s.state === "failed" || s.state === "unsupported" ? h("p", null, s.text) : null,
+        s.state === "unsupported" ? null : h("div", { class: "two" }, who.map(pick)),
+        s.installed ? h("div", { class: "row" }, h("button", { class: "b", onclick: () => void Promise.all(who.filter((c) => c.voice.engine === "lively").map((c) => give(c.id, "natural"))).then(() => api.del("lively")).then(() => toast("Removed. They speak with their natural voices."), (e) => toast((e as Error).message)) }, "Remove it")) : s.state === "downloading" || s.state === "unsupported" ? null : h("p", { class: "muted" }, `One download, ${mb} MB, free. About 1 GB of memory while she speaks with it.`),
+      ].filter(Boolean) as HTMLElement[]),
+    );
+  };
+  draw();
+  const off = app.link.on("lively", () => (box.isConnected ? setTimeout(draw) : off()));
+  return sec("A living voice", "Voices that laugh, sigh and gasp where it fits, made by Foton Labs (Foton TTS 1). They speak English and run on this computer; nothing she says is sent anywhere.", box);
 }
 
 /** The better recogniser: what it is, where it stands, get it or take it away. */

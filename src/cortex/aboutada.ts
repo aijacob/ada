@@ -162,8 +162,27 @@ She also sits in the system tray: click it to open her, right-click for more.`,
     keys: ["change your voice", "different voice", "voice", "accent", "male voice", "speak slower", "speak faster", "louder", "quieter", "mute", "volume of your voice", "elevenlabs", "tone"],
     asks: [/^(?:how|where) (?:do|can) i (?:change|pick|choose|set|switch) (?:your|the|ada's) (?:voice|accent|speaking speed|volume)$/, /^can (?:i|you) change your (?:voice|accent)$/, /^(?:how|where) (?:do|can) i make you (?:speak|talk) (?:slower|faster|louder|quieter|softer)$/],
     say: "My voice is in the Studio: open me there and pick another voice, speed or manner. How loud I am is in Settings, Voice, or just say speak louder, or speak quieter.",
-    body: `Studio › the character › Voice: the engine (the natural voice runs on this computer; the browser's, OpenAI's and ElevenLabs' are there too), which voice, speed, pitch and manner. Settings › Voice: how loud she speaks, the language (English, German, Arabic), short spoken replies, sound cues.
+    body: `Studio › the character › Voice: the engine (the natural voice and the living voice run on this computer; the browser's, OpenAI's and ElevenLabs' are there too), which voice, speed, pitch and manner. Settings › Voice: how loud she speaks, the language (English, German, Arabic), short spoken replies, sound cues.
 By voice: "speak louder", "speak quieter", "shorter replies". The speaker button mutes her.`,
+  },
+  {
+    id: "livingvoice",
+    title: "The living voice: laughing and sighing",
+    keys: ["living voice", "laugh", "sigh", "real laugh", "expressive voice", "emotional voice", "human voice", "grace", "emma", "archer", "miles", "foton", "more natural voice", "robotic voice", "sound more human"],
+    asks: [/^(?:can|could) you (?:really |actually )?laugh$/, /^what(?:'s| is) (?:the|your) living voice$/, /^(?:how|where) (?:do|can) i (?:get|turn on|use|enable|download) (?:the|your) (?:living|laughing|expressive) voice$/, /^(?:how|why) (?:do you|can i make you|does your voice) sound (?:so )?(?:more )?(?:robotic|human|natural)$/],
+    say: "I have four voices that really laugh, sigh and gasp: Grace, Emma, Archer and Miles. Say use the living voice, or use Emma's voice, and I get it once and keep it on this computer. Say use your natural voice to go back.",
+    body: `The living voice is Foton TTS 1 by Foton Labs, made from Kyutai's Pocket TTS (both CC BY 4.0). It laughs, sighs, gasps and breathes in where the words call for it, and her face goes along. Four voices: Grace and Emma, Archer and Miles (male). English only; other languages keep the voice they had.
+Say "use the living voice", "use Grace's voice", or "use your natural voice". Or Settings › Voice › A living voice, the Studio, or Customise in the face to face view. The first time it is fetched, about 425 MB, checked, and then runs on this computer. It keeps its own pace: the speed setting doesn't change it. She laughs only where something is funny, and never about somebody's trouble.`,
+  },
+  {
+    id: "facetoface",
+    title: "Face to face: seeing her up close",
+    keys: ["face to face", "see you", "up close", "close up", "portrait", "video call", "selfie", "picture of you", "take a picture", "outfit", "clothes", "wear", "dress", "background behind you", "backdrop", "camera sway", "clock", "customise", "customize"],
+    asks: [/^(?:how|where) (?:do|can) i (?:see|look at|talk to) you (?:up close|properly|better|bigger|face to face)$/, /^what(?:'s| is) (?:the )?face to face(?: (?:view|mode))?$/, /^(?:how|where) (?:do|can) i change your (?:clothes|outfit|jacket|background)$/, /^(?:how|where) (?:do|can) i (?:take|save|get) (?:a )?(?:picture|photo|selfie)s? of you$/, /^can you (?:change (?:your )?clothes|wear something else)$/],
+    say: "Say let's talk face to face, and I fill the window: whole, as a portrait, or close up. There you can change my clothes and what's behind me, and save a picture of me. Say come closer, step back, wear the green one, or take a selfie.",
+    body: `Face to face fills ADA's window with whoever is here, ADA or Mint: the smile button at the top, or "let's talk face to face". Body, Portrait and Close choose how much is seen; the mouse wheel, "come closer" and "step back" do too. The camera sways a little. What is behind her follows the time of day, or pick Studio, Sunrise, Dusk, Mountains, City at night or Plain. A clock shows the time and the day. The controls fade when the mouse rests.
+Customise (the shirt): who, clothes in eight colours ("wear the green one", "back to your usual clothes"), the place, her voice, sway, clock and fading. The camera button, or "take a selfie", saves a picture in Downloads. Clothes also show on the desktop.
+Touch her hair, cheek, shoulder or hand and she notices; for a few minutes she knows about it when you talk. That is kept nowhere. "Leave face to face" goes back.`,
   },
   {
     id: "characters",

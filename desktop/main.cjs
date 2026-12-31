@@ -861,7 +861,7 @@ app.whenReady().then(async () => {
   ipcMain.on("eye", (e, text) => mine(e) && ((eyeText = String(text || "").slice(0, 60)), syncEye()));
   app.on("before-quit", () => hand.quit());
   // what the ADA in the window says and does, the one on the desktop does too
-  ipcMain.on("buddy-tell", (e, what, v) => win && e.sender === win.webContents && ["ada", "talk", "do", "do-ada", "do-mint", "mood", "say", "look", "nudge", "nudge-over", "give", "sees"].includes(what) && buddy.tell(what, v));
+  ipcMain.on("buddy-tell", (e, what, v) => win && e.sender === win.webContents && ["ada", "talk", "do", "do-ada", "do-mint", "mood", "say", "look", "nudge", "nudge-over", "give", "sees", "outfit"].includes(what) && buddy.tell(what, v));
   syncVoice();
   setInterval(syncVoice, 3000).unref?.();
 

@@ -23,6 +23,7 @@ import { synthesize, transcribe } from "./voice/index.js";
 import { fixFilenames, namesFor, promptFrom } from "./voice/hints.js";
 import { langInfo } from "./voice/i18n.js";
 import { Ears, EARS_LANGS, EARS_SIZE } from "./voice/ears.js";
+import { Lively, LIVELY_SIZE } from "./voice/lively.js";
 import { World } from "./world/index.js";
 import { Home } from "./home/index.js";
 import { Eyes } from "./eyes/index.js";
@@ -209,6 +210,17 @@ export function startServer(o: ServerOptions) {
     if (closing) return;
     if (earsWanted()) void ears.start(download).catch((e) => log.warn("ears:", (e as Error).message));
     else if (ears.status.state !== "off") ears.stop();
+  };
+  // the voice that laughs and sighs: got when someone asks for it, awake while a character speaks with it
+  const lively = new Lively({
+    dir: join(o.dataDir, "models"),
+    graphs: join(o.rootDir, "assets", "voice", "lively"),
+    onStatus: (s) => broadcastAll({ type: "lively", ...s, size: LIVELY_SIZE, installed: lively.installed }),
+  });
+  const startLively = (download = false) => {
+    if (closing) return;
+    if ((download || characters.all().some((c) => c.voice.engine === "lively")) && !trial) void lively.start(download).catch((e) => log.warn("living voice:", (e as Error).message));
+    else if (lively.status.state === "ready" || lively.status.state === "starting") lively.stop();
   };
   const webDir = join(o.rootDir, "dist", "web");
   const sockets = new Map<WebSocket, { sceneId: string }>();
@@ -1332,6 +1344,7 @@ export function startServer(o: ServerOptions) {
         if (id && body.id && body.id !== id) return send(res, 400, { error: "id mismatch" });
         const saved = characters.save({ ...body, id: id ?? body.id });
         cortex.refresh();
+        startLively();
         return send(res, 200, saved);
       }
       if (method === "DELETE" && id) {
@@ -1508,6 +1521,24 @@ export function startServer(o: ServerOptions) {
       if (method === "DELETE" && id === "watch" && parts[2]) return world.unwatch(parts[2]), send(res, 200, { watched: world.watched });
     }
 
+    if (area === "lively") {
+      if (method === "GET") return send(res, 200, { ...lively.status, size: LIVELY_SIZE, installed: lively.installed });
+      if (method === "POST" && id === "say") {
+        const b = await json(req);
+        if (!lively.ready) return send(res, 409, { error: "the living voice isn't ready yet" });
+        // she was interrupted: nobody waits for the rest
+        const gone = new AbortController();
+        res.once("close", () => !res.writableEnded && gone.abort());
+        const { pcm, ms } = await lively.say(String(b.text ?? ""), String(b.voice ?? ""), gone.signal);
+        if (gone.signal.aborted) return;
+        res.writeHead(200, { "content-type": "application/octet-stream", "cache-control": "no-store", "x-ms": String(ms) });
+        return res.end(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+      }
+      if (method === "POST" && id === "get") return startLively(true), send(res, 200, lively.status);
+      if (method === "POST" && id === "cancel") return lively.cancel(), send(res, 200, lively.status);
+      if (method === "DELETE") return lively.remove(), send(res, 200, lively.status);
+    }
+
     if (area === "ears") {
       if (method === "GET") return send(res, 200, { ...ears.status, size: EARS_SIZE, installed: ears.installed, wanted: config.get().voice.ears });
       if (method === "POST" && id === "hear") {
@@ -1626,6 +1657,7 @@ export function startServer(o: ServerOptions) {
     // a window that opens mid-setup sees where it is
     if (setupStatus.state !== "idle" && setupStatus.state !== "off") ws.send(JSON.stringify({ type: "setup", ...setupStatus }));
     ws.send(JSON.stringify({ type: "ears", ...ears.status, size: EARS_SIZE }));
+    ws.send(JSON.stringify({ type: "lively", ...lively.status, size: LIVELY_SIZE, installed: lively.installed }));
     ws.send(JSON.stringify({ type: "mind", ...mind.status, size: MIND_SIZE }));
     // this window's microphone, while it is open: its sound comes as binary frames and never leaves the computer
     let mic: ReturnType<Ears["listen"]> | null = null;
@@ -1648,10 +1680,19 @@ export function startServer(o: ServerOptions) {
         case "say":
           // one word about their face, only when they chose to share it (Camera › Tell her brain)
           cortex.onFace = EXPRESSIONS.includes(m.seen as Expression) && m.seen !== "neutral" ? (m.seen as Expression) : undefined;
+          cortex.faceToFace = m.meet === true;
           cortex.camera = m.camera === "hand" || m.camera === "on" ? m.camera : "off";
           // the talk in the room just before (only when "join the conversation" is on): a few short lines, never kept
           cortex.room = config.get().voice.room && Array.isArray(m.room) ? m.room.filter((x: unknown) => typeof x === "string" && x.trim()).map((x: string) => x.trim().slice(0, 240)).slice(-24) : [];
           if (typeof m.text === "string") void cortex.handle(meta.sceneId, m.text, emit, typeof m.target === "string" ? m.target : undefined);
+          break;
+        case "touch":
+          // a pat, a stroke, a poke: she may speak of it, for a few minutes; it is kept nowhere
+          if (typeof m.what === "string") cortex.touches = [...cortex.touches.filter((x) => Date.now() - x.at < 180_000), { what: m.what.slice(0, 12), at: Date.now() }].slice(-30);
+          break;
+        case "outfit":
+          if (typeof m.ada === "string") cortex.outfits.ada = m.ada.slice(0, 20);
+          if (typeof m.mint === "string") cortex.outfits.mint = m.mint.slice(0, 20);
           break;
         case "greet":
           if (typeof m.characterId === "string") void cortex.greet(meta.sceneId, m.characterId, emit);
@@ -1742,6 +1783,7 @@ export function startServer(o: ServerOptions) {
   // (the tests say ADA_NO_DOWNLOADS: nothing of 670 MB is fetched behind their back)
   const earsBySelf = () => !!o.desktop && !process.env.ADA_NO_DOWNLOADS && (process.env.ADA_STORE !== "1" || config.get().setupDone);
   setTimeout(() => startEars(earsBySelf()), o.desktop ? 1200 : 0).unref?.();
+  setTimeout(() => startLively(), o.desktop ? 1800 : 0).unref?.();
   if (o.desktop) setTimeout(() => void setUpLocalBrain().catch((e) => log.warn("local brain setup failed", e.message)), 2500);
 
   /* ---------------- troubleshoot: checks, repairs, and healing by itself ---------------- */
@@ -1816,6 +1858,7 @@ export function startServer(o: ServerOptions) {
   const shutdown = () => {
     closing = true;
     ears.stop();
+    lively.stop();
     clearInterval(mindClock);
     mind.flush();
     mind.stop();

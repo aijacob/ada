@@ -86,8 +86,19 @@ She also sits in the system tray: click it to open her, right-click for more.
 
 ## Changing how she sounds
 
-Studio › the character › Voice: the engine (the natural voice runs on this computer; the browser's, OpenAI's and ElevenLabs' are there too), which voice, speed, pitch and manner. Settings › Voice: how loud she speaks, the language (English, German, Arabic), short spoken replies, sound cues.
+Studio › the character › Voice: the engine (the natural voice and the living voice run on this computer; the browser's, OpenAI's and ElevenLabs' are there too), which voice, speed, pitch and manner. Settings › Voice: how loud she speaks, the language (English, German, Arabic), short spoken replies, sound cues.
 By voice: "speak louder", "speak quieter", "shorter replies". The speaker button mutes her.
+
+## The living voice: laughing and sighing
+
+The living voice is Foton TTS 1 by Foton Labs, made from Kyutai's Pocket TTS (both CC BY 4.0). It laughs, sighs, gasps and breathes in where the words call for it, and her face goes along. Four voices: Grace and Emma, Archer and Miles (male). English only; other languages keep the voice they had.
+Say "use the living voice", "use Grace's voice", or "use your natural voice". Or Settings › Voice › A living voice, the Studio, or Customise in the face to face view. The first time it is fetched, about 425 MB, checked, and then runs on this computer. It keeps its own pace: the speed setting doesn't change it. She laughs only where something is funny, and never about somebody's trouble.
+
+## Face to face: seeing her up close
+
+Face to face fills ADA's window with whoever is here, ADA or Mint: the smile button at the top, or "let's talk face to face". Body, Portrait and Close choose how much is seen; the mouse wheel, "come closer" and "step back" do too. The camera sways a little. What is behind her follows the time of day, or pick Studio, Sunrise, Dusk, Mountains, City at night or Plain. A clock shows the time and the day. The controls fade when the mouse rests.
+Customise (the shirt): who, clothes in eight colours ("wear the green one", "back to your usual clothes"), the place, her voice, sway, clock and fading. The camera button, or "take a selfie", saves a picture in Downloads. Clothes also show on the desktop.
+Touch her hair, cheek, shoulder or hand and she notices; for a few minutes she knows about it when you talk. That is kept nowhere. "Leave face to face" goes back.
 
 ## ADA, Mint and the others
 

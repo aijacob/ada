@@ -20,6 +20,13 @@ interface Bridge {
 const b = (window as any).buddy as Bridge;
 const conf = { who: new URLSearchParams(location.search).get("who") ?? "ada", size: 1, roam: 2, pet: "cat" as string, tall: 250, bag: "violet" as string, bagAt: 1, bag2: "teal" as string, bag2At: 0 };
 let duo: Crew | null = null;
+/** what each of them has on, remembered here too: they are dressed before ADA's window has said anything */
+const worn: Record<string, string> = {};
+try {
+  Object.assign(worn, JSON.parse(localStorage.getItem("ada-worn") ?? "{}"));
+} catch {
+  /* as always, then */
+}
 let solid = false;
 let high = innerHeight;
 
@@ -66,6 +73,7 @@ async function start() {
     tall: () => Math.round(conf.tall * conf.size),
     room: () => ({ floor: innerHeight - 3, left: 4, right: innerWidth - 4 }),
     ...bagOf(alone),
+    outfit: () => worn[cast] ?? "usual",
     onDouble: () => b.open(),
     // carried: over another screen the window comes along
     onDrag: (on) => b.room(on),
@@ -95,6 +103,16 @@ b.on((what, v) => {
     Object.assign(conf, v);
     if (duo) duo.petOn = conf.pet !== "none";
     void start().catch(failed);
+  }
+  if (what === "outfit") {
+    Object.assign(worn, v);
+    try {
+      localStorage.setItem("ada-worn", JSON.stringify(worn));
+    } catch {
+      /* she wears it until the computer restarts */
+    }
+    for (const x of duo?.duos ?? []) x.dress();
+    return;
   }
   const d = duo;
   if (!d) return;

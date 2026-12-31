@@ -51,7 +51,7 @@ export function normalizeCharacter(raw: any, fallbackId?: string): Character {
       about: Array.isArray(raw?.persona?.about) ? raw.persona.about.filter((x: unknown) => typeof x === "string" && x.trim()).map((x: string) => x.trim().slice(0, 240)).slice(0, 12) : undefined,
     },
     voice: {
-      engine: oneOf(raw?.voice?.engine, ["kokoro", "browser", "openai", "elevenlabs"] as const, "browser"),
+      engine: oneOf(raw?.voice?.engine, ["kokoro", "lively", "browser", "openai", "elevenlabs"] as const, "browser"),
       voice: str(raw?.voice?.voice, "", 80),
       fallback: str(raw?.voice?.fallback, "", 120),
       rate: num(raw?.voice?.rate, 1, 0.5, 2),

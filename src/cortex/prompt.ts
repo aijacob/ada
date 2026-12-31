@@ -2,6 +2,7 @@ import type { ChatMessage } from "../providers/types.js";
 import type { Character, Turn } from "../types.js";
 import { CARD } from "./aboutada.js";
 import { GESTURE_VALUES, LOOK_VALUES } from "./expression.js";
+import { SOUNDS } from "../voice/sounds.js";
 import { aboutLines, WITH_PEOPLE } from "./company.js";
 
 export interface PromptInput {
@@ -35,6 +36,9 @@ export function systemPrompt(p: PromptInput): string {
     `- You can move your figure with inline tags. They are silent. Use at most two per reply, where they feel natural:`,
     `  [[look:${LOOK_VALUES.join("|")}${others.length ? "|" + others.map((o) => o.id).join("|") : ""}]]  [[mood:calm|joy|curious|focused|concerned|playful]]  [[gesture:${GESTURE_VALUES.join("|")}]]`,
   );
+
+  // a voice that can: used the way a person does, now and then
+  if (me.voice.engine === "lively") lines.push(`  Your voice can also make these sounds, written where they belong: ${SOUNDS.filter((x) => x !== "cough").map((x) => `[[sound:${x}]]`).join(" ")}. Example: "No way. [[sound:laugh]] Tell me everything." At most one in a reply and not in every reply; a laugh only when something is funny or lovely, never about someone's trouble.`);
 
   if (others.length) {
     lines.push("", "Others on stage with you, who hear everything:");

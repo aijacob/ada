@@ -30,7 +30,7 @@ export interface Appearance {
 }
 
 export interface Voice {
-  engine: "kokoro" | "browser" | "openai" | "elevenlabs";
+  engine: "kokoro" | "lively" | "browser" | "openai" | "elevenlabs";
   /** Kokoro voice id (af_heart...), browser voice name fragment, OpenAI voice id, or ElevenLabs voice id. */
   voice: string;
   /** Browser voice to use while the natural voice is still loading, or if it can't run. */

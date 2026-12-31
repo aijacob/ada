@@ -5,6 +5,7 @@
  */
 import { clamp } from "./gl";
 import type { Mouth } from "./face";
+import { pieces, type SoundName } from "../../../src/voice/sounds";
 
 export type Shape = "rest" | "MBP" | "FV" | "TH" | "TD" | "L" | "S" | "SH" | "KG" | "R" | "W" | "OO" | "OH" | "AW" | "AA" | "AE" | "EH" | "IH" | "EE" | "UH" | "ER" | "H";
 type S = Omit<Mouth, "s" | "sk">;
@@ -35,9 +36,13 @@ export const SHAPES: Record<Shape, S> = {
   H: m(0.36, 0.1, 0, 0.35),
 };
 
-/** a sound: its shape, how long it usually lasts (seconds), and what it sounds like: vowel, hum, hiss, stop or pause */
-type Kind = "v" | "n" | "f" | "s" | "-";
-interface Sound { v: Shape; d: number; k: Kind; word: number }
+/** a sound: its shape, how long it usually lasts (seconds), and what it sounds like: vowel, hum, hiss, stop, pause, or not a word at all (a laugh) */
+type Kind = "v" | "n" | "f" | "s" | "-" | "*";
+interface Sound { v: Shape; d: number; k: Kind; word: number; act?: SoundName }
+/** how a laugh or a sigh looks: the mouth while it sounds, and between its beats; and how long it usually takes */
+const ACTS: Record<SoundName, [Shape, Shape, number]> = {
+  laugh: ["AE", "EH", 0.9], sigh: ["OH", "rest", 0.9], gasp: ["AA", "AA", 0.45], breath: ["H", "rest", 0.45], cough: ["UH", "rest", 0.6], uhm: ["UH", "MBP", 0.5], oh: ["OH", "OO", 0.45],
+};
 
 const IPA: Record<string, [Shape, number, Kind][]> = {
   p: [["MBP", 0.08, "s"]], b: [["MBP", 0.07, "s"]], m: [["MBP", 0.07, "n"]],
@@ -105,14 +110,18 @@ export function fromSpelling(text: string): Sound[] {
 }
 
 /** Mouth shapes with the moment each one begins, in seconds from the start of the voice. */
-export interface Track { at: number[]; v: Shape[]; word: number[]; dur: number }
+export interface Track { at: number[]; v: Shape[]; word: number[]; dur: number; /** laughs and sighs, and when */ acts?: { at: number; to: number; what: SoundName }[] }
 
 /** By the clock: every sound its usual length, stretched to the time there is. */
 export function byClock(sounds: Sound[], dur?: number): Track {
   const sum = sounds.reduce((n, s) => n + s.d, 0) || 1, k = dur ? dur / sum : 1;
   const tr: Track = { at: [], v: [], word: [], dur: sum * k };
   let t = 0;
-  for (const s of sounds) (tr.at.push(t), tr.v.push(s.v), tr.word.push(s.word), (t += s.d * k));
+  for (const s of sounds) {
+    tr.at.push(t), tr.v.push(s.v), tr.word.push(s.word);
+    if (s.act) (tr.acts ??= []).push({ at: t, to: t + s.d * k, what: s.act });
+    t += s.d * k;
+  }
   return tr;
 }
 
@@ -179,9 +188,11 @@ export function byEar(sounds: Sound[], pcm: Float32Array, rate: number): Track {
     if (k === "n") return Math.abs(l - 0.66) * 1.6 + h * 1.2;
     if (k === "f") return (1 - h) * 1.5 + (l > 0.85 ? (l - 0.85) * 4 : 0) + (l < 0.12 ? 1 : 0);
     if (k === "s") return l * 1.3 + (1 - h) * 0.15;
+    // a laugh is anything but a word: it gets what the words don't want
+    if (k === "*") return 0.3;
     return l * 5;
   };
-  const kinds: Kind[] = ["v", "n", "f", "s", "-"], sum: Record<string, Float32Array> = {};
+  const kinds: Kind[] = ["v", "n", "f", "s", "-", "*"], sum: Record<string, Float32Array> = {};
   for (const k of kinds) {
     const c = (sum[k] = new Float32Array(T + 1));
     for (let i = 0; i < T; i++) c[i + 1] = c[i] + cost(k, i);
@@ -193,7 +204,7 @@ export function byEar(sounds: Sound[], pcm: Float32Array, rate: number): Track {
   let prev = new Float32Array(T + 1).fill(1e9);
   prev[0] = 0;
   const back: Uint16Array[] = [];
-  const length = (s: Sound) => Math.max(1.5, s.d * 100 * (s.k === "-" ? 1 : pace));
+  const length = (s: Sound) => Math.max(1.5, s.d * 100 * (s.k === "-" || s.k === "*" ? 1 : pace));
   const whole = list.reduce((n, s) => n + length(s), 0);
   let expect = 0;
   for (let n = 0; n < N; n++) {
@@ -204,7 +215,7 @@ export function byEar(sounds: Sound[], pcm: Float32Array, rate: number): Track {
       for (let d = lo; d <= hi && d <= e; d++) {
         const p = prev[e - d];
         if (p > 1e8) continue;
-        const odd = Math.log((d + 0.6) / (want + 0.6)), v = p + (c[e] - c[e - d]) + odd * odd * (s.k === "-" ? 0.25 : 1.5);
+        const odd = Math.log((d + 0.6) / (want + 0.6)), v = p + (c[e] - c[e - d]) + odd * odd * (s.k === "-" ? 0.25 : s.k === "*" ? 4 : 1.5);
         if (v < cur[e]) (cur[e] = v), (b[e] = d);
       }
     back.push(b);
@@ -213,12 +224,26 @@ export function byEar(sounds: Sound[], pcm: Float32Array, rate: number): Track {
   }
   if (prev[T] > 1e8) return byClock(sounds, dur);
   const tr: Track = { at: [], v: [], word: [], dur };
-  let e = T;
+  let e = T, ends = T;
   for (let n = N - 1; n >= 0; n--) {
     e -= back[n][e];
+    const s = list[n], word = Math.max(0, s.word);
+    if (s.act) {
+      // the mouth opens on every beat of it, as loud as it is
+      const [open, between] = ACTS[s.act], at: number[] = [], v: Shape[] = [];
+      for (let i = e, now: Shape | "" = ""; i < ends; i++) {
+        const next = loud[i] > 0.55 ? open : loud[i] > 0.3 ? between : "rest";
+        if (next !== now && (!at.length || i / 100 - at.at(-1)! > 0.05)) (at.push(i / 100), v.push(next), (now = next));
+      }
+      tr.at.unshift(...at), tr.v.unshift(...v), tr.word.unshift(...at.map(() => word));
+      (tr.acts ??= []).unshift({ at: e / 100, to: ends / 100, what: s.act });
+      ends = e;
+      continue;
+    }
+    ends = e;
     tr.at.unshift(e / 100);
-    tr.v.unshift(list[n].v);
-    tr.word.unshift(Math.max(0, list[n].word));
+    tr.v.unshift(s.v);
+    tr.word.unshift(word);
   }
   return tr;
 }
@@ -241,15 +266,25 @@ export function mouthAt(tr: Track, t: number, out: S = m(0)): S {
 }
 
 let espeak: ((text: string, lang: string) => Promise<string[]>) | null | undefined;
-/** The sounds of a sentence: from a proper pronouncing dictionary when it's loaded, else from the spelling. */
+/** The sounds of a sentence, with the laughs and sighs in it ("[laugh] Oh, that's good.") where they are. */
 export async function sounds(text: string, lang = "en"): Promise<Sound[]> {
+  const out: Sound[] = [];
+  for (const p of pieces(text)) {
+    const word = (out.at(-1)?.word ?? -1) + 1;
+    if (p.sound) out.push({ v: ACTS[p.sound][0], d: ACTS[p.sound][2], k: "*", word, act: p.sound });
+    else if (p.text) out.push(...(await ofWords(p.text, lang)).map((s) => ({ ...s, word: s.word + word })));
+  }
+  return out;
+}
+/** The sounds of a sentence: from a proper pronouncing dictionary when it's loaded, else from the spelling. */
+async function ofWords(text: string, lang = "en"): Promise<Sound[]> {
   if (espeak === undefined) espeak = await import("phonemizer").then((x: any) => x.phonemize as typeof espeak, () => null);
   if (espeak) {
     try {
       const code = lang === "en" ? "en-us" : ({ zh: "cmn", pt: "pt-br" } as Record<string, string>)[lang] ?? lang;
       // punctuation is dropped by the dictionary, and the pauses matter: a piece at a time
       let ipa = "";
-      for (const part of text.match(/[^.,;:!?…\n]+|[.,;:!?…\n]+/g) ?? []) ipa += /^[.,;:!?…\n]/.test(part) ? part[0].replace("\n", ".") + " " : /\p{L}|\p{N}/u.test(part) ? (await espeak(part, code)).join(" ") + " " : " ";
+      for (const part of text.match(/[^.,;:!?…\n]+|[.,;:!?…\n]+/g) ?? []) ipa = /^[.,;:!?…\n]/.test(part) ? ipa.trimEnd() + part[0].replace("\n", ".") + " " : ipa + (/\p{L}|\p{N}/u.test(part) ? (await espeak(part, code)).join(" ") + " " : " ");
       const s = fromPhonemes(ipa);
       if (s.length) return s;
     } catch {

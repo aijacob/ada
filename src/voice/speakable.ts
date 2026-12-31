@@ -6,6 +6,7 @@
  * is on screen. Pure, with no imports beyond the phrase table, so the window can use it too.
  */
 import { t, type Lang } from "./i18n.js";
+import { forVoice } from "./sounds.js";
 
 export interface SpeakOptions {
   /** Most sentences to read aloud. 0 means no limit. */
@@ -13,13 +14,16 @@ export interface SpeakOptions {
   /** Most words to read aloud. 0 means no limit. */
   maxWords: number;
   lang: Lang;
+  /** Leave [laugh] and [sigh] in, for a voice that performs them. */
+  sounds?: boolean;
 }
 
 export const SPEAK_DEFAULTS: SpeakOptions = { maxSentences: 4, maxWords: 70, lang: "en" };
 
 /** Make one sentence (or line) fit for speech. Returns "" when nothing in it should be said. */
-export function cleanForSpeech(s: string): string {
+export function cleanForSpeech(s: string, sounds = false): string {
   let x = s;
+  if (sounds) x = forVoice(x); // a laugh or a sigh, for the voice that can
   x = x.replace(/\[\[[^\]]*\]\]/g, " "); // expression tags
   x = x.replace(/`([^`\n]{1,40})`/g, "$1"); // short inline code reads fine
   x = x.replace(/`[^`\n]*`/g, " "); // long inline code does not
@@ -80,7 +84,7 @@ export class SpeechGate {
           continue;
         }
       } else if (line.trim()) this.listItems = 0;
-      const clean = cleanForSpeech(line);
+      const clean = cleanForSpeech(line, this.o.sounds);
       if (!clean) continue;
       const w = clean.split(/\s+/).length;
       const capS = this.o.maxSentences > 0 && this.sentences >= this.o.maxSentences;

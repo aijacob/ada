@@ -5,6 +5,7 @@ import { kokoro } from "./kokoro";
 import { alike, anyonesWord, needed, type Strictness } from "../../../src/voice/whose";
 import { fixWords, type Word } from "../../../src/voice/words";
 import { delivery, sayItRight, type Manner } from "../../../src/voice/delivery";
+import { noSounds, performed } from "../../../src/voice/sounds";
 
 /**
  * Voice in and out.
@@ -17,7 +18,7 @@ import { delivery, sayItRight, type Manner } from "../../../src/voice/delivery";
  */
 
 export interface VoiceSpec {
-  engine: "kokoro" | "browser" | "openai" | "elevenlabs";
+  engine: "kokoro" | "lively" | "browser" | "openai" | "elevenlabs";
   voice: string;
   /** Browser voice used while the natural voice loads, or if it can't run here. */
   fallback?: string;
@@ -26,6 +27,9 @@ export interface VoiceSpec {
   /** how she paces what she says */
   manner?: Manner;
 }
+
+/** The natural voice nearest to each of the living ones, for while that one isn't there. */
+const NEAREST: Record<string, string> = { grace: "af_heart", emma: "bf_emma", archer: "bm_george", miles: "am_michael" };
 
 type Level = (characterId: string, level: number) => void;
 
@@ -65,6 +69,9 @@ export class Speaker {
   onMouth: (id: string, track: Track, text: string, clock: () => number) => void = () => {};
   /** the natural voice says exactly when each sound falls */
   private exact = new WeakMap<AudioBuffer, Track>();
+  /** the living voice, the one that laughs and sighs, is here and awake (src/voice/lively.ts) */
+  living = false;
+  private asked = new Set<AbortController>();
   /** anyone watching her lips? otherwise nothing is worked out */
   wantMouth: () => boolean = () => false;
   onIdle: () => void = () => {};
@@ -94,15 +101,19 @@ export class Speaker {
   }
 
   say(characterId: string, text: string, spec: VoiceSpec) {
-    const clean = text.replace(/\s+/g, " ").trim();
-    if (!clean || /^[.…\s]+$/.test(clean)) return;
+    const alive = spec.engine === "lively" && this.living && this.lang === "en";
+    // laughs and sighs are for the voice that can: the others leave them out
+    const heard = alive ? performed(text) : "", clean = noSounds(text);
+    if (alive ? !heard : !clean || /^[.…\s]+$/.test(clean)) return;
+    if (spec.engine === "lively" && !alive) spec = { ...spec, engine: "kokoro", voice: NEAREST[spec.voice] ?? "af_heart" };
     // read the way a person would say it, at this character's own pace
-    const spoken = this.lang === "en" ? sayItRight(clean) || clean : clean;
+    const spoken = alive ? sayItRight(heard) || heard : this.lang === "en" ? sayItRight(clean) || clean : clean;
     const d = delivery(spoken, spec.manner ?? "warm", { gentle: this.gentle });
     spec = { ...spec, rate: Math.max(0.6, Math.min(1.6, spec.rate * d.rate)) };
     const item: Item = { characterId, text: clean, spoken, pause: d.pause, spec };
     if (spec.engine === "kokoro" && this.lang !== "en") item.spec = { ...spec, engine: "browser" };
-    if (item.spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(spoken, spec);
+    if (alive && !this.muted) item.audio = this.livingAudio(spoken, spec);
+    else if (item.spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(spoken, spec);
     else if (item.spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
     // every sound of the sentence is found in the audio while the one before it is still playing
     if (this.wantMouth()) {
@@ -115,6 +126,8 @@ export class Speaker {
 
   stop() {
     this.q = [];
+    for (const a of this.asked) a.abort();
+    this.asked.clear();
     clearTimeout(this.breath);
     this.breath = 0;
     if ("speechSynthesis" in window) speechSynthesis.cancel();
@@ -135,6 +148,27 @@ export class Speaker {
     buf.copyToChannel(out.pcm as Float32Array<ArrayBuffer>, 0);
     if (out.track) this.exact.set(buf, out.track);
     return buf;
+  }
+
+  /** The living voice, spoken by ADA's own process beside the window. If it fails, the natural one says it. */
+  private async livingAudio(text: string, spec: VoiceSpec): Promise<AudioBuffer | null> {
+    const ctrl = new AbortController();
+    this.asked.add(ctrl);
+    try {
+      const res = await fetch("/api/lively/say", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, voice: spec.voice }), signal: ctrl.signal });
+      if (!res.ok) throw new Error(String(res.status));
+      const pcm = new Float32Array(await res.arrayBuffer());
+      if (!pcm.length) throw new Error("nothing");
+      this.ctx ??= new AudioContext();
+      const buf = this.ctx.createBuffer(1, pcm.length, 24000);
+      buf.copyToChannel(pcm, 0);
+      return buf;
+    } catch {
+      if (ctrl.signal.aborted) return null;
+      return this.naturalAudio(noSounds(text), { ...spec, voice: NEAREST[spec.voice] ?? "af_heart" });
+    } finally {
+      this.asked.delete(ctrl);
+    }
   }
 
   private async fetchAudio(characterId: string, text: string): Promise<AudioBuffer | null> {
@@ -222,7 +256,7 @@ export class Speaker {
       const inLang = voices.filter((v) => v.lang.toLowerCase().startsWith(this.lang));
       if (inLang.length) return inLang.find((v) => /natural|neural|online/i.test(v.name)) ?? inLang.find((v) => v.default) ?? inLang[0];
     }
-    const names = spec.engine === "kokoro" ? spec.fallback || (/^.m_/.test(spec.voice) ? "Guy|Daniel|Male" : "Aria|Jenny|Samantha|Female") : spec.voice;
+    const names = spec.engine === "kokoro" || spec.engine === "lively" ? spec.fallback || (/^.m_|^(?:archer|miles)$/.test(spec.voice) ? "Guy|Daniel|Male" : "Aria|Jenny|Samantha|Female") : spec.voice;
     const wants = names.split("|").map((s) => s.trim().toLowerCase()).filter(Boolean);
     for (const w of wants) {
       const v = voices.find((v) => v.name.toLowerCase().includes(w) && v.lang.startsWith("en")) ?? voices.find((v) => v.name.toLowerCase().includes(w));
@@ -233,7 +267,7 @@ export class Speaker {
 
   private speakBrowser(item: Item) {
     if (!("speechSynthesis" in window)) return this.simulate(item, item.text.length * 60);
-    const u = new SpeechSynthesisUtterance(item.spoken);
+    const u = new SpeechSynthesisUtterance(noSounds(item.spoken));
     const v = this.pickVoice(item.spec);
     if (v) u.voice = v;
     u.rate = item.spec.rate;

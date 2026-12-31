@@ -65,6 +65,8 @@ await pack("server.js", "server.js");
 // her ears and her mind run beside her, each in a process of its own, so she never stutters while they work
 await pack(join("voice", "ears-worker.js"), "ears-worker.js");
 await pack(join("mind", "worker.js"), "mind-worker.js");
+await pack(join("voice", "lively-worker.js"), "lively-worker.js");
+// the living voice's graphs came along with assets/voice; its model is fetched when somebody asks for it
 
 /* The native library behind her hearing (sherpa-onnx, Apache-2.0). On a Mac both kinds are needed: one
    installer is built for Apple silicon and one for Intel, on the same machine. */
@@ -86,6 +88,30 @@ if (existsSync(sherpa)) {
   }
 } else console.warn("sherpa-onnx-node isn't installed: this build hears with the smaller models only");
 
+/* What runs the living voice (ONNX Runtime, MIT): only the part for this system, and only what works on the processor.
+   There is none for Intel Macs; there the natural voice stays. */
+const ortFrom = join(root, "node_modules", "onnxruntime-node"), ortBin = join(ortFrom, "bin", "napi-v6", process.platform);
+if (existsSync(ortBin)) {
+  const ortTo = join(native, "ort");
+  await esbuild.build({
+    entryPoints: [join(ortFrom, "dist", "index.js")],
+    outfile: join(ortTo, "ort.cjs"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    logLevel: "warning",
+    banner: { js: "const __adaNative = require;" },
+    // the library itself is found beside this file when it runs, not packed into it
+    plugins: [{ name: "native", setup: (b) => b.onLoad({ filter: /onnxruntime-node[\\/]dist[\\/]binding\.js$/ }, ({ path }) => ({ loader: "js", contents: readFileSync(path, "utf8").replace(/require\(`\.\.\/bin/, "__adaNative(`./bin") })) }],
+  });
+  for (const arch of readdirSync(ortBin)) {
+    if (process.platform !== "darwin" && arch !== process.arch) continue;
+    // (the graphics and shader libraries beside it are for other ways of running)
+    cpSync(join(ortBin, arch), join(ortTo, "bin", "napi-v6", process.platform, arch), { recursive: true, filter: (f) => !/DirectML|dxcompiler|dxil|cuda|tensorrt|libonnxruntime\.\d+\.\d+\.\d+\.dylib$/i.test(f) });
+  }
+  if (/\.\.\/bin/.test(readFileSync(join(ortTo, "ort.cjs"), "utf8"))) throw new Error("the voice library still looks for its old place");
+} else console.warn("onnxruntime-node isn't installed: this build has no living voice");
+
 // prove it: load the bundled server from a folder with no node_modules anywhere above it
 const probe = execSync(`node --input-type=module -e "import(process.argv[1]).then(m => console.log(typeof m.startServer))" "${pathToFileURL(join(out, "dist", "server", "server.js")).href}"`, { cwd: out }).toString().trim();
 if (probe !== "function") throw new Error(`the bundled server didn't load (${probe})`);
@@ -98,5 +124,9 @@ await new Promise((ok, no) => {
 if (existsSync(native)) {
   const heard = execSync(`node -e "console.log(typeof require(process.argv[1]).OfflineRecognizer)" "${join(native, "sherpa-onnx-node", "sherpa-onnx.js")}"`, { cwd: out }).toString().trim();
   if (heard !== "function") throw new Error("the hearing library didn't load");
+}
+if (existsSync(join(native, "ort"))) {
+  const runs = execSync(`node -e "console.log(typeof require(process.argv[1]).InferenceSession.create)" "${join(native, "ort", "ort.cjs")}"`, { cwd: out }).toString().trim();
+  if (runs !== "function") throw new Error("the living voice's library didn't load");
 }
 console.log(`Bundle ready in ${out}`);

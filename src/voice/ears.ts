@@ -1,13 +1,11 @@
 import { fork, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { cpus, totalmem } from "node:os";
 import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { log } from "../util/misc.js";
+import { getFiles, haveAll, sizeOf, type ModelFile } from "./getfiles.js";
 
 /**
  * ADA's own ears, on this computer: gets the speech model (once, about 670 MB, checked against its published
@@ -16,14 +14,14 @@ import { log } from "../util/misc.js";
  */
 const REPO = "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
 const REV = "1b9656b62082e659d631466eedad15e7fa75b2e0";
-export const EARS_FILES: { name: string; size: number; sha256?: string }[] = [
+export const EARS_FILES: ModelFile[] = [
   { name: "tokens.txt", size: 93_939 },
   { name: "bpe.vocab", size: 117_408 },
   { name: "joiner.int8.onnx", size: 6_355_277, sha256: "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98" },
   { name: "decoder.int8.onnx", size: 11_845_274, sha256: "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5" },
   { name: "encoder.int8.onnx", size: 653_312_901, sha256: "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f" },
 ];
-export const EARS_SIZE = EARS_FILES.reduce((n, f) => n + f.size, 0);
+export const EARS_SIZE = sizeOf(EARS_FILES);
 /** The languages it writes. For anything else the window's Whisper does the listening. */
 export const EARS_LANGS = new Set(["en", "de", "fr", "es", "it", "pt", "nl", "pl", "ru", "uk", "cs", "sk", "sl", "hr", "bg", "ro", "hu", "el", "da", "sv", "fi", "et", "lv", "lt", "mt"]);
 
@@ -70,13 +68,7 @@ export class Ears {
   }
   /** Is every file here at its right size? (Contents are checked when they arrive.) */
   get installed(): boolean {
-    return EARS_FILES.every((f) => {
-      try {
-        return statSync(join(this.dir, f.name)).size === f.size;
-      } catch {
-        return false;
-      }
-    });
+    return haveAll(this.dir, EARS_FILES);
   }
 
   /** Get ready to listen. `fetch` allows the download; without it a missing model only shows as missing. */
@@ -109,52 +101,13 @@ export class Ears {
   private async get() {
     const ctrl = new AbortController();
     this.getting = ctrl;
-    const get = this.o.fetch ?? fetch;
-    const base = this.o.from ?? `https://huggingface.co/${REPO}/resolve/${REV}`;
-    mkdirSync(this.dir, { recursive: true });
-    let had = 0;
     let shown = -1;
     const tell = (n: number) => {
-      const pct = Math.min(99, Math.floor(((had + n) / EARS_SIZE) * 100));
-      if (pct !== shown) this.set("downloading", `Getting better hearing (${Math.round((had + n) / 1e6)} of ${Math.round(EARS_SIZE / 1e6)} MB). She hears with the built-in one meanwhile.`, (shown = pct));
+      const pct = Math.min(99, Math.floor((n / EARS_SIZE) * 100));
+      if (pct !== shown) this.set("downloading", `Getting better hearing (${Math.round(n / 1e6)} of ${Math.round(EARS_SIZE / 1e6)} MB). She hears with the built-in one meanwhile.`, (shown = pct));
     };
     try {
-      for (const f of EARS_FILES) {
-        const file = join(this.dir, f.name);
-        if (existsSync(file) && statSync(file).size === f.size) {
-          had += f.size;
-          continue;
-        }
-        const part = `${file}.part`;
-        for (let tries = 1; ; tries++) {
-          try {
-            let at = existsSync(part) ? statSync(part).size : 0;
-            if (at > f.size) rmSync(part), (at = 0);
-            if (at < f.size) {
-              const r = await get(`${base}/${f.name}`, { headers: at ? { range: `bytes=${at}-` } : {}, signal: ctrl.signal });
-              if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
-              if (at && r.status !== 206) at = 0;
-              let n = at;
-              tell(n);
-              const body = Readable.fromWeb(r.body as never);
-              body.on("data", (b: Buffer) => tell((n += b.length)));
-              await pipeline(body, createWriteStream(part, { flags: at ? "a" : "w" }), { signal: ctrl.signal });
-            }
-            if (statSync(part).size !== f.size) throw new Error("the download was cut short");
-            if (f.sha256 && (await sha(part)) !== f.sha256) {
-              rmSync(part, { force: true });
-              throw new Error("a file didn't match its checksum");
-            }
-            renameSync(part, file);
-            break;
-          } catch (e) {
-            if (ctrl.signal.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
-            if (tries >= 5) throw e;
-            await new Promise((r) => setTimeout(r, 2000 * tries));
-          }
-        }
-        had += f.size;
-      }
+      await getFiles({ files: EARS_FILES, dir: this.dir, base: this.o.from ?? `https://huggingface.co/${REPO}/resolve/${REV}`, signal: ctrl.signal, fetch: this.o.fetch, tell });
     } finally {
       this.getting = null;
     }
@@ -270,9 +223,3 @@ export function hints(list: string[]): string {
   return out.join("/");
 }
 
-function sha(path: string): Promise<string> {
-  return new Promise((ok, no) => {
-    const h = createHash("sha256");
-    createReadStream(path).on("data", (d) => h.update(d)).on("end", () => ok(h.digest("hex"))).on("error", no);
-  });
-}

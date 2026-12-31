@@ -5,6 +5,8 @@
  * and only goes online for a file that wasn't shipped.
  */
 
+import { unpackVoice } from "./voicepack";
+
 const HF = /^https:\/\/huggingface\.co\/([^/]+\/[^/]+)\/resolve\/[^/]+\/([^?#]+)/;
 
 let local: Promise<boolean> | null = null;
@@ -17,16 +19,53 @@ export function localModels(): Promise<boolean> {
   return local;
 }
 
+/**
+ * Her voice model knows how long it holds every sound, but keeps that to itself. These few bytes,
+ * added at the end of its file, name that number as a second result (the file format joins a
+ * repeated part to the first one). The mouth of the painted ADA moves by it.
+ */
+const TIMING = Uint8Array.from("3a1a62180a162f656e636f6465722f436c69705f6f75747075745f30".match(/../g)!.map((x) => parseInt(x, 16)));
+const VOICE_MODEL = /Kokoro-82M-v1\.0-ONNX\/.*\.onnx(?:$|[?#])/;
+function withTiming(r: Response): Response {
+  if (!r.ok || !r.body) return r;
+  const headers = new Headers(r.headers), size = Number(headers.get("content-length"));
+  if (size) headers.set("content-length", String(size + TIMING.length));
+  headers.delete("content-encoding");
+  const reader = r.body.getReader();
+  return new Response(
+    new ReadableStream({
+      async pull(c) {
+        const { done, value } = await reader.read();
+        if (!done) return c.enqueue(value);
+        c.enqueue(TIMING);
+        c.close();
+      },
+      cancel: (why) => reader.cancel(why),
+    }),
+    { status: r.status, statusText: r.statusText, headers },
+  );
+}
+
 /** Answer model downloads from the built-in copy (in the page or in a worker). */
 export function preferLocalModels(scope: any = globalThis) {
   if (scope.__adaLocalModels) return;
   scope.__adaLocalModels = true;
-  const original = scope.fetch.bind(scope);
+  const plain = scope.fetch.bind(scope);
+  const original = async (input: any, init?: any): Promise<Response> => {
+    const url = String(typeof input === "string" ? input : input?.url ?? input?.href ?? "");
+    const r = await plain(input, init);
+    return VOICE_MODEL.test(url) && (init?.method ?? "GET") === "GET" ? withTiming(r) : r;
+  };
   scope.fetch = async (input: any, init?: any) => {
     const url: string | undefined = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url;
     const m = url ? HF.exec(url) : null;
     if (m && (await localModels())) {
       try {
+        // the installer carries her voices packed (voicepack.ts)
+        if (/^voices\/\w+\.bin$/.test(m[2])) {
+          const v = await plain(`/models/${m[1]}/${m[2].slice(0, -4)}.v16`);
+          if (v.ok) return new Response(unpackVoice(await v.arrayBuffer()).buffer as ArrayBuffer, { headers: { "content-type": "application/octet-stream" } });
+        }
         const r = await original(`/models/${m[1]}/${m[2]}`, init);
         if (r.ok) return r;
       } catch {

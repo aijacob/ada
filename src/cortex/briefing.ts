@@ -7,6 +7,8 @@ export interface BriefParts {
   now?: Date;
   name?: string;
   weather?: string;
+  /** something serious on Earth: near you, or very big */
+  world?: string;
   /** null: no calendar connected */
   events?: { title: string; start: number; allDay: boolean; location?: string }[] | null;
   reminders?: { at: number; text: string }[];
@@ -19,8 +21,8 @@ export interface BriefParts {
   news?: string[];
 }
 
-export type BriefPart = "weather" | "calendar" | "birthdays" | "reminders" | "todos" | "mail" | "news";
-export const BRIEF_PARTS: BriefPart[] = ["weather", "calendar", "birthdays", "reminders", "todos", "mail", "news"];
+export type BriefPart = "weather" | "world" | "calendar" | "birthdays" | "reminders" | "todos" | "mail" | "news";
+export const BRIEF_PARTS: BriefPart[] = ["weather", "world", "calendar", "birthdays", "reminders", "todos", "mail", "news"];
 
 /** "Good morning", "brief me", "what's my day like?" */
 export function briefAsk(text: string): boolean {
@@ -77,6 +79,10 @@ export function composeBrief(p: BriefParts): string {
     said.push(p.unread ? `${p.unread >= 20 ? "Over 20" : p.unread} unread email${p.unread === 1 ? "" : "s"}.` : "No unread email.");
   }
   if (p.inbox) said.push(`${p.inbox} new thing${p.inbox === 1 ? "" : "s"} in my inbox for you.`);
+  if (p.world) {
+    said.push(p.world);
+    shown.push(p.world);
+  }
   if (p.news?.length) {
     knew++;
     said.push(`In the news: ${p.news.slice(0, 3).map((x) => x.replace(/[.\s]+$/, "")).join(". ")}.`);

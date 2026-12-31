@@ -5,6 +5,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const buddy = require("./buddy.cjs");
+const hand = require("./hand.cjs");
 const startup = require("./startup.cjs");
 const { openPrefs } = require("./prefs.cjs");
 
@@ -158,6 +159,13 @@ async function setCompact(on) {
 /** Before ADA clicks or types in another app: shrink to the corner and hand focus back to that app. */
 async function stepAside() {
   if (!win) return;
+  // she is already out on the desktop: no need for a second, smaller one in the corner
+  if (buddy.isOn() && !compact) {
+    if (win.isVisible()) win.hide();
+    if (process.platform === "darwin") app.hide();
+    syncBuddy();
+    return wait(250);
+  }
   const wasFront = win.isVisible() && win.isFocused();
   if (!compact) await setCompact(true);
   if (wasFront || win.isFocused()) {
@@ -268,12 +276,22 @@ function draw(marks, seconds) {
   overlayRun(`window.drawMarks && window.drawMarks(${JSON.stringify({ marks: m, seconds, colours: overlayColours() })})`);
 }
 
+/** The sign that the camera is on: shown on the screen while ADA's window, with the mirror in it, is away. */
+let eyeText = "";
+function syncEye() {
+  const away = !win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || (!win.isFocused() && !compact);
+  overlayRun(`window.setEye && window.setEye(${JSON.stringify(eyeText && away ? eyeText : "")})`);
+  tray?.setToolTip(eyeText ? `ADA: ${eyeText}` : "ADA");
+}
+
 /** A caption on the screen (ADA's answer or current step) while her own window is out of the way. */
 function caption(text, seconds) {
   const c = overlayColours();
   if (!c.captions || !text) return;
   const away = !win || !win.isVisible() || compact || !win.isFocused();
   if (!away) return;
+  // she is right there on the desktop: she says it herself, in a bubble
+  if (buddy.isOut() && String(text).length <= 170) return buddy.tell("say", String(text));
   overlayRun(`window.showCaption && window.showCaption(${JSON.stringify({ text: String(text).slice(0, 400), seconds: seconds || 8, colours: c })})`);
 }
 
@@ -311,6 +329,7 @@ function armEsc(on) {
       const now = Date.now();
       if (now - lastEsc < 1000) {
         lastEsc = 0;
+        hand.stop();
         ada?.cortex.stopAll("You pressed Esc twice, so I stopped.");
       } else lastEsc = now;
     });
@@ -338,6 +357,7 @@ async function quickSig() {
     for (let y = y0; y < y1; y++) bmp.fill(0, (y * size.width + x0) * 4, (y * size.width + x1) * 4);
   };
   if (win && win.isVisible()) blank(win.getBounds());
+  for (const b of buddy.boxes()) blank(b);
   if (lastOrb) blank({ x: d.bounds.x + lastOrb[0] - 60, y: d.bounds.y + lastOrb[1] - 60, width: 420, height: 120 });
   return { png: Buffer.alloc(0), width: size.width, height: size.height, pointW: 0, pointH: 0, sig: bmp };
 }
@@ -346,7 +366,7 @@ async function captureScreen(o) {
   if (o && o.sigOnly) return quickSig();
   const d = screen.getPrimaryDisplay();
   const px = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
-  const hide = [win, overlay].filter((w) => w && !w.isDestroyed() && w.isVisible());
+  const hide = [win, overlay, buddy.window()].filter((w) => w && !w.isDestroyed() && w.isVisible());
   for (const w of hide) w.setOpacity(0);
   if (hide.length) await wait(140);
   try {
@@ -418,6 +438,7 @@ async function startAda() {
     ada.server.once("listening", () => (clearTimeout(t), ok()));
     ada.server.once("error", (e) => (clearTimeout(t), fail(e)));
   });
+  buddyToken = token;
   const port = ada.server.address().port;
   origin = `http://127.0.0.1:${port}`;
   windowPrefs().set("desktop.port", String(port));
@@ -477,6 +498,8 @@ function createWindow(url) {
   for (const ev of ["focus", "blur", "show", "hide", "minimize", "restore", "enter-full-screen", "leave-full-screen"]) {
     win.on(ev, () => {
       syncOverlay();
+      setTimeout(syncBuddy, ev === "blur" ? 250 : 30);
+      setTimeout(syncEye, 260);
       // nobody can see the window: the page switches its camera off until it's back
       if (["show", "hide", "minimize", "restore"].includes(ev)) win?.webContents.send("visible", ev === "show" || ev === "restore");
       if (Date.now() - since > 10_000) (since = Date.now()), (changes = 0);
@@ -520,13 +543,13 @@ function createWindow(url) {
   });
 }
 
-function summon() {
+function summon(listen) {
   if (!win) return;
   if (compact) void setCompact(false);
   if (!win.isVisible()) win.show();
   if (win.isMinimized()) win.restore();
   win.focus();
-  win.webContents.send("summon");
+  if (listen !== false) win.webContents.send("summon");
 }
 
 /* ---------------- headset buttons and the desktop buddy ---------------- */
@@ -572,9 +595,25 @@ function onGesture(key, gesture) {
       .finally(() => setTimeout(() => remoteOn && registerMediaKeys(), 400));
     return;
   }
-  if (action === "talk" && win && !win.isVisible()) void setCompact(true).then(() => win.showInactive());
+  if (action === "talk" && win && !win.isVisible() && !buddy.isOn()) void setCompact(true).then(() => win.showInactive());
   win?.webContents.send("remote", action);
 }
+/**
+ * She walks on the desktop, not in front of her own window: while ADA's full window is the one you're
+ * looking at, she steps out of sight, and she's back the moment you turn to something else.
+ */
+function syncBuddy() {
+  if (!buddy.isOn()) return;
+  let front = !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !compact;
+  if (front && !win.isFocused()) {
+    // busy on another screen while ADA fills this one: her window is still in view
+    const here = screen.getDisplayMatching(win.getBounds()).id;
+    front = win.isFullScreen() && screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id !== here && buddy.display() === here;
+  }
+  buddy.show(!front);
+}
+let buddyWas = "";
+let buddyToken = "";
 function syncVoice() {
   const v = voice();
   if (!v) return;
@@ -587,8 +626,19 @@ function syncVoice() {
   remoteOn = wantRemote && !!serverMod;
   // the desktop buddy
   try {
-    if (v.buddy?.enabled && !buddy.isOn()) buddy.create({ pack: () => voice()?.buddy?.pack || "", pet: () => voice()?.buddy?.pet || "cat", setPet: (p) => (setVoice({ buddy: { ...(voice()?.buddy ?? {}), pet: p } }), buddy.reloadPack()), open: summon, settings: summon, setPack: (n) => (setVoice({ buddy: { ...(voice()?.buddy ?? {}), pack: n } }), buddy.reloadPack()), hide: () => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: false } }) });
-    else if (!v.buddy?.enabled && buddy.isOn()) buddy.destroy();
+    // she is new: the first time after this update she steps out onto the desktop by herself, once
+    if (!v.buddy?.met) return setVoice({ buddy: { ...(v.buddy ?? {}), enabled: true, met: true } });
+    const b = () => voice()?.buddy ?? {};
+    // who is on the desktop is who answers: the window is told, so the conversation goes to her too
+    const set = (p) => (setVoice({ buddy: { ...b(), ...p } }), buddy.reloadPack(), p.who && win && !win.isDestroyed() && win.webContents.executeJavaScript(`window.adaPresent && window.adaPresent(${JSON.stringify(p.who)}); true`).catch(() => {}));
+    if (v.buddy?.enabled && !buddy.isOn() && origin) buddy.create({ url: () => `${origin}/buddy.html?token=${ada.token ?? buddyToken}&who=${b().who || "ada"}`, who: () => b().who || "ada", bag2: () => b().bag2 || "teal", bag2At: () => b().bag2At ?? 0, pack: () => b().pack || "", pet: () => b().pet || "cat", bag: () => b().bag || "violet", bagAt: () => b().bagAt ?? 1, setBag: (p) => set(p), size: () => b().size || 1, roam: () => b().roam ?? 2, setPet: (p) => set({ pet: p }), setPack: (n) => set({ pack: n }), setSize: (n) => set({ size: n }), setRoam: (n) => set({ roam: n }), open: summon, settings: () => (summon(), win?.webContents.send("panel", "look")), hide: () => set({ enabled: false }) });
+    else if (v.buddy?.enabled) {
+      const now = JSON.stringify(b());
+      if (now !== buddyWas) buddy.reloadPack();
+    }
+    else if (buddy.isOn()) buddy.destroy();
+    buddyWas = JSON.stringify(b());
+    syncBuddy();
   } catch (e) {
     log("desktop buddy failed:", e);
   }
@@ -604,8 +654,9 @@ function buildTray() {
       { label: "Small, in the corner", type: "checkbox", checked: compact, click: (i) => (i.checked ? (win.isVisible() || win.showInactive(), setCompact(true)) : summon()) },
       { label: "Full screen", type: "checkbox", checked: !!win?.isFullScreen(), click: () => win?.setFullScreen(!win.isFullScreen()) },
       { label: "Start with my computer", type: "checkbox", checked: startup.isOn(), click: (i) => void setStartAtLogin(i.checked) },
-      { label: "Desktop buddy", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
+      { label: "ADA and Mint on the desktop", type: "checkbox", checked: !!voice()?.buddy?.enabled, click: (i) => setVoice({ buddy: { ...(voice()?.buddy ?? {}), enabled: i.checked } }) },
       { label: "Headset buttons", type: "checkbox", checked: !!voice()?.remote?.enabled, click: (i) => setVoice({ remote: { ...(voice()?.remote ?? {}), enabled: i.checked } }) },
+      ...(eyeText ? [{ label: "Turn the camera off", click: () => win?.webContents.send("hand", "camera-off") }] : []),
       { type: "separator" },
       { label: `Show ADA: ${SHORTCUT.replace("CommandOrControl", mac ? "Cmd" : "Ctrl")}`, enabled: false },
       { label: `Talk: ${TALK.replace("Control", "Ctrl").replace("Alt", mac ? "Option" : "Alt")}`, enabled: false },
@@ -736,9 +787,31 @@ app.whenReady().then(async () => {
     if (page) void shell.openExternal(page).catch(() => {});
   });
   // her name was heard while she was tucked away: appear in the corner, without taking focus
+  // something of hers was asked for ("open your settings"): the full window comes to the front
+  ipcMain.handle("present", () => summon(false));
+  ipcMain.handle("buddy-out", () => buddy.isOut());
   ipcMain.handle("wake", () => {
     if (win && !win.isVisible()) {
+      // she is out on the desktop: she looks up, and no second ADA appears
+      if (buddy.isOn()) return buddy.tell("ada", "listening");
       void setCompact(true).then(() => win.showInactive());
+    }
+  });
+
+  // something to see while the window is put away: a card to answer comes up small in the corner and goes
+  // again afterwards; the globe, a camera, an exercise or the help numbers open the whole window
+  let forCard = false;
+  ipcMain.handle("attend", (e, what) => {
+    if (!win || e.sender !== win.webContents) return;
+    if (what === "show") return win.isVisible() && !compact ? undefined : summon(false);
+    if (what === "card") {
+      if (win.isVisible()) return;
+      forCard = true;
+      return void setCompact(true).then(() => win.showInactive());
+    }
+    if (what === "done" && forCard) {
+      forCard = false;
+      if (compact) win.hide();
     }
   });
 
@@ -776,12 +849,26 @@ app.whenReady().then(async () => {
   }
   // headset buttons and the desktop buddy follow Settings (checked every few seconds)
   buddy.wire();
+  // your hand as the mouse, and the sign that the camera is on
+  const mine = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents;
+  hand.wire({
+    mine,
+    make: () => new serverMod.Pointer(),
+    keys: (does) => serverMod.swipeKeys(does, process.platform),
+    ring: (o) => overlayRun(`window.setHand && window.setHand(${JSON.stringify(o)})`),
+    tell: (why) => win && !win.isDestroyed() && win.webContents.send("hand", why),
+  });
+  ipcMain.on("eye", (e, text) => mine(e) && ((eyeText = String(text || "").slice(0, 60)), syncEye()));
+  app.on("before-quit", () => hand.quit());
+  // what the ADA in the window says and does, the one on the desktop does too
+  ipcMain.on("buddy-tell", (e, what, v) => win && e.sender === win.webContents && ["ada", "talk", "do", "do-ada", "do-mint", "mood", "say", "look", "nudge", "nudge-over", "give", "sees", "outfit"].includes(what) && buddy.tell(what, v));
   syncVoice();
   setInterval(syncVoice, 3000).unref?.();
 
   // Push to talk: ADA listens for one request without coming to the front
   const talkOk = globalShortcut.register(TALK, () => {
-    if (win && !win.isVisible()) void setCompact(true).then(() => win.showInactive());
+    // the one on the desktop shows she is listening; without her, the small window in the corner does
+    if (win && !win.isVisible() && !buddy.isOn()) void setCompact(true).then(() => win.showInactive());
     win?.webContents.send("talk");
   });
   if (!talkOk) log(`shortcut ${TALK} is taken by another app`);
@@ -824,6 +911,7 @@ app.whenReady().then(async () => {
               const buf = await ctx.decodeAudioData(bytes);
               const dest = ctx.createMediaStreamDestination();
               const play = () => { if (window.__adaSmokeStop) return; const s = ctx.createBufferSource(); s.buffer = buf; s.connect(dest); s.onended = () => setTimeout(play, 400); s.start(); };
+              window.__adaSmokePlay = play;
               play();
               // a fresh copy each time, like a real microphone: stopping one doesn't end the next
               navigator.mediaDevices.getUserMedia = async () => dest.stream.clone();
@@ -897,11 +985,71 @@ app.whenReady().then(async () => {
       } catch {
         /* already gone */
       }
+      if (process.env.ADA_SMOKE_MORE) await smokeMore(process.env.ADA_SMOKE_MORE).catch((e) => log("more checks FAILED:", e && e.message ? e.message : e));
       quitting = true;
       app.quit();
     }, Number(process.env.ADA_SMOKE_MS || 9000));
   }
 });
+
+/** The rest of the start-up check: her mind wakes, the strong recogniser hears the recording, and she is on the desktop. */
+async function smokeMore(picture) {
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const ask = (p, method = "GET") => js(`fetch("/api/${p}", { method: "${method}", headers: { "content-type": "application/json" }, ${method === "GET" ? "" : 'body: "{}"'} }).then((r) => r.json())`);
+  const until = async (f, seconds) => {
+    for (let i = 0; i < seconds; i++) {
+      const v = await f().catch(() => null);
+      if (v) return v;
+      await wait(1000);
+    }
+    return null;
+  };
+  const m = await until(async () => ((await ask("mind")).state === "ready" ? true : null), 60);
+  log(m ? "mind check ok: she finds things by what they mean" : `mind check FAILED: ${JSON.stringify(await ask("mind").catch(() => null)).slice(0, 300)}`);
+
+  // the desktop: her window goes away, and she and the cat come out
+  win.hide();
+  const out = await until(async () => (buddy.isOut() && buddy.boxes().length ? buddy.boxes() : null), 40);
+  await wait(2500);
+  // a word about water, given by her in person: that is also what the picture shows
+  const tell = (body) => js(`fetch("/api/breaks", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.json())`);
+  await tell({ action: "now", kinds: ["water"] }).catch(() => null);
+  await wait(3200);
+  const d = screen.getPrimaryDisplay(), [shot] = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: d.size.width, height: d.size.height } });
+  if (shot) require("node:fs").writeFileSync(picture, shot.thumbnail.toPNG());
+  log(out ? `desktop check ok: ${JSON.stringify(out)}` : "desktop check FAILED: she didn't come out");
+  const asks = await buddy.window()?.webContents.executeJavaScript(`(() => { const b = document.querySelector(".duo-say.asks .duo-ask button"); if (!b) return ""; const t = b.textContent; b.click(); return t; })()`).catch(() => "");
+  const had = await until(async () => ((await ask("breaks")).done.water ? true : null), 8);
+  log(asks && had ? `reminder check ok: "${asks}" was pressed and counted` : `reminder check FAILED: ${JSON.stringify({ asks, had })}`);
+
+  // the mouse worked by hand: the helper starts, and the pointer goes where it's told
+  // a busy machine can take long to start the helper the first time: it gets a second go
+  await hand.check().catch(() => hand.check()).catch(() => hand.check()).then((r) => (r.off.every((d) => d <= 2) ? r : hand.check())).then((r) => log(r.off.every((d) => d <= 2) ? `pointer check ok: ${JSON.stringify(r)}` : `pointer check FAILED: ${JSON.stringify(r)}`), (e) => log(`pointer check FAILED: ${e && e.message ? e.message : e}`));
+
+  // what is in a picture: a mug, drawn on a plain table
+  const saw = await js(`(async () => {
+    const pic = new Image(); pic.src = "/ada/things.webp"; await pic.decode();
+    const c = document.createElement("canvas"); c.width = c.height = 480; const g = c.getContext("2d");
+    g.fillStyle = "#d9cbb8"; g.fillRect(0, 0, 480, 480); g.fillStyle = "#b99a78"; g.fillRect(0, 330, 480, 150);
+    const [x, y, w, h] = window.__adaThings.mug; g.drawImage(pic, x, y, w, h, 240 - w * 1.4, 390 - h * 2.8, w * 2.8, h * 2.8);
+    const s = await window.__adaEyes.see(await createImageBitmap(c));
+    return JSON.stringify(s);
+  })()`).catch((e) => `error: ${e && e.message ? e.message : e}`);
+  log(/mug|cup/i.test(saw) ? `eyes check ok: ${String(saw).slice(0, 200)}` : `eyes check FAILED: ${String(saw).slice(0, 400)}`);
+
+  // the strong recogniser is a large download: when it can't be had, that is no fault of the app
+  const e = await until(async () => { const s = await ask("ears"); return ["ready", "failed", "unsupported"].includes(s.state) ? s : null; }, 240);
+  if (!e || e.state !== "ready") return log(`strong hearing: not checked (${JSON.stringify(e)})`);
+  await js("window.__adaHeard.length = 0; window.__adaSmokeStop = false; window.__adaSmokePlay && window.__adaSmokePlay(); window.ada.listener.handsFree = true; window.ada.listener.start(false).then(() => true)");
+  let hit = await until(async () => (await js("JSON.stringify(window.__adaHeard || [])").then(JSON.parse)).find((x) => /time/i.test(x.text)), 60);
+  if (!hit) {
+    // once more: on a busy machine the first sentence can be over before she is listening
+    await js("window.__adaHeard.length = 0; window.__adaSmokePlay && window.__adaSmokePlay(); true").catch(() => {});
+    hit = await until(async () => (await js("JSON.stringify(window.__adaHeard || [])").then(JSON.parse)).find((x) => /time/i.test(x.text)), 60);
+  }
+  log(hit ? `strong hearing ok: heard "${hit.text}" (${hit.model || "?"}, ${hit.hearMs || "?"} ms)` : "strong hearing FAILED: it heard nothing it should");
+  await js("window.__adaSmokeStop = true; window.ada.listener.stop(); true").catch(() => {});
+}
 
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {

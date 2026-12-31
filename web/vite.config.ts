@@ -28,6 +28,8 @@ export default defineConfig({
   publicDir: resolve(__dirname, "public"),
   plugins: [modelRuntime()],
   build: {
+    // her window, and the see-through one she walks the desktop in
+    rollupOptions: { input: { index: resolve(__dirname, "index.html"), buddy: resolve(__dirname, "buddy.html") } },
     outDir: resolve(__dirname, "../dist/web"),
     emptyOutDir: true,
     target: "es2022",

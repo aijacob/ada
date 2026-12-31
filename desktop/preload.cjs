@@ -15,9 +15,12 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   platform: process.platform,
   toggleFullscreen: () => ipcRenderer.invoke("fullscreen"),
   hide: () => ipcRenderer.invoke("hide"),
+  buddyOut: () => ipcRenderer.invoke("buddy-out"),
+  present: () => ipcRenderer.invoke("present"),
   compact: (on) => ipcRenderer.invoke("compact", !!on),
   stepAside: () => ipcRenderer.invoke("step-aside"),
   wake: () => ipcRenderer.invoke("wake"),
+  attend: (what) => ipcRenderer.invoke("attend", String(what)),
   orb: (state) => ipcRenderer.invoke("orb", String(state)),
   stopAll: () => ipcRenderer.invoke("stop-all"),
   keepAwake: (on, screen) => ipcRenderer.invoke("keep-awake", !!on, !!screen),
@@ -28,6 +31,25 @@ contextBridge.exposeInMainWorld("adaDesktop", {
   edition: () => ipcRenderer.invoke("edition"),
   privacy: (kind) => ipcRenderer.invoke("privacy", String(kind)),
   isTrusted: () => ipcRenderer.invoke("is-trusted"),
+  // the ADA on the desktop says and does what the one in the window does
+  mouth: (track) => ipcRenderer.send("buddy-tell", "talk", track),
+  buddy: (what, v) => ipcRenderer.send("buddy-tell", String(what), v),
+  // your hand as the mouse (desktop/hand.cjs), and the sign that the camera is on
+  hand: {
+    open: () => ipcRenderer.invoke("hand-open"),
+    begin: () => ipcRenderer.invoke("hand-begin"),
+    send: (m) => ipcRenderer.send("hand", m),
+    close: () => ipcRenderer.send("hand-close"),
+    on: (fn) => {
+      ipcRenderer.removeAllListeners("hand");
+      ipcRenderer.on("hand", (_e, why) => fn(String(why)));
+    },
+  },
+  eye: (text) => ipcRenderer.send("eye", String(text || "")),
+  onPanel: (fn) => {
+    ipcRenderer.removeAllListeners("panel");
+    ipcRenderer.on("panel", (_e, name) => fn(String(name)));
+  },
   onTalk: (fn) => {
     ipcRenderer.removeAllListeners("talk");
     ipcRenderer.on("talk", () => fn());

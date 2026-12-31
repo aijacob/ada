@@ -32,7 +32,8 @@
     "voice": "bf_emma",
     "rate": 0.94,
     "pitch": 0.95,
-    "fallback": "Moira|Libby|Google UK English Female|Female"
+    "fallback": "Moira|Libby|Google UK English Female|Female",
+    "manner": "warm"
   },
   "appearance": {
     "build": "neutral",

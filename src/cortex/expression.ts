@@ -4,13 +4,15 @@
  * of a token stream (tags can be split across chunks) and reports them as
  * expressions, so speech never contains brackets.
  */
+import { inline, isSound } from "../voice/sounds.js";
+
 export const EXPRESSION_KINDS = ["look", "mood", "gesture"] as const;
 export type ExpressionKind = (typeof EXPRESSION_KINDS)[number];
 
 export const LOOK_VALUES = ["left", "right", "up", "down", "user", "center"];
-export const GESTURE_VALUES = ["nod", "shake", "bow", "glow", "pulse", "lean-left", "lean-right", "hair", "spin", "profile", "back"];
+export const GESTURE_VALUES = ["nod", "shake", "bow", "glow", "pulse", "lean-left", "lean-right", "hair", "spin", "profile", "back", "wave", "dance", "hop", "cheer", "shrug", "think", "laugh", "hug", "kiss", "idea", "hips", "stretch", "left", "right"];
 
-const TAG = /\[\[\s*(look|mood|gesture)\s*:\s*([a-z0-9-]{1,40})\s*\]\]/gi;
+const TAG = /\[\[\s*(look|mood|gesture|sound)\s*:\s*([a-z0-9-]{1,40})\s*\]\]/gi;
 
 export class ExpressionParser {
   private buf = "";
@@ -54,7 +56,13 @@ export class ExpressionParser {
       this.buf = this.buf.slice(close + 2);
       TAG.lastIndex = 0;
       const m = TAG.exec(tag);
-      if (m) this.onExpression(m[1].toLowerCase() as ExpressionKind, m[2].toLowerCase());
+      const kind = m?.[1].toLowerCase(), value = m?.[2].toLowerCase() ?? "";
+      // a sound stays in the words, where it belongs: her voice performs it there, and the screen leaves it out
+      if (kind === "sound") isSound(value) && this.emit(inline(value));
+      else if (kind) {
+        this.onExpression(kind as ExpressionKind, value);
+        if (kind === "gesture" && value === "laugh") this.emit(inline("laugh"));
+      }
       // Unknown [[...]] tags are dropped silently.
     }
   }

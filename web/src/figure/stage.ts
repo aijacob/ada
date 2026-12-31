@@ -72,6 +72,9 @@ export class Stage {
   private pretend: (() => number) | null = null;
 
   /** Keep figures centred in the visible area when a side panel covers part of the screen. */
+  get inset() {
+    return this.insetPx;
+  }
   setInset(rightPx: number) {
     this.insetPx = rightPx;
   }
@@ -209,8 +212,24 @@ export class Stage {
     if (this.ribbons) this.ribbons.visible = look.scenery === "nebula";
     this.skyU.uStars.value = look.stars;
     this.skyU.uDawn.value = look.scenery === "himalaya" ? 1 : 0;
-    for (const f of this.figures.values()) f.visible = look.body === "figure";
+    for (const f of this.figures.values()) f.visible = look.body !== "orb" && !this.stoodIn;
   }
+
+  /** Someone else is ADA on this screen (the painted one): the figure of light steps aside. */
+  setStoodIn(on: boolean) {
+    if (on === this.stoodIn) return;
+    this.stoodIn = on;
+    this.applyLook();
+    this.poke(400);
+  }
+  private stoodIn = false;
+  private covered = false;
+  /** Face to face fills the window: the stage rests. */
+  setCovered(on: boolean) {
+    this.covered = on;
+    if (!on) this.poke(600);
+  }
+  onTell: (id: string, what: string, value: string | number) => void = () => {};
 
   /** How loud the microphone is right now (0..1), while ADA listens. */
   mic: () => number = () => 0;
@@ -314,6 +333,7 @@ export class Stage {
       let f = this.figures.get(c.id);
       if (!f) {
         f = new LightFigure(c.id, c.appearance);
+        f.tell = (what, value) => this.onTell(c.id, what, value);
         this.figures.set(c.id, f);
         this.scene.add(f);
       }
@@ -391,6 +411,8 @@ export class Stage {
     // rate otherwise, and only a few frames a second when her window is behind other apps
     const loop = (t: number) => {
       this.raf = requestAnimationFrame(loop);
+      // something else fills the window: nothing here is seen, so nothing is drawn
+      if (this.covered) return;
       const fps = !this.focused ? this.perf.bgFps : t < this.activeUntil || this.busy() ? this.perf.fps : this.perf.idleFps;
       // drawn by the processor: never more than about a third of its time, however slow it is
       const rest = this.software ? this.cost / (fps >= this.perf.fps ? 0.35 : 0.1) : 0;
@@ -439,7 +461,7 @@ export class Stage {
     // she steps after you, as far as the room beside her allows
     const count = this.order.length;
     const room = Math.max(0, Math.min(count === 1 ? 0.42 : 0.1, this.camera.right * (count === 1 ? 0.3 : 0.06)));
-    const wanderTo = seen?.walk && this.look.body === "figure" ? seen.x * room : 0;
+    const wanderTo = seen?.walk && this.look.body !== "orb" && !this.stoodIn ? seen.x * room : 0;
     if (Math.abs(wanderTo - this.wander) > 1e-4) {
       const prev = this.wander;
       this.wander += (wanderTo - this.wander) * (1 - Math.exp(-dt * 1.8));
@@ -464,7 +486,7 @@ export class Stage {
         hear: lead?.state === "listening" ? this.hearing : 0,
         think: lead?.state === "thinking" ? 1 : 0,
         gaze: g,
-        at: lead ? { x: this.look.body === "orb" ? this.shift : lead.position.x, y: lead.position.y, scale: lead.scale.x } : { x: this.shift, y: 0, scale: 1 },
+        at: lead ? { x: this.look.body === "orb" || this.stoodIn ? this.shift : lead.position.x, y: lead.position.y, scale: lead.scale.x } : { x: this.shift, y: 0, scale: 1 },
         crowd: this.order.length,
         pixels: this.renderer.domElement.height,
         aspect: this.skyU.uAspect.value as number,

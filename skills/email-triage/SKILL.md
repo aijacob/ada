@@ -1,6 +1,9 @@
 ---
 name: email-triage
 description: Sort unread email into reply now, read later and ignore, and draft replies. Use when the user asks to go through, clean up or catch up on email.
+title: Sort my email
+category: Work
+triggers: go through my email; clean up my inbox; catch up on email
 ---
 
 # Email triage

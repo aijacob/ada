@@ -1,12 +1,18 @@
 import "./styles.css";
+import { HomeDuo } from "./ada/home";
 import { api, Link } from "./app/api";
 import { $, h, icon, store, toast } from "./app/dom";
+import { isEcho } from "../../src/voice/echo";
 import { openPanel, refreshPanel, closePanel, panelOpen } from "./app/panels";
 import { dayChanged } from "./app/daypanels";
+import { mindChanged } from "./app/mindpanel";
 import { MeetingNotes } from "./app/meeting";
 import { Segments } from "./app/segments";
 import { applyMyVoice } from "./app/voiceid";
-import { Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
+import { int16, Listener, SentenceBuffer, Speaker, type VoiceSpec } from "./app/voice";
+import { forVoice } from "../../src/voice/sounds";
+import { Meet } from "./ada/meet";
+import { OUTFITS, type Frame } from "../../src/looks";
 import { localModels, resample } from "./app/localmodels";
 import { InWindowModel } from "./app/webllm";
 import { kokoro } from "./app/kokoro";
@@ -15,13 +21,20 @@ import { runSetup, setupNeeded } from "./app/setup";
 import { SpeechGate, SPEAK_DEFAULTS } from "../../src/voice/speakable";
 import { langInfo, t as phrase, type Lang } from "../../src/voice/i18n";
 import { normWords, tidySpeech } from "../../src/voice/words";
+import { alikeSaid, correction, learnFromCorrection } from "../../src/voice/train";
 import { alike } from "../../src/voice/whose";
 import { Stage } from "./figure/stage";
 import { fuzzyName, learnedNames } from "./app/wakename";
+import { Care } from "./ollie/care";
+import { WorldView } from "./world/view";
+import { HomeCams } from "./home/view";
 import { normLook, type Look } from "./figure/look";
 import { AgentWeb, abilityOf } from "./app/agentweb";
 import { Overview, VoiceLine } from "./app/overview";
 import { Camera } from "./app/camera";
+import { Eyes } from "./eyes/eyes";
+import { THINGS } from "./ada/things";
+import { handAsk, type SwipeTo } from "../../src/hand";
 import { GESTURES, cameraAsk, sayWhatISee, type Expression, type Gesture } from "../../src/sight";
 
 export interface Character {
@@ -55,6 +68,10 @@ export const app = {
   stage: null as unknown as Stage,
   speaker: new Speaker(),
   listener: null as unknown as Listener,
+  /** her better ears: "ready" once the recogniser runs on this computer */
+  ears: { state: "off", text: "" } as { state: string; text: string; pct?: number; size?: number },
+  /** the living voice, the one that laughs: the same, with whether it has just been fetched */
+  living: { state: "off", text: "" } as { state: string; text: string; pct?: number; size?: number; fresh?: boolean; installed?: boolean },
   webllm: null as unknown as InWindowModel,
   /** what stands behind ADA, figure or orb, and every slider of it */
   look: normLook(store.get("look", {})) as Look,
@@ -73,6 +90,7 @@ export const app = {
     this.config = s.config;
     this.platform = s.platform;
     if (this.listener) applyVoice();
+    if (this.stage) showDuo();
     setBrain(s.brain, !/offline/i.test(s.brain));
     setInboxCount(s.unread ?? 0);
     renderScenes();
@@ -93,6 +111,7 @@ export const app = {
     if (this.entered || instant) this.stage.summonAll(instant);
     if (list[0]) setAccent(list[0]);
     web?.render();
+    showDuo();
   },
   serverStt(): boolean {
     const b = this.config?.brains ?? [];
@@ -103,7 +122,7 @@ export const app = {
 /** The voice settings from ADA's config (language, short replies, cues...). */
 function voiceCfg(): { language: Lang; short: boolean; cues: boolean; duck: { enabled: boolean }; range: "near" | "room"; loudness: number; keepAwake: boolean } {
   const v = app.config?.voice ?? {};
-  return { language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false }, range: v.range === "room" ? "room" : "near", loudness: Number(v.loudness) || 100, keepAwake: v.keepAwake !== false };
+  return { ...v, language: v.language ?? "en", short: v.short !== false, cues: v.cues !== false, duck: { enabled: v.duck?.enabled !== false }, range: v.range === "room" ? "room" : "near", loudness: Number(v.loudness) || 100, keepAwake: v.keepAwake !== false };
 }
 
 /** Keep the computer awake while ADA is listening hands-free (and the screen on when you talk from across the room). */
@@ -133,6 +152,18 @@ async function voiceSetting(t: string): Promise<boolean> {
   } else if (/^(?:i'?m|i am) (?:back )?(?:at|near) (?:the|my) (?:laptop|computer|desk)$|^(?:i'?m|i am) back$/.test(s) && v.range === "room") {
     patch = { range: "near", loudness: 100 };
     line = "Welcome back. Normal hearing and voice.";
+  }
+  // the talk in the room: on, off, forgotten
+  if (/^(?:join (?:the|our|this) (?:conversation|chat|talk)|listen (?:in|to the room|to us)|you can listen in)$/.test(s)) (patch = { room: true }), (line = app.listener.handsFree ? "All right. I'll keep the last two minutes of talk in mind, and nothing longer. Say my name when you want me." : "All right. That works while I'm listening hands-free, so switch that on too.");
+  else if (/^(?:stop listening (?:in|to the room|to us)|don'?t listen in|leave (?:the|our|this) (?:conversation|chat|talk)|stop joining (?:the|our) conversation)$/.test(s)) (room.clear(), (patch = { room: false }), (line = "Done. I only hear what's said to me again."));
+  else if (/^forget (?:what|everything) you (?:just )?(?:heard|overheard)$/.test(s)) {
+    room.clear();
+    sayAsAda("Forgotten.");
+    return true;
+  } else if (/^(?:train (?:my|your|the) (?:voice|hearing|ears)|(?:start |open |do )?voice training|learn (?:my voice|how i (?:talk|speak))(?: better)?|you (?:keep|always) (?:mis)?hear(?:ing)? me(?: wrong)?)$/.test(s)) {
+    openPanel("settings", "voice");
+    sayAsAda("Voice training is open. Press Start, and read me what's on the screen.");
+    return true;
   }
   if (!patch) return lookByVoice(s);
   try {
@@ -255,6 +286,8 @@ export function setInboxCount(n: number) {
 }
 const webBtn = iconBtn("map", "Live map: everything ADA can do, lit up as she uses it", () => toggleWeb());
 webBtn.classList.add("keeps");
+const meetBtn = iconBtn("face", "Face to face: see her up close, change her clothes, take a picture", () => (meet.on ? meet.close() : void meet.open()));
+meetBtn.classList.add("keeps");
 const camBtn = iconBtn("camera", "Camera: follow you, hand signs, expressions", () => openPanel("camera"));
 camBtn.classList.add("keeps", "cam-btn");
 const top = h(
@@ -268,26 +301,171 @@ const top = h(
   h(
     "div",
     { class: "icons" },
+    meetBtn,
     webBtn,
     camBtn,
     cortexBtn,
     muteBtn,
     inboxBtn,
+    iconBtn("world", "The world now: quakes, storms, the space station", () => (world.open ? world.close() : void world.show())),
+    iconBtn("you", "You: talk, mood, journal, health", () => openPanel("care")),
     iconBtn("day", "My day: your briefing, lists, watched pages, meetings", () => openPanel("day")),
+    iconBtn("mind", "Mind: what she learned, skills, the team, how well she does", () => openPanel("mind")),
     iconBtn("console", "Console: sessions, automations, knowledge, activity", () => openPanel("console")),
     iconBtn("studio", "Studio: characters and scenes", () => openPanel("studio")),
     iconBtn("memory", "Memory", () => openPanel("memory")),
     iconBtn("commands", "Commands", () => openPanel("commands")),
-    iconBtn("look", "Look: the mountains, the ring, figure or orb", () => openPanel("look")),
+    iconBtn("look", "Look: ADA and Mint, the mountains, the ring", () => openPanel("look")),
     iconBtn("settings", "Settings", () => openPanel("settings")),
     iconBtn("expand", "Full screen (F11)", () => toggleFullscreen()),
   ),
 );
 
+/** The painted ADA and Mint, with the cat and the corgi (web/src/ada). */
+const duo = new HomeDuo({
+  inset: () => app.stage?.inset ?? 0,
+  settings: () => openPanel("look"),
+  desktop: (window as any).adaDesktop ? () => void api.put("config", { voice: { ...voiceCfg(), buddy: { ...(voiceCfg() as any).buddy, enabled: true } } }).then((r: any) => ((app.config = r.config), toast("I'm on your desktop now, just above the taskbar.")), (e: Error) => toast(e.message)) : undefined,
+  ready: () => showDuo(),
+  bring: (who) => present(who),
+  outfit: (who) => meet.s.outfit[who],
+  touched: (what) => app.link.send({ type: "touch", what }),
+});
+/** Face to face with her (web/src/ada/meet.ts). */
+const meet: Meet = new Meet({
+  who: () => (app.cast()[0]?.id === "mint" || (app.cast()[0]?.id !== "ada" && duo.who === "mint") ? "mint" : "ada"),
+  bring: (who) => (present(who), void meet.open(who)),
+  touched: (_who, what) => app.link.send({ type: "touch", what }),
+  dressed: () => tellOutfits(),
+  voices: () => {
+    const v = app.char(meet.who)?.voice;
+    return { engine: v?.engine ?? "", voice: v?.voice ?? "", state: app.living.state, text: app.living.text, pct: app.living.pct, installed: !!app.living.installed, mb: Math.round((app.living.size ?? 425e6) / 1e6) };
+  },
+  voice: (pick) => void giveVoice(meet.who, pick),
+  full: () => toggleFullscreen(),
+  shown: (on) => {
+    if (on && panelOpen()) closePanel();
+    meetBtn.classList.toggle("on", on);
+    showDuo();
+    app.stage?.setCovered(on);
+  },
+});
+(window as any).__meet = meet;
+function tellOutfits() {
+  app.link.send({ type: "outfit", ...meet.s.outfit });
+  duo.dress();
+  (window as any).adaDesktop?.buddy?.("outfit", meet.s.outfit);
+}
+/**
+ * Give one of them another voice: "natural", or one of the living ones (grace, emma, archer, miles), which are fetched
+ * the first time. What she sounded like before is kept, so "natural" brings that back.
+ */
+async function giveVoice(who: string, pick: string) {
+  const c = app.char(who);
+  if (!c) return;
+  const was = store.get<Record<string, string>>("naturalVoice", {});
+  if (pick !== "natural" && app.speaker.lang !== "en") return sayAsAda("My living voices speak English only, so I'll keep this one.");
+  if (c.voice.engine === "kokoro") store.set("naturalVoice", { ...was, [who]: c.voice.voice });
+  const voice = pick === "natural" ? { ...c.voice, engine: "kokoro" as const, voice: was[who] ?? (who === "mint" ? "af_bella" : "af_heart") } : { ...c.voice, engine: "lively" as const, voice: pick || (who === "mint" ? "emma" : "grace") };
+  const here = !!app.living.installed;
+  try {
+    if (pick !== "natural" && !here) await api.post("lively/get");
+    const saved = await api.put(`characters/${who}`, { ...c, voice });
+    const i = app.characters.findIndex((x) => x.id === who);
+    if (i >= 0) app.characters[i] = saved;
+    meet.refresh();
+    app.speaker.stop();
+    const say = pick === "natural" ? "Back to this voice." : here ? "[[sound:laugh]] Okay, this is me now. What do you think?" : "I'm getting that voice now. I'll change over when it's here.";
+    app.speaker.unlock();
+    app.speaker.say(who, forVoice(say), app.char(who)!.voice);
+    caption(app.char(who)!.name, say.replace(/\[\[[^\]]*\]\]\s*/g, ""));
+  } catch (e) {
+    toast(`Couldn't change the voice: ${(e as Error).message}`);
+  }
+}
+(window as any).__giveVoice = giveVoice;
+/** What was said about seeing her: "face to face", "come closer", "wear the green one", "take a selfie". */
+function meetDo(what: string) {
+  const [a, b] = what.split(":"), who = meet.on ? meet.who : app.cast()[0]?.id === "mint" ? "mint" : "ada";
+  if (a === "leave") return meet.close();
+  if (a === "voice") return void giveVoice(who, b);
+  if (a === "outfit") {
+    const now = OUTFITS.findIndex((o) => o.id === meet.s.outfit[who]);
+    return meet.wear(b === "next" ? OUTFITS[(now + 1) % OUTFITS.length].id : b, who);
+  }
+  if (a === "place") meet.set({ place: b });
+  if (a === "body" || a === "portrait" || a === "close") meet.frame(a as Frame);
+  const was = meet.on;
+  void meet.open(who);
+  if (a === "picture") setTimeout(() => void meet.picture(), was ? 1100 : 3600);
+}
+/**
+ * Only one of them is here at a time, and whoever is here is who answers: ADA, straight business, or Mint, the fun
+ * one. Asking for the other one (by name, from a menu, or by going to her conversation) brings her everywhere at
+ * once: in this window, on the desktop, and as the one who is spoken with.
+ */
+function present(who: string, talk = true): boolean {
+  const w = who === "mint" ? "mint" : "ada", came = duo.who !== w;
+  if (came) duo.save({ who: w });
+  const b = (voiceCfg() as any).buddy;
+  if (b && b.who !== w) void api.put("config", { voice: { ...voiceCfg(), buddy: { ...b, who: w } } }).then((r: any) => (app.config = r.config), () => {});
+  // her own conversation, unless a larger round is sitting together
+  const want = w === "mint" ? "mint" : "solo";
+  if (talk && (app.sceneId === "solo" || app.sceneId === "mint") && app.sceneId !== want) switchScene(want);
+  return came;
+}
+(window as any).adaPresent = present;
+/** The two who are painted. */
+const PAINTED_ONES = ["ada", "mint"];
+/** They stand in for the figures of light when nobody else is on stage; the others keep their light. */
+export function showDuo() {
+  const cast = app.stage ? app.cast() : [];
+  // one ADA at a time: while she walks on the desktop (in front of every window), she isn't in this one too
+  const out = !!(window as any).adaDesktop && !!(voiceCfg() as any).buddy?.enabled;
+  const want = !meet.on && app.look.body === "ada" && cast.length > 0 && cast.every((c) => PAINTED_ONES.includes(c.id)) && !document.body.classList.contains("compact");
+  void duo.show(want && !out && app.entered);
+  app.stage?.setStoodIn(want && !duo.failed);
+}
+(window as any).__duo = duo;
 const capYou = h("div", { class: "cap-you" });
 const capWho = h("div", { class: "cap-who" });
 const capText = h("div", { class: "cap-text", "aria-live": "polite" });
-const captions = h("div", { class: "captions" }, capYou, capWho, capText);
+/** The world beside her: the globe, what is happening on it, public cameras (web/src/world, from Marsad). */
+const world = new WorldView({
+  get: (p) => api.get(p),
+  del: (p) => api.del(p),
+  inset: (px) => {
+    app.stage?.setInset(px);
+    window.dispatchEvent(new Event("ada-layout"));
+  },
+  accent: () => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#9b5cff",
+  say: (t) => sayAsAda(t),
+});
+/** The cameras at home (web/src/home). */
+export const homeCams = new HomeCams();
+/** The companion's side of the window: answers to tap, the numbers, a breath, an exercise (web/src/ollie). */
+const care: Care = new Care({
+  speak: (t) => sayAsAda(t),
+  busy: () => app.speaker.busy && !app.speaker.muted,
+  say: (t) => say(t),
+  stopped: (all) => app.link.send({ type: "care-stop", all }),
+  pauseListening: (p) => app.listener?.setPaused(p),
+});
+(window as any).__adaCare = care;
+/** Was that a good answer? She learns from it (Mind, Learning). */
+const capRate = h("div", { class: "cap-rate", hidden: true });
+function askRate(turnId?: string) {
+  const press = (liked: boolean) => () => {
+    void api.post("checks/react", { turnId, liked }).catch(() => {});
+    capRate.replaceChildren(h("span", null, liked ? "Good to know." : "Noted. Tell me what you wanted instead."));
+    window.setTimeout(() => (capRate.hidden = true), 2600);
+  };
+  capRate.hidden = !turnId;
+  capRate.replaceChildren(h("button", { type: "button", title: "Good answer", "aria-label": "Good answer", onclick: press(true) }, icon("good")), h("button", { type: "button", title: "Not what I wanted", "aria-label": "Not what I wanted", onclick: press(false) }, icon("bad")));
+}
+const captions = h("div", { class: "captions" }, capYou, capWho, capText, capRate, care.row);
+document.body.append(care.stage, world.el, homeCams.el);
+(app as any).homeCams = homeCams;
 const cortex = h("div", { class: `cortex ${store.get("cortex", true) ? "" : "hidden"}`, "aria-label": "Cortex activity" });
 cortexBtn.classList.toggle("on", store.get("cortex", true));
 const approvals = h("div", { class: "approvals" });
@@ -345,8 +523,16 @@ document.body.classList.toggle("no-voiceline", !store.get("voiceLine", true));
 
 /* ---------------- her sight ---------------- */
 
+let toldDesk = 0;
 app.camera = new Camera({
-  watch: (w) => app.stage?.setWatch(w && { x: w.x, y: w.y, roll: w.roll, walk: app.camera.settings.walk }),
+  watch: (w) => {
+    app.stage?.setWatch(w && { x: w.x, y: w.y, roll: w.roll, walk: app.camera.settings.walk });
+    // the painted ADA follows too: the one in this window, and the one on the desktop
+    const p = w && { x: w.x, y: w.y, near: w.near, what: w.what, walk: app.camera.settings.walk };
+    duo.person(p);
+    if (!w || performance.now() - toldDesk > 90) (toldDesk = performance.now()), (window as any).adaDesktop?.buddy?.("look", p);
+  },
+  swipe: (to) => swipePage(to),
   gesture: (g) => onGesture(g),
   expression: (e) => onExpression(e),
   changed: () => {
@@ -358,6 +544,14 @@ app.camera = new Camera({
   openPanel: () => openPanel("camera"),
 });
 
+/** In a browser a swipe moves round ADA's own page; in the desktop app it switches windows (web/src/app/handmouse.ts). */
+function swipePage(to: SwipeTo) {
+  if (to === "down") return panelOpen() ? closePanel() : void 0;
+  if (to === "up") return openPanel("camera");
+  const i = app.scenes.findIndex((s) => s.id === app.sceneId), n = app.scenes.length, next = app.scenes[(i + (to === "left" ? 1 : n - 1)) % n];
+  if (next && next.id !== app.sceneId) switchScene(next.id), app.camera.flash(next.name);
+}
+
 let saidHello = 0;
 /** A hand sign that was held: it can do what a headset button can, and nothing more. */
 function onGesture(g: Gesture) {
@@ -368,6 +562,9 @@ function onGesture(g: Gesture) {
   const lead = app.stage.get(app.cast()[0]?.id ?? "");
   const name = GESTURES.find((x) => x.id === g)!.name.split(",")[0];
   const did = (what: string) => (trace("camera", `${name}: ${what}`, "tool"), app.camera.flash(what));
+  // on the desktop she makes the sign back
+  const back = asking || busy ? "" : ({ up: "thumbs", peace: "peace", wave: "wave" } as Partial<Record<Gesture, string>>)[g];
+  if (back) setTimeout(() => (window as any).adaDesktop?.buddy?.("do", back), 60);
   if (does === "allow" || does === "deny") {
     // only an answer when something is being asked; otherwise a friendly nod
     if (asking) return did(does === "allow" ? "yes" : "no"), remoteAction(does);
@@ -404,8 +601,21 @@ function onExpression(e: Expression) {
   if (e !== "neutral") web.light("sight", e, 2200);
 }
 
-/** "Turn on the camera", "can you see me?", "follow me": said or typed. */
+/** "Turn on the camera", "can you see me?", "follow me", "control the mouse with my hand": said or typed. */
 function cameraByVoice(s: string): boolean {
+  const hand = handAsk(s);
+  if (hand) {
+    const c = app.camera;
+    if (hand === "help") {
+      openPanel("camera", "hand");
+      sayAsAda("Point at the screen for a moment and your hand becomes the mouse. Thumb and finger together clicks, two fingers scroll, an open hand sweeps between windows, and a fist lets go.");
+    } else if (hand === "off") sayAsAda(c.settings.hand.on ? "The mouse is all yours." : "Hand control is already off."), void c.hand(false);
+    else if (!c.settings.agreed) {
+      openPanel("camera", "hand");
+      sayAsAda("I need my camera for that. Here's what it does; turn it on there, then switch on hand control.");
+    } else void c.hand(true).then((bad) => sayAsAda(bad ? `I couldn't start that: ${bad}` : "Ready. Point at the screen with one finger for a moment, and your hand is the mouse. Make a fist to stop."));
+    return true;
+  }
   const ask = cameraAsk(s);
   if (!ask) return false;
   const cam = app.camera;
@@ -415,7 +625,7 @@ function cameraByVoice(s: string): boolean {
     else cam.off(), sayAsAda("Camera off.");
   } else if (ask === "unfollow") cam.save({ follow: false }), sayAsAda("I'll stay put.");
   else {
-    if (ask === "follow") cam.save({ follow: true });
+    if (ask === "follow") cam.save({ follow: true, walk: true });
     if (cam.state === "on") sayAsAda(ask === "follow" ? "I'm right with you." : "My camera is on already.");
     else if (!cam.settings.agreed) {
       // the first time, the explanation comes before the camera
@@ -430,12 +640,14 @@ function cameraByVoice(s: string): boolean {
 export function setLook(l: Look) {
   app.look = l;
   app.stage?.setLook(l);
+  showDuo();
   clearTimeout(lookTimer);
   lookTimer = window.setTimeout(() => store.set("look", app.look), 250);
 }
 let lookTimer = 0;
 
 root.append(intro, web.el, overview.el, top, cortex, captions, voiceLine.el, approvals, app.camera.el, dock);
+meet.mount(root);
 
 /* ---------------- helpers ---------------- */
 
@@ -476,6 +688,8 @@ export function switchScene(id: string) {
   app.link.send({ type: "join" });
   renderScenes();
   app.showCast();
+  // whose conversation it is, is who stands there
+  if (id === "solo" || id === "mint") present(id === "mint" ? "mint" : "ada", false);
   if (app.entered) greetAll();
 }
 
@@ -506,23 +720,56 @@ function toggleFullscreen() {
   else void document.documentElement.requestFullscreen?.();
 }
 
+/**
+ * The painted ADA has a life of her own: she walks, sits and plays while nothing is going on. The microphone
+ * is open all day, so "listening" is not enough to make her stop; she turns to you while the next words are
+ * for her without her name (the nine seconds after she spoke), or while you speak then.
+ */
+let attendTimer = 0, painted = "", pressed = false;
+function paintedState(v: string, who = "ada") {
+  const left = 9000 - (Date.now() - wake.lastTalk), on = v === "talking" ? "speaking" : v !== "listening" ? v : left > 0 || pressed ? "listening" : "idle";
+  clearTimeout(attendTimer);
+  if (on === "listening") attendTimer = window.setTimeout(() => paintedState("listening", who), pressed ? 1500 : left + 60);
+  if (`${who} ${on}` === painted) return;
+  painted = `${who} ${on}`;
+  duo.tell("state", on, who);
+  if (who === meet.who) meet.state(on);
+  (window as any).adaDesktop?.buddy?.("ada", { state: on, who });
+}
 let capTimer = 0;
+/** you asked something, and its answer hasn't come yet */
+let asked = false;
 function caption(who: string, text: string) {
   captions.classList.remove("fade");
   capWho.textContent = who;
   capText.textContent = text;
+  capRate.hidden = true;
   clearTimeout(capTimer);
 }
 function fadeCaptions(after = 4500) {
   clearTimeout(capTimer);
-  capTimer = window.setTimeout(() => captions.classList.add("fade"), after);
+  // while there is something to tap, the question stays
+  capTimer = window.setTimeout(() => (care.row.childElementCount ? undefined : captions.classList.add("fade")), after);
 }
 
 /* ---------------- conversation ---------------- */
 
 function say(text: string) {
   if (!app.entered) enter();
+  if (ringCard) {
+    const again = /\b(?:snooze|(?:five|ten|nine|a few|\d+) more minutes|not yet|later)\b/i.test(text);
+    if (again) return snooze();
+    stopRing();
+    if (/^(?:(?:ok(?:ay)?|ada|hey|please|thanks?|thank you|all right|alright|yes|stop|enough|quiet|off|turn (?:it|that|the alarm) off|stop (?:it|that|ringing|the alarm)|i'?m (?:up|awake)|that'?s enough|got it)[\s,.!]*)+$/i.test(text.trim())) return void app.speaker.stop();
+  }
   app.speaker.stop();
+  care.clearRow();
+  // "stop" in the middle of an exercise puts it down; anything else said over one does too, and is then answered
+  if (care.running) {
+    care.stop();
+    if (Care.isStop(text)) return;
+  }
+  asked = true;
   capYou.textContent = `“${text}”`;
   captions.classList.remove("fade");
   capWho.textContent = "";
@@ -531,14 +778,16 @@ function say(text: string) {
   (window as any).adaDesktop?.orb?.("thinking");
   const last = heardLog[heardLog.length - 1];
   timing = { at: performance.now(), entry: last && last.sent === text ? last : null };
-  app.link.send({ type: "say", text, seen: app.camera.forBrain });
+  lastSaid = text;
+  const overheard = room.recent();
+  app.link.send({ type: "say", text, seen: app.camera.forBrain, camera: app.camera.showing, meet: meet.on, ...(overheard.length ? { room: overheard } : {}) });
 }
 
 function greetAll() {
   for (const c of app.cast()) app.link.send({ type: "greet", characterId: c.id });
 }
 
-const buffers = new Map<string, { text: string; sentences: SentenceBuffer; gate?: SpeechGate | null }>();
+const buffers = new Map<string, { text: string; sentences: SentenceBuffer; gate?: SpeechGate | null; full?: boolean }>();
 
 app.link.on("route", (e) => {
   trace("route", e.reason);
@@ -553,13 +802,15 @@ app.link.on("speaking", (e) => {
   const c2 = app.char(e.characterId);
   const v = voiceCfg();
   // spoken replies are short: code, tables and long lists stay on screen
-  const gate = v.short ? new SpeechGate({ ...SPEAK_DEFAULTS, lang: v.language }) : null;
+  // (what the companion says is said in full, and at the pace the moment needs)
+  const gate = v.short && !e.full ? new SpeechGate({ ...SPEAK_DEFAULTS, lang: v.language, sounds: c2?.voice.engine === "lively" }) : null;
   buffers.set(e.characterId, {
     text: "",
     gate,
+    full: !!e.full,
     sentences: new SentenceBuffer((s) => {
-      const say = gate ? gate.push(s) : s.replace(/\[\[[^\]]*\]\]/g, " ");
-      if (say && c2) app.speaker.say(c2.id, say, c2.voice);
+      const say = gate ? gate.push(s) : forVoice(s).replace(/\[\[[^\]]*\]\]/g, " ");
+      if (say && c2) app.speaker.say(c2.id, say, e.pace && e.pace !== 1 ? { ...c2.voice, rate: (c2.voice.rate || 1) * e.pace } : c2.voice);
     }),
   });
 });
@@ -581,6 +832,9 @@ app.link.on("reply", (e) => {
     buffers.delete(e.characterId);
   }
   caption(app.char(e.characterId)?.name ?? "", e.text);
+  // a moment about you is not something to mark
+  if (asked && b && !b.full && app.config?.checks?.on !== false) askRate(e.turnId);
+  asked = false;
   // on the screen too, when ADA's window is out of the way
   (window as any).adaDesktop?.caption?.(e.text);
   if (!app.speaker.busy) settle();
@@ -695,6 +949,7 @@ function warmLook() {
 /** Stop everything: the running turn, any countdown, every screen action. */
 function stopAll() {
   app.speaker.stop();
+  care.stop();
   app.link.send({ type: "stop-all" });
   runlog.step("Stopped", "by you");
   runlog.finish();
@@ -747,12 +1002,106 @@ app.link.on("notice", (e) => {
   if (!e.speak || !c || !app.entered || app.meeting.on) return; // (in a meeting the toast is enough)
   caption(c.name, String(e.detail ?? e.text));
   (window as any).adaDesktop?.caption?.(String(e.text));
-  app.speaker.say(c.id, String(e.text).slice(0, 600), c.voice);
+  const tell = () => app.speaker.say(c.id, String(e.text).slice(0, 600), c.voice);
+  if (!e.ring) return void tell();
+  // the bell first, then what it was for; an alarm keeps ringing until you stop it
+  cues.ring(e.ring, () => (e.ring === "timer" ? tell() : stopRing()));
+  if (e.ring === "alarm") {
+    window.setTimeout(tell, 2400);
+    stopRing();
+    ringCard = h(
+      "div",
+      { class: "approval pill", role: "alertdialog", "aria-label": e.title },
+      h("div", { class: "pill-text" }, h("b", null, String(e.title).replace(/^(?:Reminder|Alarm): /, "")), h("span", null, "Say “stop”, or “snooze”")),
+      h("button", { class: "b", type: "button", onclick: () => snooze() }, "Nine more minutes"),
+      h("button", { class: "b primary", type: "button", onclick: () => stopRing() }, "Stop"),
+    );
+    ringLabel = String(e.title).replace(/^(?:Reminder|Alarm): /, "");
+    cues.ring("alarm", stopRing);
+    approvals.append(ringCard);
+    attendCards();
+  }
+});
+let ringCard: HTMLElement | null = null, ringLabel = "";
+function stopRing() {
+  cues.quiet();
+  if (ringCard) (ringCard.remove(), attendCards());
+  ringCard = null;
+}
+function snooze() {
+  stopRing();
+  app.link.send({ type: "say", text: `Wake me in 9 minutes${ringLabel && !/^alarm$/i.test(ringLabel) ? ` for ${ringLabel}` : ""}` });
+}
+/* Water, a break, your eyes: she shows it herself where she is (on the desktop, or in this window), and
+ * a card here has the same buttons. One answer is enough, wherever it is given. */
+let nudgeCard: HTMLElement | null = null, nudgeId = "", nudgeTimer = 0;
+const nudgeGone = (id?: string) => {
+  if (id && id !== nudgeId) return;
+  clearTimeout(nudgeTimer);
+  if (nudgeCard) (nudgeCard.remove(), attendCards());
+  nudgeCard = null;
+  duo.unask(id ?? nudgeId);
+  (window as any).adaDesktop?.buddy?.("nudge-over", id ?? nudgeId);
+};
+const nudgeAnswer = (what: string) => void api.post("breaks", { action: what }).then((r: any) => r.said && toast(r.said), () => {});
+app.link.on("nudge", async (e: any) => {
+  if (!app.entered || app.meeting.on) return;
+  nudgeGone();
+  nudgeId = e.id;
+  const n = { id: e.id, kind: e.kind, text: e.text, buttons: e.buttons };
+  (window as any).adaDesktop?.buddy?.("nudge", n);
+  // asked once: by her on the desktop when she is out there, else where she stands in this window, else on a card
+  const beside = !!(await Promise.resolve((window as any).adaDesktop?.buddyOut?.()).catch(() => false));
+  if (nudgeId !== e.id) return;
+  if (!beside && !duo.nudge(n, (what) => (nudgeAnswer(what), nudgeGone(e.id)))) {
+    const count = (secs: number, say: string) => {
+      const line = nudgeCard?.querySelector(".pill-text span");
+      if (!line) return;
+      if (secs <= 0) return void (nudgeAnswer("done"), nudgeGone(e.id));
+      line.textContent = `${say} ${secs}`;
+      nudgeTimer = window.setTimeout(() => count(secs - 1, say), 1000);
+    };
+    nudgeCard = h(
+      "div",
+      { class: "approval pill nudge", role: "status" },
+      h("div", { class: "pill-text" }, h("b", null, e.title), h("span", null, e.text)),
+      ...e.buttons.map(([what, label]: [string, string], i: number) => h("button", { class: i ? "b" : "b primary", type: "button", onclick: () => (what === "look" ? count(20, "Something far away...") : what === "stretch" ? count(30, "Arms up, over to each side, roll your shoulders...") : (nudgeAnswer(what), nudgeGone(e.id))) }, label)),
+    );
+    approvals.append(nudgeCard);
+    attendCards();
+    captions.classList.add("fade");
+  }
+  nudgeTimer = window.setTimeout(() => nudgeGone(e.id), 90_000);
+  const c = app.char("ada") ?? app.cast()[0];
+  if (e.speak && c) app.speaker.say(c.id, String(e.text), c.voice);
+});
+app.link.on("nudge-over", (e: any) => nudgeGone(e.id));
+app.link.on("mind", (e) => mindChanged("mind", e));
+const teamSeen = new Map<string, string>();
+app.link.on("team", (e: any) => {
+  mindChanged("team", e);
+  // the log gets a line when something is finished, not at every step
+  const now = `${e.job.state}${e.job.parts.filter((p: any) => p.state === "done").length}`;
+  if (teamSeen.get(e.job.id) !== now) teamSeen.set(e.job.id, now), trace("team", `${e.job.goal.slice(0, 60)}: ${e.job.parts.filter((p: any) => p.state === "done").length}/${e.job.parts.length || "?"} ${e.job.state}`, "tool");
 });
 app.link.on("changed", (e) => {
   dayChanged(e.what);
+  mindChanged(e.what, e);
   // paired or unpaired on the phone's side: the settings here follow
   if (e.what === "phone") void app.refresh();
+});
+/** "Open your settings": the page she means, in this window, which comes up if it was put away. */
+app.link.on("panel", (e) => {
+  if (!app.entered) enter();
+  if (e.panel === "meet") {
+    if (e.tab !== "leave") (window as any).adaDesktop?.present?.();
+    meetDo(String(e.tab ?? "open"));
+  } else if (e.close) closePanel();
+  else {
+    (window as any).adaDesktop?.present?.();
+    openPanel(e.panel, e.tab, true);
+  }
+  if (e.say) sayAsAda(e.say);
 });
 app.link.on("meeting", (e) => {
   if (e.action === "start") {
@@ -812,16 +1161,57 @@ app.link.on("link", (e) => {
   else void app.refresh();
 });
 
+// what comes with a reply from the companion
+app.link.on("care", (e) => {
+  if (app.meeting.on && !e.safety) return;
+  care.show(e as any);
+  if (e.safety || e.card || e.breathe || e.beats?.length || e.beat) attend("show");
+  wake.lastTalk = Date.now();
+});
+
+app.link.on("home", (e: any) => {
+  closePanel();
+  if (e.close) homeCams.close();
+  else if (e.show) (attend("show"), homeCams.show(e.show));
+});
+const eyes = new Eyes(() => app.camera, (names) => (duo.sees(names), (window as any).adaDesktop?.buddy?.("sees", names.slice(0, 12))));
+(window as any).__adaEyes = eyes;
+(window as any).__adaThings = THINGS;
+app.link.on("eyes-look", (e: any) => void eyes.answer(e));
+app.link.on("changed", (e: any) => e.what === "eyes" && (eyes.forgetOwn(), refreshPanel("camera")));
+app.link.on("home-look", (e: any) => void homeCams.look(e.ask, e.cam));
+app.link.on("home-seen", (e: any) => homeCams.seen(e));
+app.link.on("changed", (e: any) => e.what === "home" && void homeCams.refresh());
+app.link.on("link", (e: any) => e.up && void homeCams.refresh());
+app.link.on("world", (e) => {
+  closePanel();
+  // asked to see it: the window comes up; an answer in words is enough otherwise
+  if ((e as any).open || (e as any).cams || (e as any).next) attend("show");
+  world.handle(e as any);
+});
+
 // a short line from ADA herself ("Say yes again", the round-up, a repeat)
 app.link.on("say", (e) => {
   const c = app.char(e.characterId) ?? app.cast()[0];
-  caption(c?.name ?? "", e.text);
-  (window as any).adaDesktop?.caption?.(e.text);
+  // what is only to be seen (a password she made) is shown and never spoken
+  caption(c?.name ?? "", e.show ? `${e.text} ${e.show}` : e.text);
+  (window as any).adaDesktop?.caption?.(e.show ?? e.text);
+  if (e.show) toast(e.show, "mem");
   if (c) app.speaker.say(c.id, e.text, c.voice);
   wake.lastTalk = Date.now();
 });
 
+/** Tell the desktop app there is something to look at, for when this window is put away. */
+const attend = (what: "show" | "card" | "done") => void (window as any).adaDesktop?.attend?.(what);
+/** A hand in the air can slip: sending, paying and deleting for good want the real mouse, the keyboard or your voice. */
+function byHand(e: any): boolean {
+  if (performance.now() - app.camera.mouse.pressedAt > 700 || !(e.code || e.level === "risky")) return false;
+  toast(e.code ? "Not by hand for this one: say the code, or use the mouse." : "Not by hand for this one: say yes twice, or use the mouse.");
+  return true;
+}
+const attendCards = () => attend(approvals.childElementCount ? "card" : "done");
 app.link.on("approval", (e) => {
+  window.setTimeout(attendCards, 60);
   const c = app.char(e.characterId);
   const countdown = (e as any).countdown as number | undefined;
   if (countdown) {
@@ -856,8 +1246,8 @@ app.link.on("approval", (e) => {
     h(
       "div",
       { class: "row" },
-      h("button", { class: "b primary", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true }) }, "Yes, go ahead"),
-      (e as any).always ? h("button", { class: "b", title: "Don't ask again for this (change it in Settings › Platform)", onclick: () => app.link.send({ type: "approve", id: e.id, ok: true, always: true }) }, "Always allow") : null,
+      h("button", { class: "b primary", onclick: () => byHand(e) || app.link.send({ type: "approve", id: e.id, ok: true }) }, "Yes, go ahead"),
+      (e as any).always ? h("button", { class: "b", title: "Don't ask again for this (change it in Settings › Platform)", onclick: () => byHand(e) || app.link.send({ type: "approve", id: e.id, ok: true, always: true }) }, "Always allow") : null,
       h("button", { class: "b", onclick: () => app.link.send({ type: "approve", id: e.id, ok: false }) }, "No"),
       h("small", null, e.code ? `or say “confirm ${String(e.code).split("").join(" ")}”` : e.level === "risky" ? "or say “yes” twice" : (e as any).always ? "or say “yes”, “always” or “no”" : "or say “yes” / “no”"),
     ),
@@ -872,6 +1262,7 @@ app.link.on("approval", (e) => {
 });
 app.link.on("approval-closed", (e) => {
   $(`#ap-${e.id}`)?.remove();
+  attendCards();
   trace("approval", e.ok ? "approved" : "declined", e.ok ? "" : "err");
 });
 
@@ -885,6 +1276,14 @@ app.speaker.onStart = (id) => {
   app.listener?.setPaused(true);
 };
 app.speaker.onLevel = (id, level) => app.stage.get(id)?.setTalk(level);
+app.speaker.wantMouth = () => meet.on || duo.showing || !!(window as any).adaDesktop?.mouth;
+app.speaker.onMouth = (id, track, text, clock) => {
+  const who = id === "mint" ? "mint" : "ada";
+  if (meet.on) who === meet.who && meet.speak(track, text, clock);
+  else if (id === app.cast()[0]?.id || PAINTED_ONES.includes(id)) duo.speak(track, text, clock, who);
+  // the one on the desktop says it too
+  (window as any).adaDesktop?.mouth?.({ at: track.at, v: track.v, word: track.word, dur: track.dur, acts: track.acts, from: clock(), text: text.slice(0, 300), who });
+};
 app.speaker.onEnd = (id) => app.stage.get(id)?.setState("idle");
 app.speaker.onIdle = () => {
   app.link.send({ type: "duck", who: "speak", on: false });
@@ -915,34 +1314,114 @@ function noteHeard(text: string, sent: string | null, other = false) {
 /** The request being timed: from sending it to her first words and her voice (for Troubleshoot). */
 let timing: { at: number; entry: any } | null = null;
 
+/** The voice that laughs and sighs: whether it is here. */
+// (the server says how the voice stands as soon as the window is connected: a good moment to say what they wear)
+app.link.on("lively", (e: any) => {
+  if (!app.living.size) setTimeout(tellOutfits, 400);
+  const was = app.speaker.living;
+  app.speaker.living = e.state === "ready";
+  if (!was && app.speaker.living && app.living.state === "starting" && app.living.fresh) toast("The living voice is ready. Say: tell me something funny.");
+  setTimeout(() => meet.refresh());
+  app.living = { ...e, fresh: e.state === "downloading" || (e.state === "starting" && app.living.fresh) };
+});
+/** Her better ears: where they stand, and the line to them. */
+app.link.on("ears", (e: any) => {
+  const before = app.ears.state;
+  app.ears = { state: e.state, text: e.text, pct: e.pct, size: e.size };
+  if (e.state === "ready" && before === "downloading") toast("My hearing just got better: the new recogniser is ready.", "mem");
+  if (e.state === "failed" && before !== "failed" && e.text) trace("voice", e.text, "err");
+  if ((e.state === "ready") !== (before === "ready") || e.state === "ready") void app.listener?.earsChanged(app.serverStt());
+});
+app.link.on("heard", (e: any) => app.listener?.heard(e));
+
+/** Something was said and written down: is it for her, and what does it ask? */
+/**
+ * The talk in the room, for "Ada, what do you think?": what was said near her and not to her in the last two
+ * minutes. Only while the user has switched it on; in this window's memory and nowhere else; gone when it is
+ * switched off, when it is used up by time, or when they say "forget what you heard".
+ */
+const room = {
+  lines: [] as { at: number; text: string }[],
+  get on() {
+    return !!(voiceCfg() as any).room && !!app.listener?.handsFree;
+  },
+  hear(text: string, other = false) {
+    if (!this.on) return void (this.lines.length = 0);
+    const t = text.trim();
+    if (t.split(/\s+/).length < 3) return;
+    this.lines.push({ at: Date.now(), text: `${other ? "someone else" : "the user"}: ${t.slice(0, 240)}` });
+    this.trim();
+  },
+  trim() {
+    const since = Date.now() - 120_000;
+    this.lines = this.lines.filter((l) => l.at > since).slice(-24);
+  },
+  recent(): string[] {
+    if (!this.on) return (this.lines.length = 0), [];
+    this.trim();
+    return this.lines.map((l) => l.text);
+  },
+  clear() {
+    this.lines.length = 0;
+  },
+};
+
+/** What was last sent to her, for "no, I said ...". */
+let lastSaid = "";
+/** "No, I said message Gautham": learn the word she got wrong, then do what was meant. */
+async function corrected(t: string): Promise<boolean> {
+  const fix = correction(t);
+  if (!fix || !lastSaid) return false;
+  if (!fix.sure && alikeSaid(fix.meant, lastSaid) < 0.4) return false;
+  const l = learnFromCorrection(lastSaid, fix.meant, normWords(app.config?.voice?.words));
+  if (l.learned.length) {
+    try {
+      const r = await api.put("config", { voice: { ...(app.config?.voice ?? {}), words: l.words } });
+      app.config = r.config;
+      applyVoice();
+      toast(`Learned: ${l.learned.map((w) => w.write).join(", ")}`, "mem");
+      window.dispatchEvent(new Event("ada-words"));
+    } catch {
+      /* what was meant is still done */
+    }
+  }
+  say(fix.meant);
+  return true;
+}
+
+function hearFinal(t: string) {
+  if (!t) return;
+  // the end of her own sentence, coming back through the microphone
+  if (!dictation.on && isEcho(t, app.speaker.saying, app.speaker.quietFor)) return noteHeard(t, null);
+  if (dictation.on) return dictation.hear(t);
+  if (!app.listener.handsFree) app.listener.stop();
+  // the rest of a command said in two breaths ("open chrome, then ..." pause "... new tab")
+  const held = /^(?:\w+[,.]?\s+)?(?:stop|cancel|never ?mind|forget it)[.!]*$/i.test(t.trim()) ? (pending.take(), "") : pending.take();
+  const heard = held ? `${held} ${t.replace(/^(?:ada|ayda|aida)[,.\s]+/i, "")}` : wake.filter(t);
+  noteHeard(t, heard);
+  if (heard === null) return room.hear(t);
+  // "stop", "cancel", "never mind": drop everything she's doing, straight away
+  if (/^(?:stop|cancel|never ?mind|forget it|that's enough|enough|stop it|stop that|hold on|wait stop|abort)[.!]*$/i.test(heard.trim())) {
+    app.speaker.stop();
+    app.link.send({ type: "interrupt" });
+    if (care.open) care.stop();
+    (window as any).adaDesktop?.stopAll?.();
+    capYou.textContent = "Stopped.";
+    return;
+  }
+  // ends mid-thought ("press tab, then", "open chrome and"): wait a moment for the rest
+  if (pending.hold(heard)) return;
+  if (dictation.start(heard)) return;
+  void corrected(heard).then((done) => done || voiceSetting(heard).then((done2) => done2 || say(heard)));
+}
+
 let listenWas = false;
 app.listener = new Listener({
   onInterim: (t) => {
     capYou.textContent = t ? `“${t}”` : "";
     captions.classList.remove("fade");
   },
-  onFinal: (t) => {
-    if (!t) return;
-    if (dictation.on) return dictation.hear(t);
-    if (!app.listener.handsFree) app.listener.stop();
-    // the rest of a command said in two breaths ("open chrome, then ..." pause "... new tab")
-    const held = /^(?:\w+[,.]?\s+)?(?:stop|cancel|never ?mind|forget it)[.!]*$/i.test(t.trim()) ? (pending.take(), "") : pending.take();
-    const heard = held ? `${held} ${t.replace(/^(?:ada|ayda|aida)[,.\s]+/i, "")}` : wake.filter(t);
-    noteHeard(t, heard);
-    if (heard === null) return;
-    // "stop", "cancel", "never mind": drop everything she's doing, straight away
-    if (/^(?:stop|cancel|never ?mind|forget it|that's enough|enough|stop it|stop that|hold on|wait stop|abort)[.!]*$/i.test(heard.trim())) {
-      app.speaker.stop();
-      app.link.send({ type: "interrupt" });
-      (window as any).adaDesktop?.stopAll?.();
-      capYou.textContent = "Stopped.";
-      return;
-    }
-    // ends mid-thought ("press tab, then", "open chrome and"): wait a moment for the rest
-    if (pending.hold(heard)) return;
-    if (dictation.start(heard)) return;
-    void voiceSetting(heard).then((done) => done || say(heard));
-  },
+  onFinal: (t) => hearFinal(t),
   onSpeechStart: () => {
     // barge-in: you start talking, ADA stops
     if (app.speaker.busy) {
@@ -958,7 +1437,8 @@ app.listener = new Listener({
     if (live !== listenWas) {
       listenWas = live;
       keepAwake();
-      if (live) cues.start();
+      if (app.listener.quietly) void 0;
+      else if (live) cues.start();
       else cues.stop();
     }
     if (voiceCfg().duck.enabled) app.link.send({ type: "duck", who: "listen", on: live && !app.listener.handsFree });
@@ -970,13 +1450,53 @@ app.listener = new Listener({
     toast(m);
     trace("voice", m, "err");
   },
+  // you spoke while she was talking: "stop", or her name, is for her; anything else may be her own voice coming back
+  onOver: (t) => {
+    const her = app.speaker.saying.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ");
+    const bare = t.trim().toLowerCase().replace(/[^\p{L}\p{N} ']/gu, " ").replace(/\s+/g, " ").trim();
+    const stop = /^(?:(?:ok|okay|ada|hey ada|please|no) )*(?:stop(?: it| that| talking| please)?|wait|hold on|cancel|enough|that's enough|be quiet|quiet|shush|never mind|pause)(?: ada| please)?$/.test(bare);
+    const named = wake.named(t);
+    if (!stop && !named) return false;
+    const words = bare.split(" ");
+    const mine = words.filter((w) => her.includes(w)).length / words.length;
+    if (mine > (stop ? 0.99 : 0.6)) return false;
+    app.speaker.stop();
+    app.link.send({ type: "interrupt" });
+    app.listener.setPaused(false);
+    if (stop) {
+      noteHeard(t, t);
+      if (care.open) care.stop();
+      (window as any).adaDesktop?.stopAll?.();
+      capYou.textContent = "Stopped.";
+    } else hearFinal(t);
+    return true;
+  },
   onOther: (t) => {
     // someone else, or the TV: noted for "What I heard", and nothing more
     noteHeard(t, null, true);
+    room.hear(t, true);
     for (const c of app.cast()) if (app.stage.get(c.id)?.state === "listening" && !app.listener.isLive) app.stage.get(c.id)?.setState("idle");
     trace("voice", `not your voice: ${t}`);
   },
 });
+
+app.listener.ears = {
+  ready: () => app.ears.state === "ready" && app.link.connected,
+  coming: () => app.ears.state === "starting",
+  open: (slow) => app.link.send({ type: "mic", on: true, slow }),
+  close: () => app.link.send({ type: "mic", on: false }),
+  sound: (pcm) => app.link.sound(int16(pcm)),
+  reset: (clock) => app.link.send({ type: "mic", reset: true, clock }),
+  tune: (slow) => app.link.send({ type: "mic", slow }),
+  hear: async (pcm) => {
+    const r = await fetch("/api/ears/hear", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: int16(pcm) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  },
+};
+// people pause longer when they talk about themselves, and when they dictate
+setInterval(() => (app.listener.setSlow(care.open || dictation.on), (app.speaker.gentle = care.open)), 400);
 
 /** Meeting notes: while they run, the ordinary listening rests and ADA is reached by her name through the same microphone. */
 app.meeting = new MeetingNotes({
@@ -1039,6 +1559,10 @@ const wake = {
     return store.get("wakeWord", !!(window as any).adaDesktop);
   },
   lastTalk: 0,
+  /** does it start with her name? */
+  named(t: string): boolean {
+    return new RegExp(`^\\s*(?:(?:hey|ok|okay|no|wait)[\\s,]+)?(?:${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "i").test(t);
+  },
   names(): string[] {
     const names = app.cast().map((c) => c.name.toLowerCase());
     // how speech recognition tends to spell "Ada"
@@ -1047,7 +1571,7 @@ const wake = {
   /** The request without the name, or null when it wasn't meant for ADA. */
   filter(t: string): string | null {
     if (!this.on || !app.listener.handsFree) return t;
-    const followUp = Date.now() - this.lastTalk < 9000 || app.speaker.busy || !!document.querySelector(".approval");
+    const followUp = Date.now() - this.lastTalk < 9000 || app.speaker.busy || care.open || !!document.querySelector(".approval");
     // her name first, after at most two words ("okay so Ada, …", "um, Ada …")
     const re = new RegExp(`^\\s*(?:[^\\s,.!?]+[,.!?]?\\s+){0,2}?(${this.names().map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b[\\s,.!?:]*`, "i");
     // the name at the end works too: "open Chrome, Ada"
@@ -1171,6 +1695,8 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (web.closeCard()) return;
     if (panelOpen()) closePanel();
+    else if (homeCams.open) homeCams.close();
+    else if (world.open) world.close();
     else {
       app.speaker.stop();
       app.link.send({ type: "interrupt" });
@@ -1197,8 +1723,10 @@ function enter() {
   intro.classList.add("gone");
   app.speaker.unlock();
   // start loading the natural voice now; the browser voice covers the first lines if it isn't ready yet
-  if (app.characters.some((c) => c.voice.engine === "kokoro")) kokoro.load();
+  if (app.characters.some((c) => c.voice.engine === "kokoro" || c.voice.engine === "lively")) kokoro.load();
   app.stage.summonAll(false);
+  showDuo();
+  setTimeout(() => duo.duo?.do("wave"), 2600);
   // greet once the figures have finished weaving
   setTimeout(greetAll, 3600);
   // the desktop app listens all the time and answers to her name ("Ada, open Chrome")
@@ -1223,6 +1751,23 @@ async function boot() {
   // light by default: the figure draws gently and the rest of the computer stays quick
   app.stage.setPerformance(store.get("perf", "light"));
   app.stage.setLook(app.look);
+  app.stage.onTell = (id, what, value) => {
+    if (!PAINTED_ONES.includes(id)) return;
+    // "Mint, dance": said to ADA, meant for the other one
+    if (what === "gesture" && String(value).startsWith("mint:")) (id = "mint"), (value = String(value).slice(5));
+    // one of them at a time: "bring Mint" brings her and she takes over; whoever speaks or is told to do something is the one here
+    if (what === "gesture" && String(value).startsWith("bring:")) return void present(String(value).slice(6));
+    const came = what === "gesture" || (what === "state" && /talk|speak/.test(String(value))) ? present(id, what === "gesture") : false;
+    // she has only just come in: what she was asked to do, she does once she is there
+    if (came && what === "gesture") return void setTimeout(() => app.stage.onTell?.(id, what, value), 2200);
+    // and the one on the desktop
+    const d = (window as any).adaDesktop;
+    if (what === "state") return void paintedState(String(value), id);
+    duo.tell(what, value, id);
+    if (id === meet.who) meet.tell(what, String(value));
+    if (what === "gesture") d?.buddy?.(id === "mint" ? "do-mint" : "do", { spin: "twirl", hair: "hairflip", glow: "cheer", pulse: "hop", "lean-left": "left", "lean-right": "right", profile: "twirl", back: "twirl" }[String(value)] ?? value);
+    else if (what === "mood") d?.buddy?.("mood", value);
+  };
   app.stage.mic = () => app.listener?.level ?? 0;
   overview.show(store.get("overview", true));
   voiceLine.start();
@@ -1256,6 +1801,10 @@ async function boot() {
     if (!app.entered) enter();
     if (!app.listener.isLive) toggleMic();
     (window as any).adaDesktop?.orb?.("listening");
+    // called by its keys: she looks up until you've said it
+    pressed = true;
+    window.setTimeout(() => (pressed = false), 7000);
+    paintedState("listening");
     warmLook();
   });
   // Ctrl+Alt+D: dictate into the app in front, and again to finish
@@ -1265,6 +1814,7 @@ async function boot() {
     if (dictation.on) dictation.hear("stop dictation");
     else dictation.start("start dictation");
   });
+  (window as any).adaDesktop?.onPanel?.((name: string) => openPanel(name as any));
   // headset buttons and media keys, passed on by the desktop app
   (window as any).adaDesktop?.onRemote?.((action: string) => remoteAction(action));
   // hidden or minimised: the camera goes off until the window is back
@@ -1274,6 +1824,7 @@ async function boot() {
   (window as any).adaDesktop?.onCompact?.((on: boolean) => {
     document.body.classList.toggle("compact", on);
     app.stage.setCompact(on);
+    showDuo();
     app.stage.resize();
   });
   // clicking the small corner ADA brings her back full size
@@ -1313,5 +1864,13 @@ async function boot() {
   })().catch((e: Error) => ({ same: 0, other: 0, error: e.message }));
   return { ok: score >= 0.6 && voices.same > voices.other + 0.2, voices, local, heard, score, voiceMs: Math.round(t1 - t0), listenMs, isolated: (globalThis as any).crossOriginIsolated === true };
 };
+
+/** For the checks: one sentence in one of her voices, as a microphone would give it (16 kHz), and what she then hears in it. */
+(window as any).__adaClip = async (text: string, voice = "af_heart", speed = 1) => {
+  if (!(await kokoro.ready(180_000))) return new Float32Array(0);
+  const x = await kokoro.speak(text, voice, speed);
+  return x ? resample(x.pcm, x.rate, 16000) : new Float32Array(0);
+};
+(window as any).__adaHearClip = (pcm: Float32Array) => app.listener.transcribePcm(pcm);
 
 void boot();

@@ -1,3 +1,4 @@
+import { DEFAULT_BREAKS, normBreaks, type BreakSettings } from "./platform/breaks.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { McpServerSpec } from "./platform/mcp.js";
@@ -14,6 +15,8 @@ import { DEFAULT_PHONE, type PhoneSettings } from "./platform/phone.js";
 import { DEFAULT_TIMELINE, type TimelineSettings } from "./platform/timeline.js";
 import { normWords, type Word } from "./voice/words.js";
 import { DEFAULT_DISCORD, normDiscord, type DiscordSettings } from "./discord/rules.js";
+import { CARE_DEFAULTS, type CareConfig } from "./ollie/index.js";
+import { COUNTRIES } from "./ollie/helplines.js";
 
 /** The everyday things: the briefing, the news, the day timeline, noticing habits. */
 export interface DaySettings {
@@ -25,8 +28,10 @@ export interface DaySettings {
   timeline: TimelineSettings;
   /** offer to do by herself what you ask for at the same time every day */
   habits: boolean;
+  /** water, breaks, eyes, meals and bedtime */
+  breaks: BreakSettings;
 }
-export const DEFAULT_DAY: DaySettings = { autoBrief: false, parts: [...BRIEF_PARTS], feeds: [...DEFAULT_FEEDS], timeline: { ...DEFAULT_TIMELINE }, habits: true };
+export const DEFAULT_DAY: DaySettings = { autoBrief: false, parts: [...BRIEF_PARTS], feeds: [...DEFAULT_FEEDS], timeline: { ...DEFAULT_TIMELINE }, habits: true, breaks: DEFAULT_BREAKS };
 
 function normDay(x: any): DaySettings {
   const feeds = Array.isArray(x?.feeds) ? x.feeds.filter((f: unknown) => typeof f === "string" && /^https?:\/\/\S+$/.test(f.trim())).map((f: string) => f.trim().slice(0, 400)).slice(0, 12) : [...DEFAULT_FEEDS];
@@ -37,7 +42,13 @@ function normDay(x: any): DaySettings {
     feeds,
     timeline: { on: t.on === true, days: Math.max(1, Math.min(90, Math.round(Number(t.days)) || DEFAULT_TIMELINE.days)), hide: Array.isArray(t.hide) ? t.hide.filter((h: unknown) => typeof h === "string" && h.trim()).map((h: string) => h.trim().slice(0, 60)).slice(0, 60) : [] },
     habits: x?.habits !== false,
+    breaks: normBreaks(x?.breaks),
   };
+}
+function normCare(x: any): CareConfig {
+  const time = typeof x?.checkIn?.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(x.checkIn.time) ? x.checkIn.time : CARE_DEFAULTS.checkIn.time;
+  const country = typeof x?.country === "string" ? x.country.trim().toUpperCase() : "";
+  return { on: x?.on !== false, country: COUNTRIES[country] ? country : "", young: x?.young === true, followUps: x?.followUps !== false, checkIn: { on: x?.checkIn?.on === true, time } };
 }
 function normPhone(x: any): PhoneSettings {
   const token = typeof x?.token === "string" ? x.token.trim().slice(0, 120) : "";
@@ -64,7 +75,8 @@ export interface VoiceSettings {
   /** Start the conversation fresh after this many hours of silence (0 = never). */
   freshAfterHours: number;
   /** The small walking ADA on the desktop. */
-  buddy: { enabled: boolean; pack: string; pet: "cat" | "fox" | "frog" | "slime" | "none" };
+  /** ADA on the desktop: on, her size (0.6 to 1.8), how much she walks (0 to 2), her cat, or your own sprite pack */
+  buddy: { enabled: boolean; /** ADA with her cat or Mint with her corgi: one of them at a time */ who: "ada" | "mint"; /** Mint's own beanbag: colour and place */ bag2: string; bag2At: number; pack: string; pet: "cat" | "none"; size: number; roam: number; met: boolean; /** her beanbag: its colour, or none, and where it stands (0 left corner, 1 right corner) */ bag: string; bagAt: number };
   /** How far away ADA listens for you: "near" (at the desk) or "room" (from across the room, quieter speech counts). */
   range: "near" | "room";
   /** How loud ADA speaks, 50 to 200 (percent). */
@@ -75,6 +87,10 @@ export interface VoiceSettings {
   words: Word[];
   /** Take the "um"s out of dictation. */
   tidy: boolean;
+  /** The better recogniser, on this computer: about 670 MB, once. Off: the one that comes with ADA. */
+  ears: boolean;
+  /** Join the talk in the room: the last two minutes of nearby speech, kept in memory only, go along with a request to her. Off unless switched on. */
+  room: boolean;
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -85,12 +101,14 @@ export const DEFAULT_VOICE: VoiceSettings = {
   filenameHints: true,
   remote: JSON.parse(JSON.stringify(DEFAULT_REMOTE)),
   freshAfterHours: 12,
-  buddy: { enabled: false, pack: "", pet: "cat" },
+  buddy: { enabled: false, who: "ada", bag2: "teal", bag2At: 0, pack: "", pet: "cat", size: 1, roam: 2, met: false, bag: "violet", bagAt: 1 },
   range: "near",
   loudness: 100,
   keepAwake: true,
   words: [],
   tidy: true,
+  ears: true,
+  room: false,
 };
 
 export function normVoice(x: any): VoiceSettings {
@@ -108,7 +126,9 @@ export function normVoice(x: any): VoiceSettings {
     keepAwake: x?.keepAwake !== false,
     words: normWords(x?.words),
     tidy: x?.tidy !== false,
-    buddy: { pet: ["cat", "fox", "frog", "slime", "none"].includes(x?.buddy?.pet) ? x.buddy.pet : "cat", enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
+    ears: x?.ears !== false,
+    room: x?.room === true,
+    buddy: { who: x?.buddy?.who === "mint" ? "mint" : "ada", bag2: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag2) ? x.buddy.bag2 : "teal", bag2At: x?.buddy?.bag2At !== undefined && Number.isFinite(Number(x.buddy.bag2At)) ? Math.max(0, Math.min(1, Number(x.buddy.bag2At))) : 0, bag: ["violet", "clay", "teal", "mustard", "slate", "none"].includes(x?.buddy?.bag) ? x.buddy.bag : "violet", bagAt: x?.buddy?.bagAt !== undefined && Number.isFinite(Number(x.buddy.bagAt)) ? Math.max(0, Math.min(1, Number(x.buddy.bagAt))) : 1, pet: x?.buddy?.pet === "none" ? "none" : "cat", size: Math.max(0.6, Math.min(1.8, Number(x?.buddy?.size) || 1)), roam: [0, 1, 2].includes(x?.buddy?.roam) ? x.buddy.roam : 2, met: x?.buddy?.met === true, enabled: x?.buddy?.enabled === true, pack: typeof x?.buddy?.pack === "string" && /^[\w .-]{0,60}$/.test(x.buddy.pack) ? x.buddy.pack : "" },
   };
 }
 
@@ -176,7 +196,7 @@ export interface AdaConfig {
    * on a laptop's processor takes several seconds a reply); "local" keeps the order as listed.
    * dailyTokenLimit: a daily budget of API tokens for the usage meter (0: no budget).
    */
-  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean; prefer?: "fast" | "local"; dailyTokenLimit?: number };
+  brain: { temperature: number; reflectBrain: string; embeddingBrain: string; embeddingModel: string; autoSetup: boolean; /** a stronger model on this computer for jobs with several steps, where there is room for it */ tasks?: boolean; prefer?: "fast" | "local"; dailyTokenLimit?: number };
   elevenlabs: { apiKey: string };
   memory: {
     enabled: boolean;
@@ -204,6 +224,8 @@ export interface AdaConfig {
     whatsapp: { autoSend: boolean };
     /** With no email account connected, emails are sent from a compose window here (ADA presses Send after you approve). */
     composeWith: "gmail" | "outlook" | "app";
+    /** which profile a browser is opened with, when it has several ("Google Chrome": "Profile 2"); else the one used last */
+    browserProfile: Record<string, string>;
     /** Ask before acting. "always" cannot be turned off for sending email. */
     ask: { open: boolean; readFiles: boolean; web: boolean; readMail: boolean; act: boolean };
   };
@@ -217,6 +239,12 @@ export interface AdaConfig {
   smartHome: HomeSettings;
   /** Looking after your own Discord server. */
   discord: DiscordSettings;
+  /** the companion: listening, check-ins, first aid (src/ollie) */
+  care: CareConfig;
+  /** her language model, her learning network, and earlier chats */
+  mind: { on: boolean; learn: boolean; recall: boolean; agents: boolean; folder: string };
+  /** traces and marks of her own answers */
+  checks: { on: boolean };
   /** Card numbers, one-time codes, passwords and keys are kept from online brains. */
   hideSecrets: boolean;
   /** The first-run setup has been finished (or skipped). */
@@ -232,7 +260,7 @@ export interface AdaConfig {
  * 3 (1.10): "good morning" gives the real briefing instead of listing what isn't connected.
  */
 export const SETTINGS_VERSION = 3;
-const QUIET_OPEN = ["open_app", "open_url", "open_file", "open_place", "open_folder", "switch_to_window"];
+const QUIET_OPEN = ["open_app", "open_url", "open_file", "open_place", "open_browser_profile", "open_folder", "switch_to_window"];
 
 export type Permission = "ask" | "allow" | "deny";
 
@@ -288,14 +316,20 @@ function defaultApps(): Record<string, string> {
   return { files: "nautilus", firefox: "firefox", chrome: "google-chrome", "vs code": "code", terminal: "x-terminal-emulator" };
 }
 
+/** Switched off by the company that ran them (Groq: 16 August 2026 for the first two, 17 July and 14 September for the others). */
+const GONE = new Set(["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b", "qwen/qwen3.6-27b", "meta-llama/llama-4-scout-17b-16e-instruct"]);
+/** What earlier versions suggested: nobody chose these. */
+const OLD_DEFAULTS = new Set(["llama-3.3-70b-versatile", "gemini-2.5-flash", "deepseek/deepseek-chat"]);
+
 export const DEFAULT_BRAINS: BrainSpec[] = [
   { id: "ollama", kind: "openai", label: "Ollama (on this PC)", enabled: true, baseUrl: "http://127.0.0.1:11434/v1", apiKey: "", model: "qwen2.5:7b", tools: true, timeout: 30 },
   { id: "lmstudio", kind: "openai", label: "LM Studio (on this PC)", enabled: false, baseUrl: "http://127.0.0.1:1234/v1", apiKey: "", model: "local-model", tools: false, timeout: 30 },
-  { id: "groq", kind: "openai", label: "Groq · Llama 3.3 70B", enabled: true, baseUrl: "https://api.groq.com/openai/v1", apiKey: "", model: "llama-3.3-70b-versatile", tools: true, timeout: 15 },
-  { id: "openrouter", kind: "openai", label: "OpenRouter · DeepSeek", enabled: true, baseUrl: "https://openrouter.ai/api/v1", apiKey: "", model: "deepseek/deepseek-chat", tools: true, timeout: 25 },
+  // the free key that suits her best: room for her long requests, and several hundred answers a day
+  { id: "gemini", kind: "openai", label: "Google Gemini (free key)", enabled: true, baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", apiKey: "", model: "gemini-3.5-flash-lite", tools: true, timeout: 25 },
+  { id: "groq", kind: "openai", label: "Groq · GPT-OSS 120B", enabled: true, baseUrl: "https://api.groq.com/openai/v1", apiKey: "", model: "openai/gpt-oss-120b", tools: true, timeout: 15 },
+  { id: "openrouter", kind: "openai", label: "OpenRouter · free models", enabled: true, baseUrl: "https://openrouter.ai/api/v1", apiKey: "", model: "openrouter/free", tools: true, timeout: 30 },
   { id: "together", kind: "openai", label: "Together · Qwen", enabled: false, baseUrl: "https://api.together.xyz/v1", apiKey: "", model: "Qwen/Qwen2.5-72B-Instruct-Turbo", tools: true, timeout: 20 },
   { id: "mistral", kind: "openai", label: "Mistral", enabled: false, baseUrl: "https://api.mistral.ai/v1", apiKey: "", model: "mistral-small-latest", tools: true, timeout: 20 },
-  { id: "gemini", kind: "openai", label: "Google Gemini", enabled: false, baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", apiKey: "", model: "gemini-2.5-flash", tools: true, timeout: 25 },
   { id: "deepseek", kind: "openai", label: "DeepSeek", enabled: false, baseUrl: "https://api.deepseek.com/v1", apiKey: "", model: "deepseek-chat", tools: true, timeout: 25 },
   { id: "vllm", kind: "openai", label: "vLLM (on this PC or your server)", enabled: false, baseUrl: "http://127.0.0.1:8000/v1", apiKey: "", model: "local-model", tools: true, timeout: 30 },
   { id: "openai", kind: "openai", label: "OpenAI", enabled: true, baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini", tools: true, timeout: 20 },
@@ -321,6 +355,7 @@ export const DEFAULT_CONFIG: AdaConfig = {
     contacts: [],
     whatsapp: { autoSend: false },
     composeWith: "gmail",
+    browserProfile: {},
     // opening apps, files and websites is harmless and easy to undo, so it doesn't ask by default
     // act: ask before every click and key press. Off: ADA clicks and types when you ask her to,
     // and still asks before anything that sends, pays or deletes
@@ -332,6 +367,9 @@ export const DEFAULT_CONFIG: AdaConfig = {
   phone: { ...DEFAULT_PHONE },
   smartHome: { url: "", token: "" },
   discord: DEFAULT_DISCORD,
+  care: CARE_DEFAULTS,
+  mind: { on: true, learn: true, recall: true, agents: false, folder: "" },
+  checks: { on: true },
   hideSecrets: true,
   setupDone: false,
   migrated: SETTINGS_VERSION,
@@ -444,7 +482,7 @@ function normMail(m: any): MailAccount | null {
 const ACTIONS = new Set([
   "say", "wait", "mood", "look", "find_files", "list_folder", "read_file", "open_file", "open_app", "open_url", "web_search",
   "read_webpage", "calendar", "check_email", "read_email", "send_email", "send_whatsapp", "system_info", "get_time", "get_weather",
-  "briefing", "get_news", "lists", "smart_home", "my_day", "set_reminder", "birthdays", "tell_joke", "my_server",
+  "briefing", "get_news", "lists", "smart_home", "my_day", "set_reminder", "birthdays", "tell_joke", "my_server", "pc_control",
 ]);
 
 function normContact(x: any): Contact | null {
@@ -542,7 +580,12 @@ export class ConfigStore {
     const stored = Array.isArray(raw?.brains) ? raw.brains : [];
     const seen = new Set<string>();
     const brains: BrainSpec[] = [];
-    for (const b of stored) {
+    for (const b0 of stored) {
+      const fresh = DEFAULT_BRAINS.find((d) => d.id === b0?.id);
+      // models that were switched off by their maker: a key that worked would fail with them. And a choice that
+      // was never the user's (no key yet) follows the newer default
+      const gone = GONE.has(String(b0?.model)), untouched = !b0?.apiKey && OLD_DEFAULTS.has(String(b0?.model));
+      const b = fresh && (gone || untouched) ? { ...b0, model: fresh.model, label: fresh.label, ...(untouched ? { enabled: fresh.enabled, timeout: fresh.timeout } : {}) } : b0;
       const n = normBrain(b, DEFAULT_BRAINS.find((d) => d.id === b?.id));
       if (n && !seen.has(n.id)) (brains.push(n), seen.add(n.id));
     }
@@ -575,6 +618,7 @@ export class ConfigStore {
       .filter((x) => x && typeof x.url === "string" && /^(https?|webcal):\/\//.test(x.url))
       .map((x) => ({ label: String(x.label || "Calendar").slice(0, 60), url: x.url.replace(/^webcal:/, "https:").slice(0, 600) }))
       .slice(0, 10);
+    c.hands.browserProfile = Object.fromEntries(Object.entries(c.hands.browserProfile ?? {}).filter(([k, v]) => k.length < 40 && /^(?:Default|Profile \d{1,4})$/.test(String(v))));
     if (!["gmail", "outlook", "app"].includes(c.hands.composeWith as string)) c.hands.composeWith = "gmail";
     c.hands.mail = (c.hands.mail as any[]).map(normMail).filter((m): m is MailAccount => !!m).slice(0, 5);
     c.hands.contacts = (c.hands.contacts as any[]).map(normContact).filter((x): x is Contact => !!x).slice(0, 500);
@@ -584,6 +628,9 @@ export class ConfigStore {
     c.phone = normPhone(raw?.phone);
     c.smartHome = normHome(raw?.smartHome);
     c.discord = normDiscord(raw?.discord);
+    c.care = normCare(raw?.care);
+    c.mind = { on: raw?.mind?.on !== false, learn: raw?.mind?.learn !== false, recall: raw?.mind?.recall !== false, agents: raw?.mind?.agents === true, folder: typeof raw?.mind?.folder === "string" ? raw.mind.folder.trim().slice(0, 500) : "" };
+    c.checks = { on: raw?.checks?.on !== false };
     c.hideSecrets = raw?.hideSecrets !== false;
     c.home = { city: typeof raw?.home?.city === "string" ? raw.home.city.trim().slice(0, 80) : "" };
     c.commands = (Array.isArray(raw?.commands) ? raw.commands : DEFAULT_CONFIG.commands).map(normCommand).filter((x: UserCommand | null): x is UserCommand => !!x).slice(0, 200);
@@ -651,7 +698,7 @@ export class ConfigStore {
       return out;
     };
     const merged = keepSecrets(patch, this.stored);
-    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, day: { ...this.stored.day, ...(merged.day ?? {}), timeline: { ...this.stored.day.timeline, ...(merged.day?.timeline ?? {}) } }, phone: { ...this.stored.phone, ...(merged.phone ?? {}) }, smartHome: { ...this.stored.smartHome, ...(merged.smartHome ?? {}) }, discord: { ...this.stored.discord, ...(merged.discord ?? {}) }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
+    this.stored = this.normalize({ ...JSON.parse(JSON.stringify(this.stored)), ...merged, commands: merged.commands ?? this.stored.commands, brain: { ...this.stored.brain, ...(merged.brain ?? {}) }, memory: { ...this.stored.memory, ...(merged.memory ?? {}) }, hands: { ...this.stored.hands, ...(merged.hands ?? {}), ask: { ...this.stored.hands.ask, ...(merged.hands?.ask ?? {}) } }, elevenlabs: { ...this.stored.elevenlabs, ...(merged.elevenlabs ?? {}) }, day: { ...this.stored.day, ...(merged.day ?? {}), timeline: { ...this.stored.day.timeline, ...(merged.day?.timeline ?? {}) }, breaks: { ...this.stored.day.breaks, ...(merged.day?.breaks ?? {}) } }, phone: { ...this.stored.phone, ...(merged.phone ?? {}) }, smartHome: { ...this.stored.smartHome, ...(merged.smartHome ?? {}) }, discord: { ...this.stored.discord, ...(merged.discord ?? {}) }, mind: { ...this.stored.mind, ...(merged.mind ?? {}) }, checks: { ...this.stored.checks, ...(merged.checks ?? {}) }, care: { ...this.stored.care, ...(merged.care ?? {}), checkIn: { ...this.stored.care.checkIn, ...(merged.care?.checkIn ?? {}) } }, platform: { ...this.stored.platform, ...(merged.platform ?? {}), shell: { ...this.stored.platform.shell, ...(merged.platform?.shell ?? {}) }, agents: { ...this.stored.platform.agents, ...(merged.platform?.agents ?? {}) } }, voice: { ...this.stored.voice, ...(merged.voice ?? {}), duck: { ...this.stored.voice.duck, ...(merged.voice?.duck ?? {}) }, remote: { ...this.stored.voice.remote, ...(merged.voice?.remote ?? {}) }, buddy: { ...this.stored.voice.buddy, ...(merged.voice?.buddy ?? {}) } } });
     writeJsonAtomic(this.path, this.stored);
   }
 }

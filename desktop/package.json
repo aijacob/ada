@@ -1,7 +1,7 @@
 {
   "name": "ada-desktop",
   "productName": "ADA",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "description": "ADA desktop: your Adaptive Digital Ally, full screen, with access to your PC.",
   "author": "Athul Iyju Jacob <aijacob@oldport.ae>",
   "license": "MIT",
@@ -33,11 +33,26 @@
       "overlay.html",
       "build/icon.png",
       "buddy.cjs",
+      "hand.cjs",
       "startup.cjs",
       "prefs.cjs",
       "buddy-preload.cjs",
-      "buddy.html",
-      "pets/**"
+      "buddy.html"
+    ],
+    "compression": "maximum",
+    "electronLanguages": [
+      "en",
+      "en-US",
+      "en-GB",
+      "en_GB",
+      "ar",
+      "hi",
+      "ur",
+      "ta",
+      "ml",
+      "fr",
+      "de",
+      "es"
     ],
     "extraResources": [
       {

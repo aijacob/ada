@@ -2,6 +2,7 @@ import { app, setLook } from "../main";
 import { DIALS, LOOK, lookText, normLook, type Look } from "../figure/look";
 import { api } from "./api";
 import { h, store, toast } from "./dom";
+import type { HomeDuo } from "../ada/home";
 
 /** Ready-made looks to start from. */
 const PRESETS: [string, Partial<Look>][] = [
@@ -11,6 +12,39 @@ const PRESETS: [string, Partial<Look>][] = [
   ["Orb", { body: "orb", ringLight: 1.15, threads: 1.2, dust: 1.4 }],
   ["Night sky", { scenery: "nebula", ring: false }],
 ];
+
+/** Who is there (ADA, Mint or both), their size, their pets, how much she walks about, and things to ask her to do. */
+function herself(again: () => void) {
+  const d = (window as any).__duo as HomeDuo, s = d.settings;
+  const out = h("output", null, `${Math.round(s.size * 100)}%`);
+  const size = h("input", { type: "range", min: 0.6, max: 1.6, step: 0.05, "aria-label": "Their size" });
+  size.value = String(s.size);
+  size.addEventListener("input", () => (d.save({ size: Number(size.value) }), (out.textContent = `${Math.round(Number(size.value) * 100)}%`)));
+  const choice = (name: string, value: string, options: [string, string][], on: (v: string) => void) =>
+    h("div", { class: "pick", role: "radiogroup", "aria-label": name }, h("span", null, name), h("div", null, options.map(([v, label]) => h("button", { class: v === value ? "on" : "", type: "button", role: "radio", "aria-checked": String(v === value), onclick: () => (on(v), again()) }, label))));
+  // the one on the desktop, in the desktop app
+  const voice: any = app.config?.voice, desk: any = (window as any).adaDesktop ? (voice?.buddy ?? null) : null;
+  const put = (p: object) => void api.put("config", { voice: { ...voice, buddy: { ...voice.buddy, ...p } } }).then((r: any) => ((app.config = r.config), again()), (e: Error) => toast(e.message));
+  const faces: [string, string][] = [["smile", "Smile"], ["grin", "Grin"], ["happy", "Content"], ["playful", "Wink"], ["surprised", "Surprised"], ["laugh", "Laughing"], ["sad", "Sad"], ["cross", "Angry"], ["doubtful", "Skeptical"], ["sleepy", "Sleepy"], ["confused", "Confused"], ["excited", "Excited"], ["disgusted", "Disgusted"], ["scared", "Scared"], ["smug", "Smug"]];
+  const acts: [string, string][] = [["wave", "Wave"], ["dance", "Dance"], ["twirl", "Twirl"], ["cheer", "Cheer"], ["joy", "Celebrate"], ["hop", "Jump"], ["laugh", "Laugh"], ["kiss", "Kiss"], ["hug", "Hug"], ["hairflip", "Hair flip"], ["stretch", "Stretch"], ["idea", "Idea"], ["shrug", "Shrug"], ["salute", "Salute"], ["thumbs", "Thumbs up"], ["peace", "Peace"], ["okay", "Okay"], ["wiggle", "Wiggle her fingers"], ["count", "Count"], ["bow", "Bow"], ["hips", "Pose"], ["dizzy", "Dizzy"]];
+  return h(
+    "section",
+    { class: "sec" },
+    h("h3", null, "ADA or Mint"),
+    h("p", { class: "hint" }, d.failed ? `She can't be drawn here (${d.failed}), so the figure of light stands in.` : "Click them, stroke the cat or the corgi, pick any of them up, or right-click for more. Or just say “dance”, “wave” or “sit down”."),
+    choice("Who is here", s.who === "mint" ? "mint" : "ada", [["ada", "ADA: straight business"], ["mint", "Mint: the fun one"]], (v) => ((window as any).adaPresent ? (window as any).adaPresent(v) : d.save({ who: v as any }))),
+    h("div", { class: "range" }, h("span", null, "Their size"), size, out),
+    choice("Cat and corgi", s.cat ? "on" : "off", [["on", "Here"], ["off", "Away"]], (v) => d.save({ cat: v === "on" })),
+    choice("Walking about", String(s.roam), [["0", "Stays put"], ["1", "Now and then"], ["2", "Often"]], (v) => d.save({ roam: Number(v) })),
+    desk ? choice("ADA's beanbag (on the desktop)", desk.bag ?? "violet", [["violet", "Violet"], ["clay", "Clay"], ["teal", "Teal"], ["mustard", "Mustard"], ["slate", "Slate"], ["none", "None"]], (v) => put({ bag: v })) : null,
+    desk && desk.bag !== "none" ? choice("It stands", desk.bagAt < 0.25 ? "0" : desk.bagAt > 0.75 ? "1" : "", [["0", "In the left corner"], ["1", "In the right corner"]], (v) => put({ bagAt: Number(v) })) : null,
+    desk && desk.who !== "ada" ? choice("Mint's beanbag", desk.bag2 ?? "teal", [["violet", "Violet"], ["clay", "Clay"], ["teal", "Teal"], ["mustard", "Mustard"], ["slate", "Slate"], ["none", "None"]], (v) => put({ bag2: v })) : null,
+    desk && desk.who !== "ada" && desk.bag2 !== "none" ? choice("It stands", (desk.bag2At ?? 0) < 0.25 ? "0" : desk.bag2At > 0.75 ? "1" : "", [["0", "In the left corner"], ["1", "In the right corner"]], (v) => put({ bag2At: Number(v) })) : null,
+    h("div", { class: "rowx" }, acts.map(([a, label]) => h("button", { class: "b small", type: "button", onclick: () => d.gesture(a) }, label))),
+    h("p", { class: "hint", style: "margin-top: 12px" }, "Faces. You can also say “make a scared face”, “look smug” or “wink at me”."),
+    h("div", { class: "rowx" }, faces.map(([f, label]) => h("button", { class: "b small", type: "button", onclick: () => d.gesture(`face ${f}`) }, label))),
+  );
+}
 
 /** Look: what's behind ADA, figure or orb, the overview, and the Design dial. */
 export function lookBody(body: HTMLElement, again: () => void) {
@@ -48,10 +82,11 @@ export function lookBody(body: HTMLElement, again: () => void) {
       "section",
       { class: "sec" },
       pick("Behind her", l.scenery, [["himalaya", "Himalaya"], ["nebula", "Night sky"]], (v) => change({ scenery: v as Look["scenery"] })),
-      pick("ADA is", l.body, [["figure", "A figure"], ["orb", "An orb"]], (v) => change({ body: v as Look["body"] })),
+      pick("ADA is", l.body, [["figure", "A figure of light"], ["orb", "An orb"], ["ada", "Herself, as on the desktop"]], (v) => change({ body: v as Look["body"] })),
       pick("Ring of light", l.ring ? "on" : "off", [["on", "On"], ["off", "Off"]], (v) => change({ ring: v === "on" })),
       pick("Voice line", store.get("voiceLine", true) ? "on" : "off", [["on", "On"], ["off", "Off"]], (v) => (store.set("voiceLine", v === "on"), document.body.classList.toggle("no-voiceline", v === "off"))),
     ),
+    ...(l.body === "ada" ? [herself(again)] : []),
     h(
       "section",
       { class: "sec" },

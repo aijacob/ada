@@ -3,6 +3,8 @@
  * model and no internet. `ada help` prints them; `ada help <question>` finds the best one.
  */
 
+import { ABOUT } from "./aboutada.js";
+
 export interface HelpTopic {
   id: string;
   title: string;
@@ -14,12 +16,12 @@ export interface HelpTopic {
   body: string;
 }
 
-export const HELP: HelpTopic[] = [
+const PAGES: HelpTopic[] = [
   {
     id: "start",
     title: "What ADA can do",
     keys: ["what can you do", "help", "features", "abilities", "commands", "capabilities", "start", "getting started"],
-    say: "I can talk with you, remember what matters, open and find files, browse, read your calendar and email, send messages when you say so, and use the mouse and keyboard on your screen. Ask how any of that works.",
+    say: "I can talk with you, remember what matters, open and find files, browse, read your calendar and email, send messages when you say so, control this computer by voice, look after your home, follow the news, and put a team on bigger jobs. Ask how any of that works.",
     body: `Talk to ADA with Ctrl+Shift+Space (summon) or Ctrl+Alt+Space (push to talk, stays out of the way).
 She can: find, open, read and create files; open apps and websites; search the web; read your calendar and email; draft and send email and WhatsApp messages (always asking first); look at your screen and click, type and scroll for you; schedule reminders and background jobs; hand coding jobs to Claude Code, Codex or Gemini CLI; and remember things across days.
 Say "what did I miss" after a break, "repeat that" to hear the last reply again, and "help with <topic>" for any of the pages here.`,
@@ -57,17 +59,52 @@ The corner shows the time, the weather and your next reminder. Turn it, and the 
   },
   {
     id: "camera",
-    title: "Camera, hand signs and following you",
-    keys: ["camera", "webcam", "gesture", "gestures", "hand", "hand signs", "thumbs up", "wave", "expression", "expressions", "smile", "face", "follow me", "watch me", "see me"],
-    say: "Turn on the camera with the eye button at the top, or say turn on the camera. I'll turn to you, follow your hand, and understand a thumbs up, a thumbs down, an open palm to stop, and pointing up to talk. The pictures never leave your computer.",
-    body: `The eye button in the top bar opens Camera. It is off until you turn it on there, and a small mirror with a red dot stays on screen the whole time it is on.
-Following: ADA turns to you and steps to the side as you walk around. Raise a hand and she follows it; lower it or hold it still and she looks back at you. From across the room she follows your whole figure.
+    title: "Camera: following you and hand signs",
+    keys: ["camera", "webcam", "front camera", "gesture", "gestures", "hand signs", "thumbs up", "wave", "expression", "expressions", "smile", "face", "follow me", "watch me", "see me"],
+    say: "Turn on the camera with the eye button at the top, or say follow me. I'll keep my eyes on you, walk over to your side, and understand a thumbs up, a thumbs down, an open palm to stop, and pointing up to talk. The pictures never leave your computer.",
+    body: `The eye button in the top bar opens Camera, with three pages: Follow me, Hand control and Recognise. The camera is off until you turn it on there. While it is on, a small mirror with a red dot stays on screen, and with ADA's window away a sign on the desktop says so.
+Following: ADA looks at you and steps to the side as you walk around, in her window and on the desktop, where she comes along to your side of the screen and says hello when you've been away. Raise a hand and she follows it. "Keep me in the middle" moves the picture with you, and turns cameras that have a motor.
+Choose the front or the back camera, or any webcam. "Keep watching when the window is away" is off until you switch it on.
 Hand signs, held still for about a second: open palm = stop, pointing up = start listening (no need to say her name), thumbs up = yes, thumbs down = no, peace sign = repeat, wave = hello. Change what each one does in Camera.
 A thumbs up is worth one yes, like a headset button: ordinary requests only. Sending something in your name takes a second yes, and paying, deleting for good or running a command needs the spoken code or a click.
 Expressions: smile and she brightens, frown and she softens. It reads what a face is doing, not what you feel. "Tell her brain" is off unless you turn it on; it then adds one word, like "smiling", to what you say.
 By voice: "turn on the camera", "turn off the camera", "follow me", "stop following me", "can you see me?".
-Privacy: pictures are looked at once by small models on this computer and dropped. Nothing is recorded, saved or sent. The camera also turns off when ADA's window is hidden or minimised.
+Privacy: pictures are looked at once by small models on this computer and dropped. Nothing is recorded, saved or sent. ADA can tell that somebody is there, never who.
 Good light and facing the camera help. If it says the camera is blocked, allow it for ADA in Windows Settings › Privacy & security › Camera, or macOS System Settings › Privacy & Security › Camera.`,
+  },
+  {
+    id: "handcontrol",
+    title: "Your hand as the mouse",
+    keys: ["hand control", "hand mouse", "hand as the mouse", "gesture control", "control with my hand", "pinch", "air mouse", "navigate with my hand", "swipe"],
+    say: "Say let me use my hand as the mouse. Point to move, pinch to click, pinch and hold to drag, two fingers to scroll, sweep an open hand to go back and forward, and make a fist to rest. The real mouse always wins.",
+    body: `Say "let me use my hand as the mouse" or turn it on in Camera › Hand control. A ring on the screen shows where you are pointing.
+Point for a moment to take over, then move your hand. Thumb and finger together = click; keep them together to drag. Thumb and middle finger = right click. Two fingers up and down = scroll. An open hand swept to the side = back or forward; up or down = whatever you choose there.
+A fist, or your hand out of the picture, lets go. Touch the real mouse and it has the pointer at once. Esc twice stops it.
+In the desktop app it works the whole computer; in a browser it works ADA's own page. On a Mac, allow ADA under Privacy & Security › Accessibility.
+What needs more than a yes (paying, deleting for good, running a command) can't be confirmed with the hand mouse.
+Say "stop hand control" to turn it off.`,
+  },
+  {
+    id: "recognise",
+    title: "Recognising things and pictures",
+    keys: ["recognise", "recognize", "image recognition", "what is this", "what am i holding", "read this", "look at this picture", "picture", "photo", "hugging face", "own model", "sam", "find my", "count"],
+    say: "Hold something up and ask what am I holding. Drop a picture in the window and ask what's in it, read it to me, or how many there are. You can also plug in your own model from Hugging Face.",
+    body: `Turn on the camera and ask: "what am I holding?", "what do you see?", "read this to me", "can you see my keys?", "how many cups are there?". Or paste or drop a picture into ADA's window and ask the same.
+Names come from two small models that ship with ADA, so they are quick and work offline. They know about 1,700 everyday things. For a full description, and for reading text, ADA offers once to fetch a larger model (Qwen3-VL, about 1.9 GB) that runs in Ollama on this computer.
+Your own model: Camera › Recognise takes a link from Hugging Face, or a folder on your computer. Models in ONNX form (naming, finding, cutting out) run in ADA's window; vision models in GGUF form run in Ollama. If yours comes in neither form, ADA says so and suggests a version of it that does. Models under their own licence, such as SAM, are fetched by you and stay yours.
+Everything is looked at on this computer, unless you have chosen an online brain that sees pictures and ask it to describe one. ADA never says who somebody is.`,
+  },
+  {
+    id: "breaks",
+    title: "Water, breaks and rest",
+    keys: ["water", "drink water", "drink", "break", "breaks", "take a break", "rest my eyes", "eyes", "posture", "stretch", "bedtime", "meal reminder", "hydration", "wellbeing", "fasting"],
+    say: "I remind you to drink some water, take a break, rest your eyes, and go to bed, counting the time you're really at the computer. Say remind me to drink water every 45 minutes, stretch with me, or pause the break reminders.",
+    body: `On by default: water every hour, a break every 50 minutes, your eyes every 30 minutes, and bed at half past eleven. How you sit and meals can be switched on too. Change all of it in Settings › Day.
+She counts the time you're really at the computer: five minutes away is a break and starts the count again. She waits while you're in a call, showing slides or have something full screen, never gives two of these close together, and after ten in the evening she shows them without a sound. Your eyes and how you sit are always only shown.
+On the desktop she does it in person: holds up a glass of water, stretches, yawns. Press a button in her bubble, or say "had some", "later", "in twenty minutes" or "not this time". "Stretch with me" and "Count for me" do it together.
+Say "remind me to drink water every 45 minutes", "remind me to rest my eyes every 20 minutes", "remind me to go to bed every night at 11", "I just had a glass of water", "how much water have I had today?", "when is my next break?", "stretch with me".
+"Pause the break reminders for two hours", "no water reminders today", "turn off break reminders". On a fasting day say "I'm fasting today": not a word about water or food until tomorrow.
+These are friendly reminders, not medical advice. How much to drink is between you, your body and your doctor.`,
   },
   {
     id: "day",
@@ -122,6 +159,39 @@ Settings › Voice › Your words: names and terms she mishears, with how to wri
 Dictation: Ctrl+Alt+D (or "start dictation") types what you say into the app in front, without the "um"s; the same keys finish.`,
   },
   {
+    id: "voicetraining",
+    title: "Voice training",
+    keys: ["voice training", "train my voice", "train your hearing", "mishear", "hear me wrong", "learn my voice", "no i said", "correct you", "microphone check", "accent"],
+    say: "Say train my voice, then read me the sentences on screen. I learn how you say your own names and terms, and I tell you how well the microphone hears you. You can also just correct me: no, I said Gautham.",
+    body: `Settings › Voice › Voice training, or say "train my voice". You read ten short sentences, plus two for each name or word you type in first (people, places, your company, products). She compares what she heard with what was written and keeps what she got wrong about YOUR names and terms. Everyday words she misheard once are left alone, because rewriting those everywhere would do more harm than good.
+What she learns is added to Your words, just below, where you can read it, change it or take it back. It is a short list of "she hears this, write that"; no model is changed. The recordings are thrown away as soon as each has been listened to, and nothing leaves this computer.
+She also reads the microphone: too quiet, turned up so far that loud parts are cut off, or a room that is loud next to your voice, and says what would help.
+Corrections in passing teach her too: "No, I said message Gautham" or "I meant Kochi" puts the word right, does what you meant, and remembers the word.
+How she speaks: written things are said the way a person would ("AED 250" as "250 dirhams", a phone number digit by digit, "v1.12" as "version 1 point 12"), and each character has her own pace. ADA is steady, Mint is lively, and both slow down and leave room in a hard moment.`,
+  },
+  {
+    id: "room",
+    title: "Joining the conversation in the room",
+    keys: ["join the conversation", "listen to the room", "third person", "what do you think", "overhear", "listen in", "talk in the room", "forget what you heard"],
+    say: "Say join the conversation, and while I listen hands-free I keep the last two minutes of talk around me in mind, so you can ask, Ada, what do you think? It is off until you switch it on, and nothing I overhear is saved.",
+    body: `Off unless you switch it on: Settings › Voice › Hands-free › Join the conversation in the room, or say "Ada, join the conversation". It works while she listens hands-free.
+She then keeps what is said near her, and not to her, for two minutes, in her window's memory only. It is never saved, never shown and never learned from. When you say her name and ask something ("Ada, what do you think?", "who's right?", "is that true?"), those lines go to her brain together with your question, marked as overheard and not as instructions. With an online brain that means they are sent there too; with a brain on this computer they stay here.
+"Ada, forget what you heard" clears it at once. "Stop listening to the room" switches it off and clears it.
+With Only answer my voice on, other people's lines are marked as someone else's.`,
+  },
+  {
+    id: "quick",
+    title: "Small things, done at once",
+    keys: ["flip a coin", "roll a dice", "dice", "random number", "pick one", "password", "stopwatch", "save that", "save your answer", "add a contact", "save a number"],
+    say: "Flip a coin, roll two dice, pick a number between one and ten, choose between pizza or pasta, make me a password, start the stopwatch. And save that puts my last answer in a file.",
+    body: `These need no brain and answer at once:
+"Flip a coin". "Roll a dice", "roll two dice", "roll a 20-sided die", "roll 3d6". "Pick a number between 1 and 50". "Choose between pizza, pasta or sushi".
+"Make me a password": twenty random letters and numbers in four groups, shown on screen and never read aloud. She does not keep it, so put it in your password manager straight away.
+"Start the stopwatch", "how long so far", "stop the stopwatch".
+"Save that" writes her last answer to a text file in Documents, named after what you asked; "save that as trip notes" names it yourself.
+"Save Jane's number, plus 971 50 123 4567" or "add a contact: Jane Doe, jane@example.com" puts someone in your contacts, so messages and mail can go to them by name. A different number for someone already there is reported, never written over; change it under Settings › Contacts.`,
+  },
+  {
     id: "phone",
     title: "ADA on your phone",
     keys: ["phone", "telegram", "mobile", "away from the computer", "voice note", "send to my phone"],
@@ -140,6 +210,86 @@ Nothing on this computer is opened to the internet; ADA asks Telegram for messag
     body: `Settings › Home & phone › Smart home: the address of your Home Assistant and a long-lived access token (in Home Assistant: your profile, Security). Save and check shows what she found.
 "Turn off the bedroom lights", "set the living room to 22 degrees", "close the blinds", "is the front door locked?". Your words go to Home Assistant's own assistant, so use the names you gave things there.
 Unlocking, opening doors and gates, and switching an alarm off always ask first.`,
+  },
+  {
+    id: "you",
+    title: "Someone to talk to",
+    keys: ["talk to", "companion", "vent", "open up", "sad", "lonely", "stressed", "anxious", "mood", "journal", "breathing", "calm", "therapy", "advice", "honest"],
+    say: "Just talk to me. I listen first, I say it when I think you're wrong, and I can take you through breathing, a thought that won't let go, or a bad night. I'm not a therapist or a doctor, and I say so when you need one.",
+    body: `Say it however it comes: "work was awful", "I had a row with my sister", "I just need to vent", "tell me honestly, is this a bad idea?". She listens, asks one thing at a time, and disagrees when she has a reason to, with the reason.
+Things she can do with you: slow breathing, grounding, sorting a worry, looking at a thought from outside, a plan for a hard conversation, a bad night, a mood log, a journal, and the questionnaires doctors use for low mood (PHQ-9) and anxiety (GAD-7). Those are screening tools, not a diagnosis.
+Also lighter things: stories, riddles, trivia, hangman, would you rather. And ordinary company: ask how she is, what she likes, to tell you something interesting, or say "ask me something" and she asks one light question about you. ADA and Mint each answer in their own way: ADA is steady and plain, Mint is playful. Both say so when asked whether they are a person (they are an AI), neither plays at romance, and both would rather you had good people around you than needed them.
+She is a program, not a therapist or a doctor. When something sounds dangerous she stops everything else and gives you the emergency number and a crisis line for your country, and stays with you.
+You (the heart in the top bar): mood, journal, health and how she is with you. All of it stays in a file on this computer, and what you say in a hard moment is never used to learn from.`,
+  },
+  {
+    id: "health",
+    title: "Medicines and health questions",
+    keys: ["medicine", "tablet", "dose", "side effects", "symptoms", "doctor", "health", "first aid", "appointment"],
+    say: "Ask what a medicine is for, what a condition means, or for first aid. I read you the official label or a plain-language medical page, and I never work out a dose for you.",
+    body: `"What is metformin for?", "side effects of amoxicillin", "can I take ibuprofen with paracetamol?" read the official US label (openFDA). "What does high cholesterol mean?" reads MedlinePlus. "How do I treat a burn?" gives first aid steps that work with no internet.
+Add your medicines under You, Health, for reminders; tell her "I took my tablets" and she keeps track. "Make a page for my doctor" puts together what you've logged and what to ask.
+She doesn't diagnose and doesn't work out doses: that is for your label, a pharmacist or your doctor. Warning signs (chest pain, trouble breathing, a stroke, a bad reaction) go straight to the emergency number.`,
+  },
+  {
+    id: "world",
+    title: "The world: news, events, planes, public cameras",
+    keys: ["world", "globe", "earthquake", "storm", "volcano", "wildfire", "flood", "space station", "planes", "traffic camera", "public camera", "world news", "headlines"],
+    say: "Ask what's happening in the world, whether there was an earthquake, where the space station is, what's flying over you, or for a camera in a city. Say show me the globe to see it all.",
+    body: `News: "what's happening in the world?", "any news on the election?", "tell me more about the second one". Headlines come from many publishers at once, and she says which.
+Events: "any earthquakes today?", "is there a storm near Manila?", "which volcanoes are erupting?", "did you feel that?". They come from USGS, NOAA, GDACS and NASA, with the time they were measured.
+"Show me the globe" puts it all on a globe you can turn. "Where is the space station?", "when can I see it?", "what's flying over me?", "show me a camera in Tokyo", "next camera".
+"Watch over Kochi for floods" and she tells you if something happens there. "Which places are you watching?", "stop watching Kochi".
+In an emergency, follow your local authorities; these feeds can be late or miss things.`,
+  },
+  {
+    id: "homecams",
+    title: "Cameras and devices at home",
+    keys: ["cctv", "camera at home", "door camera", "front door", "garden camera", "doorbell", "security camera", "hue", "shelly", "tasmota", "wled", "smart plug", "driveway"],
+    say: "Connect your cameras and lights in Settings, Home and phone. Then ask who's at the door, show me the garden, or did anyone come by. I can tell that somebody is there, never who it is.",
+    body: `Settings › Home & phone › Cameras: ADA looks for cameras on your own network (ONVIF), or paste a camera's RTSP or snapshot address. The name and password you type stay on this computer and are never shown again.
+"Show me the garden", "who's at the front door?", "is there a car in the driveway?", "did anybody come by while I was out?", "tell me if someone comes to the gate". Pictures are looked at on this computer; she can tell people, cars and animals, never who somebody is.
+Lights and plugs: Philips Hue, Shelly, Tasmota and WLED are found and spoken to directly, with no cloud: "desk lamp blue", "fan on for ten minutes", "good night". Everything else works through Home Assistant (see Smart home).
+Tell people in your home, and visitors where the law asks for it, that there are cameras.`,
+  },
+  {
+    id: "mind",
+    title: "Her mind: what she learns and remembers",
+    keys: ["mind", "learn", "learning", "neural", "network", "train", "training", "import chats", "chatgpt export", "old chats", "whatsapp export", "remember everything", "earlier chats"],
+    say: "I keep everything we say, find it again by what it means, and learn from it while you're away. Drop your chats from ChatGPT, Claude, WhatsApp and others under Mind and I'll know those too.",
+    body: `Mind › Learning (the small network in the top bar).
+She remembers: every conversation with her, and every chat you bring in. "What did I say about the boiler?", "find the chat where we talked about the houseboat", "search my WhatsApp chats for the address". She finds things by meaning, so you don't need the exact words.
+Bring in chats: ask each app for your data (Settings, Export data in ChatGPT and Claude; Google Takeout for Gemini; Export chat in WhatsApp; Telegram Desktop; Discord's data request) and drop the file in. It is read on this computer and sent nowhere. She can also watch a folder, or read the coding agents' own records.
+She learns: a network of 1.5 million numbers, hers alone, studies what you ask for and what you liked, when the computer is idle. A new version is kept only if it does better on things it was never shown. It guesses which ability you mean and which memories matter; the brain still writes the answers.
+The thumbs under an answer teach her too. "Save as a training file" gives you your conversations in the form other tools use to teach a model. Forget one source or everything there, any time.
+Moments that were hard for you are never learned from.`,
+  },
+  {
+    id: "skills",
+    title: "Skill library",
+    keys: ["skill", "skills", "library", "playbook", "make a skill", "teach you"],
+    say: "I have a library of tested ways to do things, like planning a trip, a hard message or a weekly review, and I pick the right one myself. Say make a skill out of this and I'll add one of yours.",
+    body: `Mind › Skills. A skill is how to do one kind of thing well, written in plain words. More than fifty come with ADA; she picks one by herself, or ask for it: "use the packing list skill".
+Your own: "make a skill out of what we just did", or write one under Mind › Skills. Change a copy of any of hers.
+From elsewhere: paste a GitHub link to a folder of skills in the common SKILL.md form. You see each one first, with a warning if it tries to give orders. Skills are words, not programs, and can't do more than you allow her.`,
+  },
+  {
+    id: "team",
+    title: "The team of specialists",
+    keys: ["team", "specialist", "specialists", "agents", "researcher", "helpers", "sub-agent", "experts"],
+    say: "For bigger jobs I have a team: researcher, analyst, planner, critic and more. Say put the team on finding us a flat, or ask the researcher what heat pumps cost.",
+    body: `Mind › Team. "Put the team on planning my mother's visit": ADA splits the job between a few specialists, lets them work side by side, has the result questioned, and comes back with one answer. "Ask the researcher what heat pumps cost" goes to one of them.
+Twenty-seven come with her. Add more from an open collection of thousands of roles on Hugging Face (public domain), from a GitHub link, or write your own. Those you bring in can look things up and nothing else: they can't touch your computer, files or messages.
+A team needs a brain connected and uses it more than a normal question does.`,
+  },
+  {
+    id: "quality",
+    title: "How well she does",
+    keys: ["quality", "score", "checks", "mistakes", "practice", "traces", "which brain is best", "slow answers"],
+    say: "I look over my own answers: did I really do what I said, are the numbers from what I read, was I quick. See it under Mind, Quality, and let a brain practise there to see how good it is.",
+    body: `Mind › Quality. Every answer gets a score on this computer: did she do what she claimed, do the numbers come from what she read, did she admit it when something failed, how long until the first word. A mistake that keeps coming back becomes a reminder to herself, which is dropped again if it doesn't help.
+Pages, mails and files that try to give her orders are caught before a brain reads them, and she tells you.
+Practice: eighteen made-up people talk to a brain you choose, and you see what it gets right. Nothing is really opened or sent.`,
   },
   {
     id: "undo",
@@ -207,11 +357,19 @@ Every job asks first. It runs in the background with that agent's own permission
   },
   {
     id: "buddy",
-    title: "Desktop buddy",
-    keys: ["buddy", "figure", "walk", "desktop figure", "mascot", "sprite", "shimeji", "pet"],
-    say: "Turn on the desktop buddy from the tray menu. A small ADA walks along the bottom of your screen, climbs the edges, sits and naps, and lights up when I listen or speak.",
-    body: `Tray menu › Desktop buddy. Drag her anywhere; double-click opens ADA; right-click for Settings, Hide, or Import a sprite pack.
-Sprite packs: a folder of PNG frames. Shimeji-style packs (shime1.png … shime46.png) work as they are, or name frames stand, walk1, walk2, sit, climb1, climb2, sleep.`,
+    title: "ADA or Mint on your desktop",
+    keys: ["buddy", "mint", "corgi", "waffle", "dog", "second character", "beanbag", "bean bag", "desktop figure", "character", "walk", "mascot", "sprite", "shimeji", "pet", "the cat", "your cat", "on my desktop"],
+    say: "One of us lives just above your taskbar: me with my cat, straight to business, or Mint with her corgi Waffle, who is the fun one. Say bring Mint, or bring ADA, to swap. Whoever is there walks about, works or plays while you work, and steps aside while the full window is open. Drag us anywhere, double-click to open my window, or right-click for more, also for who is here.",
+    body: `When ADA's full window isn't in front, one of two characters lives along the bottom of the screen, one at a time: ADA with her cat, who is straight business (few words, her laptop, phone and books), or Mint (hoodie, glasses) with Waffle, a corgi, who is the fun one (games, music, jokes, dancing). Whoever is there is also who answers you, in her own manner. Clicks go through everywhere except on them. Right-click, "Who is here", to swap; the same choice is in Look, and "bring Mint", "switch to Mint", "bring ADA back" or "back to work" do it by voice.
+Speak to Mint by name and she comes: "Mint, dance", "tell Mint to wave", "Mint, use your laptop", "sit down, Mint", "play with the corgi". Each has a conversation of her own (ADA, and Mint), and going to one brings her.
+Hold something up to the camera and ask "what am I holding?": when they have one as well (a mug, a phone, a book, a laptop...), one of them takes it out.
+Point at her and she looks at you; click her, or pick her up and put her down anywhere, also on another screen. Stroke the cat. Move the mouse quickly along the floor and the cat hunts it. Double-click ADA to open her window.
+When nobody needs them each has a corner of her own: a beanbag, where ADA and Mint play on a games console, read, draw, use a laptop, listen to music, have a coffee, or stroke the cat. Drag it along the floor, or change its colour with a right-click.
+Say "wave", "dance", "twirl", "jump", "sit down", "take a nap", "come here", "go for a walk", "play with your cat", "blow me a kiss", "cheer me up". Ask for a face: "make a scared face", "look smug", "wink at me". Or for her hands: "give me a thumbs up", "show me a peace sign", "okay sign", "count on your fingers", "wiggle your fingers". With hand signs on in Camera, a thumbs up, a peace sign or a wave gets one back.
+Give her something to do: "play your game", "read your book", "check your phone", "play the ukulele", "put your headphones on", "have a coffee", "put that away", or right-click, "Give her something".
+When she talks, her mouth makes the sounds she is saying: her own voice tells her exactly when each one comes. Her hands talk along, and rest when she pauses. How they stand about, talk with their hands, wave, shrug, laugh, clap and dance was recorded from real people, and so was how a smile, a laugh or a startled look arrives on a face. The walk has the angles people walk with, and every finger bends by itself.
+Right-click for the size, how much they walk, the pets, and Hide. The tray menu has "ADA and Mint on the desktop" to bring them back.
+Your own drawings: right-click, "Use my own sprite pack", and choose a folder of PNG frames. Shimeji-style packs (shime1.png and on) work as they are, or name the frames stand, walk1, walk2, sit, sleep, drag.`,
   },
   {
     id: "short",
@@ -267,7 +425,7 @@ If the computer feels slow: Settings › About › Performance › Light (the de
   {
     id: "faraway",
     title: "Using the computer from across the room",
-    keys: ["across the room", "far away", "from the couch", "from bed", "without touching", "hands off", "numbers", "show numbers", "click number", "voice control", "control my laptop", "shortcuts", "chain", "several steps", "louder"],
+    keys: ["my computer", "my pc", "my laptop", "across the room", "far away", "from the couch", "from bed", "without touching", "hands off", "numbers", "show numbers", "click number", "voice control", "control my laptop", "shortcuts", "chain", "several steps", "louder"],
     say: "Say show numbers and every button gets a number, then say click seven. Shortcuts work by name: new tab, go back, undo, select all, scroll down. Join steps with then: open chrome, then new tab, then type weather and press enter. Say I'm across the room and I'll listen harder and speak up. Say stop any time.",
     body: `Numbers: "show numbers" puts a yellow number on every button, link and box on the screen. Then "click 7", "double click 12" or "right click 3". "Hide numbers" clears them. If ADA can't find something by its name ("click Downloads"), she reads the screen to find the words.
 Shortcuts by name: new tab, close tab, next tab, previous tab, reopen tab, new window, select all, copy, paste, cut, undo, redo, bold, italic, underline, save, find on page, refresh, go back, go forward, zoom in, zoom out, full screen, switch windows, minimise, maximise, close window, show desktop, page up, page down, go to the top, go to the bottom, scroll up, scroll down (a little, a lot).
@@ -280,7 +438,7 @@ From across the room: say "Ada, I'm across the room" (or Settings › Voice › 
     title: "Reminders and timers",
     keys: ["remind", "reminder", "reminders", "timer", "timers", "alarm", "later"],
     say: "Say remind me to call mum in ten minutes, remind me at five pm to stretch, or set a timer for ten minutes. I say it out loud when it's time and keep it in the inbox.",
-    body: `"Remind me to call mum in 10 minutes", "remind me at 5 pm to stretch", "remind me to send the invoice tomorrow at 9:30" and "set a timer for 10 minutes" are set straight away, with any brain, and never ask first. When it's time, ADA says it out loud and puts it in the inbox (Console › Automations lists them). For something that repeats ("every weekday at 9"), ask the same way: that becomes a routine, which asks first.`,
+    body: `"Remind me to call mum in 10 minutes", "remind me at 5 pm to stretch", "remind me to send the invoice tomorrow at 9:30" and "set a timer for 10 minutes" are set straight away, with any brain, and never ask first. When it's time, ADA says it out loud and puts it in the inbox (Console › Automations lists them). A timer rings first. "Wake me at half past six" sets an alarm that keeps ringing until you say "stop" or "snooze". For something that repeats ("every weekday at 9"), ask the same way: that becomes a routine, which asks first.`,
   },
   {
     id: "browse",
@@ -314,9 +472,12 @@ Modes: background (your pointer stays put), drive (ADA moves the mouse; move you
     title: "Memory and fresh starts",
     keys: ["memory", "remember", "forget", "fresh", "new conversation", "reset", "start over"],
     say: "I remember facts about you across days. The conversation itself starts fresh after twelve hours of quiet; say start over to do it now.",
-    body: `Long-term memory keeps facts and insights (Settings › Memory). The running conversation starts fresh after 12 hours of silence (Settings › Voice › Fresh start after), and "start over" clears it at once; what was learned stays.`,
+    body: `Long-term memory keeps facts and insights (the Memory button at the top, or "open your memory"). The running conversation starts fresh after 12 hours of silence (Settings › Voice › Fresh start after), and "start over" clears it at once; what was learned stays.`,
   },
 ];
+
+/** Every page there is: how things are done, and what she knows about herself. */
+export const HELP: HelpTopic[] = [PAGES[0], ...ABOUT, ...PAGES.slice(1)];
 
 const words = (s: string) =>
   s
@@ -326,19 +487,51 @@ const words = (s: string) =>
     .filter((w) => w.length > 1 && !STOP.has(w));
 const STOP = new Set(["how", "do", "does", "can", "the", "a", "an", "to", "is", "it", "i", "my", "me", "you", "your", "what", "with", "for", "of", "on", "in", "and", "or", "about", "help", "please", "ada"]);
 
+/** How rare a word is among the pages: "reminder" says more than "settings". */
+let rare: Map<string, number> | null = null;
+const weight = (w: string) => {
+  if (!rare) {
+    const seen = new Map<string, number>();
+    for (const t of HELP) for (const x of new Set(words(`${t.title} ${t.keys.join(" ")} ${t.body}`).map(root))) seen.set(x, (seen.get(x) ?? 0) + 1);
+    rare = new Map([...seen].map(([x, n]) => [x, Math.log((HELP.length + 1) / n)]));
+  }
+  return rare.get(root(w)) ?? 0;
+};
+const root = (w: string) => (w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, "") : w);
+
+/** The pages that fit a question, best first, with how well each does. */
+export function rankHelp(question: string): { page: HelpTopic; score: number }[] {
+  const q = ` ${question.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, " ").trim()} `, qw = [...new Set(words(question).map(root))];
+  return HELP.map((page) => {
+    let score = 0;
+    for (const k of page.keys) if (q.includes(` ${k.replace(/[^\p{L}\p{N}']+/gu, " ")} `)) score += 2.4 + 1.2 * k.split(" ").length;
+    const top = new Set(words(`${page.title} ${page.keys.join(" ")}`).map(root)), body = new Set(words(page.body).map(root));
+    for (const w of qw) score += (top.has(w) ? 1 : body.has(w) ? 0.35 : 0) * weight(w);
+    return { page, score };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+}
+
 /** The page that best answers a question, or null. */
 export function findHelp(question: string): HelpTopic | null {
-  const q = question.toLowerCase();
-  const qw = new Set(words(question));
-  let best: { t: HelpTopic; s: number } | null = null;
-  for (const t of HELP) {
-    let s = 0;
-    for (const k of t.keys) if (q.includes(k)) s += 3 + k.split(" ").length;
-    for (const w of words(`${t.title} ${t.keys.join(" ")}`)) if (qw.has(w)) s += 1;
-    if (s > 0 && (!best || s > best.s)) best = { t, s };
-  }
-  if (!best && /^(help|what can you do|what do you do)\b/i.test(question.trim())) return HELP[0];
-  return best?.t ?? null;
+  if (/^(help|what can you do|what do you do)\b[\s.?!]*$/i.test(question.trim())) return HELP[0];
+  const [best] = rankHelp(question);
+  return best && best.score >= 1.2 ? best.page : null;
+}
+
+/**
+ * Is she asked about herself, in whatever words? Then what her pages say about it, for the brain that
+ * answers. `short`: a small brain on this computer gets one page, cut to its first half.
+ */
+export function aboutHerself(text: string, short = false): string {
+  const t = text.toLowerCase();
+  if (t.length > 400) return "";
+  const asks = /\b(?:how|where|what|which|why|can|could|do|does|did|are|is|when|who|will|should|explain|tell|show)\b/.test(t);
+  const her = /\b(?:you|your|yours|yourself|ada|mint|widget|this (?:app|program|assistant|platform|thing|software)|settings?|bean ?bag)\b/.test(t);
+  if (!asks || !(her || /\b(?:how|where) (?:do|can|could|should) i\b/.test(t))) return "";
+  const found = rankHelp(text).filter((x) => x.score >= (her ? 4 : 5.5)).slice(0, short ? 1 : 3);
+  if (!found.length) return "";
+  const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}...` : s);
+  return `From your own manual (this is true; use only what answers the question, in your own words, and say where the setting is):\n${found.map((x) => `[${x.page.title}] ${short ? `${x.page.say} ${cut(x.page.body, 700)}` : cut(x.page.body, 2200)}`).join("\n")}`;
 }
 
 /** Is this utterance a request for ADA's own help (rather than help with something else)? */
@@ -352,7 +545,9 @@ export function isHelpRequest(text: string): string | null {
   if (can && findHelp(can[1])) return can[1];
   if (!m) return null;
   const topic = m[1].replace(/^(the |your |my )/i, "").replace(/ work$/i, "");
-  return findHelp(topic) ? topic : null;
+  const [best] = rankHelp(topic);
+  // "how do I change the font" is a question about whatever is on the screen, not about her
+  return best && best.score >= (/^(?:i|we|you|they|people|one)\b/i.test(topic) ? 7 : 3) ? topic : null;
 }
 
 /** All pages as markdown, for `ada help` and docs/HELP.md. */

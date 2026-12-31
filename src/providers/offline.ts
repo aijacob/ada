@@ -1,3 +1,6 @@
+import { sayScreen } from "../cortex/sight.js";
+import { sayFound } from "../agents/ask.js";
+import { company } from "../cortex/company.js";
 import type { ChatMessage, GenOptions, GenResult, Provider, ToolCall } from "./types.js";
 
 /**
@@ -7,6 +10,8 @@ import type { ChatMessage, GenOptions, GenResult, Provider, ToolCall } from "./t
  * Connect a real model in Settings for open conversation.
  */
 export interface OfflineHint {
+  /** the character's id: ADA and Mint each speak for themselves */
+  id?: string;
   name: string;
   greeting: string;
   traits: string[];
@@ -27,6 +32,10 @@ export function speakResult(name: string, result: string): string {
   if (/^Couldn't do that|^No .* connected|isn't in your allowed|switched off|doesn't look like/.test(result)) return `[[mood:concerned]] ${result.replace(/^Couldn't do that: /, "I couldn't do that: ")}`;
   const items = bullets(result);
   switch (name) {
+    case "team":
+      return /^The (?!team)/.test(result) ? `[[gesture:nod]] ${result.replace(/ \(job.*/, "")}. I'll tell you when it's done.` : /^The team/.test(result) ? "[[gesture:nod]] The team's on it. I'll tell you when they're done." : result;
+    case "search_chats":
+      return sayFound(result);
     case "calendar":
       if (/^Nothing/.test(result)) return `[[mood:calm]] ${result.replace("Nothing on the calendar", "Your calendar is clear")}${calErr}`;
       return `[[look:up]] ${result.split("\n")[0].replace(/:$/, "")}. ${items.slice(0, 3).map((i) => i.replace(/^\w{3} \d+ \w{3} /, "")).join(". ")}.${calErr}`;
@@ -39,14 +48,19 @@ export function speakResult(name: string, result: string): string {
     case "find_files":
       if (!items.length) return `[[mood:curious]] ${result}`;
       return `[[gesture:nod]] Found ${items.length}. The best match is ${items[0].replace(/ at .*$/, "")}. Want me to open it?`;
+    case "describe_screen":
+      return sayScreen(result);
     case "open_file":
     case "open_app":
     case "open_url":
-      return /^Opened/.test(result) ? "[[gesture:nod]] Done. It's open." : result;
+      return /just say its name\.$/.test(result) ? result : /^Opened/.test(result) ? "[[gesture:nod]] Done. It's open." : result;
+    case "press_keys":
+      return /^Pressed/.test(result) ? "Done." : result.split("\n")[0];
     // these say their first paragraph; the rest is for the screen
     case "lists":
     case "briefing":
     case "get_news":
+    case "world":
     case "my_day":
     case "watch_page":
     case "birthdays":
@@ -219,6 +233,9 @@ export class OfflineProvider implements Provider {
 
   private small(said: string, low: string, hint?: OfflineHint): string {
     const seed = said + (hint?.name ?? "");
+    // who she is, what she likes, how she takes a kind or an unkind word: in her own voice
+    const hers = hint ? company(said, { id: hint.id ?? hint.name.toLowerCase(), name: hint.name, traits: hint.traits, memories: hint.memories }) : null;
+    if (hers && !(hint?.firstTurn && /^(hi|hey|hello)\b/.test(low))) return hers;
     if (!said.trim() || /^(hi|hey|hello|yo|salaam|good (morning|evening|afternoon))\b|\bsay (hi|hello)\b/.test(low)) {
       if (hint?.firstTurn) return `[[mood:joy]] ${hint.greeting}`;
       return pick(["[[mood:joy]] Hey again. What's on your mind?", "[[gesture:nod]] Hello. I'm right here.", "[[mood:calm]] Hi. Good to see you."], seed);

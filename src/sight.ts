@@ -24,6 +24,9 @@ export interface SeenHand {
   /** the vision model's name for the shape of the hand, and how sure it is */
   gesture?: string;
   score?: number;
+  /** its 21 points, x y z one after another, and the same in metres: only while your hand is the mouse */
+  pts?: number[];
+  world?: number[];
 }
 export interface SeenFrame {
   /** milliseconds, always rising */

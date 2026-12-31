@@ -1,6 +1,9 @@
 ---
 name: research-brief
 description: Research a topic on the web and the knowledge base, then write a short cited brief. Use for "look into", "find out about", "compare" requests.
+title: Research brief
+category: Research
+triggers: look into; research this; find out about; write a brief on
 ---
 
 # Research brief

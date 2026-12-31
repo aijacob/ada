@@ -182,7 +182,7 @@ export function beginRun() {
 export const isStopped = () => !!state.stopped;
 
 /** Before every action: honour a stop, and in drive mode notice if the user moved the mouse. */
-function guard() {
+export function guard() {
   if (state.stopped) throw new Error(`${state.stopped} Say "carry on" when you want me to continue.`);
   const p = state.pilot;
   if (p.mode === "drive" && p.stopOnInput !== "off" && state.expect && state.hooks.pointer) {
@@ -206,7 +206,7 @@ const OS = process.platform;
 
 // ---------------------------------------------------------------- process helpers
 
-function exec(cmd: string, args: string[], o: { env?: Record<string, string>; input?: string; timeout?: number } = {}): Promise<string> {
+export function exec(cmd: string, args: string[], o: { env?: Record<string, string>; input?: string; timeout?: number } = {}): Promise<string> {
   return new Promise((ok, fail) => {
     let out = "";
     let err = "";
@@ -252,6 +252,9 @@ class PsHost {
   private seq = 0;
   private waiting = new Map<number, { ok: (s: string) => void; fail: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   private chain: Promise<unknown> = Promise.resolve();
+  /** it has compiled its helpers and listens; on a slow computer, just after sign-in, that can take a minute */
+  ready = false;
+  private onReady: { ok: () => void; fail: (e: Error) => void }[] = [];
   broken = 0;
   started = 0;
   served = 0;
@@ -261,6 +264,8 @@ class PsHost {
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 ${PS_PRELUDE}
+[Console]::Out.WriteLine('READY')
+[Console]::Out.Flush()
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($null -eq $line) { break }
@@ -276,13 +281,26 @@ while ($true) {
     const encoded = Buffer.from(loop, "utf16le").toString("base64");
     const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], { windowsHide: true, shell: false });
     this.started += 1;
+    this.ready = false;
+    this.buf = "";
+    const began = Date.now();
+    // never ready at all: that one is stuck
+    const stuck = setTimeout(() => this.child === child && !this.ready && (psSlow("never got ready"), child.kill()), 150_000);
+    stuck.unref?.();
     child.stdout!.setEncoding("utf8");
     child.stdout!.on("data", (d: string) => {
+      if (this.child !== child) return;
       this.buf += d;
       let i;
       while ((i = this.buf.indexOf("\n")) >= 0) {
         const line = this.buf.slice(0, i).trim();
         this.buf = this.buf.slice(i + 1);
+        if (line === "READY" && !this.ready) {
+          this.ready = true;
+          clearTimeout(stuck);
+          if (Date.now() - began > 8000) psSlow(`took ${Date.now() - began} ms to start`);
+          for (const w of this.onReady.splice(0)) w.ok();
+        }
         if (!line.startsWith("{")) continue;
         try {
           const r = JSON.parse(line);
@@ -305,6 +323,9 @@ while ($true) {
     const gone = () => {
       if (this.child !== child) return;
       this.child = null;
+      this.ready = false;
+      clearTimeout(stuck);
+      for (const w of this.onReady.splice(0)) w.fail(new Error("PowerShell stopped"));
       for (const [, w] of this.waiting) (clearTimeout(w.timer), w.fail(new Error("PowerShell stopped")));
       this.waiting.clear();
     };
@@ -321,13 +342,31 @@ while ($true) {
   }
   static exitHooked = false;
 
+  /** Start it now, so the first request doesn't have to wait. */
+  warm() {
+    if (!this.child) this.start();
+  }
+  /**
+   * Until it listens, for `ms` at most. It is left to finish starting whatever happens: starting over is what
+   * made a slow computer slower. Nothing has been handed to it yet, so nothing is done late by surprise.
+   */
+  private listening(ms: number): Promise<void> {
+    if (this.ready) return Promise.resolve();
+    return new Promise((ok, fail) => {
+      const w = { ok: () => (clearTimeout(t), ok()), fail: (e: Error) => (clearTimeout(t), fail(e)) };
+      const t = setTimeout(() => ((this.onReady = this.onReady.filter((x) => x !== w)), fail(new Error("my screen helper is still starting; try again in a moment"))), Math.max(0, ms));
+      this.onReady.push(w);
+    });
+  }
+
   /** Run one script; one at a time, in order. */
   run(script: string, env: Record<string, string>, timeout = 20000): Promise<string> {
     const asked = Date.now();
-    const next = this.chain.then(
-      () =>
-        new Promise<string>((ok, fail) => {
-          if (!this.child) this.start();
+    const next = this.chain.then(async () => {
+      this.warm();
+      await this.listening(timeout - (Date.now() - asked));
+      return new Promise<string>((ok, fail) => {
+          if (!this.child) return fail(new Error("PowerShell stopped"));
           const id = ++this.seq;
           // exit would end the whole PowerShell; inside one request it means "stop this script"
           const code = script.replace(/\bexit\b/g, "return");
@@ -346,8 +385,8 @@ while ($true) {
           };
           this.waiting.set(id, { ok: done(ok), fail: done(fail), timer });
           this.child!.stdin!.write(JSON.stringify({ id, env, s: Buffer.from(code, "utf8").toString("base64") }) + "\n");
-        }),
-    );
+      });
+    });
     this.chain = next.catch(() => {});
     return next;
   }
@@ -355,6 +394,8 @@ while ($true) {
   kill() {
     const c = this.child;
     this.child = null;
+    this.ready = false;
+    for (const w of this.onReady.splice(0)) w.fail(new Error("PowerShell stopped"));
     try {
       c?.kill();
     } catch {
@@ -383,7 +424,7 @@ function psSlow(msg: string) {
 }
 
 /** PowerShell through the warm host, falling back to a fresh process if the host misbehaves. */
-const ps = async (script: string, env: Record<string, string> = {}, timeout?: number): Promise<string> => {
+export const ps = async (script: string, env: Record<string, string> = {}, timeout?: number): Promise<string> => {
   if (psHost.broken < 3) {
     try {
       return await psHost.run(script, env, timeout ?? 20000);
@@ -413,7 +454,7 @@ export function psRestart() {
 
 /** Start the warm PowerShell early (Windows), so the first action is quick too. */
 export function warmUp() {
-  if (OS === "win32") void ps("'ready'").catch(() => {});
+  if (OS === "win32") psHost.warm();
 }
 
 const PS_PRELUDE = `$ErrorActionPreference = 'Stop'
@@ -438,6 +479,9 @@ public static class AdaU {
     try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch {}
     return n + "\\t" + Title(h);
   }
+  [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+  /** Something fills the screen: a film, a game, a presentation. */
+  public static bool Full() { int s; return SHQueryUserNotificationState(out s) == 0 && (s == 2 || s == 3 || s == 4); }
   public static string Windows() {
     var names = new Dictionary<uint, string>();
     var lines = new List<string>();
@@ -453,6 +497,7 @@ public static class AdaU {
     }, IntPtr.Zero);
     return string.Join("\\n", lines);
   }
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, UIntPtr e);
@@ -565,6 +610,21 @@ export async function frontApp(): Promise<{ app: string; title: string }> {
 }
 
 /** Seconds since the mouse or keyboard was last touched (0 when that can't be told). */
+/** Something fills the whole screen (a film, a game, slides). Only Windows can tell; elsewhere: no. */
+export async function fullScreen(): Promise<boolean> {
+  if (OS !== "win32") return false;
+  try {
+    return /true/i.test(await ps("[AdaU]::Full()", {}, 6000));
+  } catch {
+    return false;
+  }
+}
+/** A call, a presentation, a film: not the moment for a word about water. Her own window doesn't count. */
+export const noDisturb = (front: { app: string; title: string }, full: boolean): boolean => {
+  const both = `${front.app} ${front.title}`;
+  if (/\bzoom (?:meeting|webinar)\b|\bgoogle meet\b|\bmeet [-–] |\bwebex\b|\bfacetime\b|slide ?show|presenter view|\|? ?(?:meeting|call) (?:with|in)\b.*teams|\bmeeting\b.*microsoft teams/i.test(both)) return true;
+  return full && !/^ada\b/i.test(front.app) && !/^ada\b/i.test(front.title);
+};
 export const idleSeconds = (): number => {
   try {
     return state.hooks.idle?.() ?? 0;
@@ -613,9 +673,9 @@ async function readScreen(withItems: boolean): Promise<string> {
 }
 
 /** Run AppleScript or JavaScript for Automation with arguments passed as argv. */
-const osa = (lines: string[], argv: string[] = [], js = false) => exec("osascript", [...(js ? ["-l", "JavaScript"] : []), ...lines.flatMap((l) => ["-e", l]), ...argv]);
+export const osa = (lines: string[], argv: string[] = [], js = false) => exec("osascript", [...(js ? ["-l", "JavaScript"] : []), ...lines.flatMap((l) => ["-e", l]), ...argv]);
 
-const has = async (bin: string) => {
+export const has = async (bin: string) => {
   try {
     await exec(OS === "win32" ? "where" : "which", [bin], { timeout: 4000 });
     return true;
@@ -792,6 +852,12 @@ export function shotBytes(name: string): { mime: string; buf: Buffer } | null {
 }
 
 /** Mean difference between two grey thumbnails, 0-255. */
+/** The screen as a picture, for ADA's own eyes. Not kept. */
+export async function screenPicture(): Promise<Buffer> {
+  const c = await capture();
+  return c.jpeg ?? c.png;
+}
+
 export function sigDiff(a: Buffer, b: Buffer): number {
   if (a.length !== b.length || !a.length) return 255;
   let sum = 0;
@@ -891,7 +957,7 @@ async function movePointer(x: number, y: number) {
 }
 
 /** Dry run: fly the companion to the target and say what would happen. */
-function dry(what: string, at?: [number, number]): string {
+export function dry(what: string, at?: [number, number]): string {
   orb("guide", at, what);
   return `(Dry run) I would ${what}. Nothing was clicked or typed.`;
 }
@@ -1093,6 +1159,17 @@ const MODS: Record<string, { vk: number; mac: string; x: string }> = {
   command: { vk: 0x5b, mac: "command down", x: "super" },
   meta: { vk: 0x5b, mac: "command down", x: "super" },
 };
+
+/** A key combination the way each system's own calls want it, for the pointer that is worked by hand. */
+export function keyCodes(combo: string): { vk: number[]; mac: { key: number; mods: string[] } | null; x: string } {
+  const { mods, key } = parseKeys(combo);
+  const k = KEYS[key];
+  return {
+    vk: [...mods.map((m) => MODS[m].vk), ...(key ? [k?.vk ?? key.toUpperCase().charCodeAt(0)] : [])],
+    mac: k?.mac !== undefined ? { key: k.mac, mods: [...new Set(mods.map((m) => MODS[m].mac.replace(" down", "")))] } : key === "w" ? { key: 13, mods: ["command"] } : null,
+    x: [...mods.map((m) => MODS[m].x), key ? (k?.x ?? key) : ""].filter(Boolean).join("+"),
+  };
+}
 
 /** Parse "ctrl+shift+s", "alt f4", "Enter" into modifiers and one key. */
 export function parseKeys(combo: string): { mods: string[]; key: string } {
@@ -1717,6 +1794,32 @@ $kinds = @{}; foreach ($e in $all) { $k = $e.Current.ControlType.ProgrammaticNam
   return { targets, from: numbered.from, words: rows ? rows.filter((r) => r.trim() && r.trim() !== "LINE").length : null, window: window + `; native sees ${native}` + (nativeUiaError ? `; native UI Automation: ${nativeUiaError}` : "") };
 }
 
+/** What is written on the main screen, line by line from the top; "" when there is no reader or nothing to read. */
+export async function screenText(limit = 3000): Promise<string> {
+  if (state.pilot.privateApp.trim()) return "";
+  const rows = await Promise.race([screenWords().catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 9000))]);
+  if (!rows) return "";
+  const lines: { y: number; x: number; t: string }[] = [];
+  let now: { y: number; x: number; t: string } | null = null;
+  for (const r of rows) {
+    if (r.trim() === "LINE") {
+      now = null;
+      continue;
+    }
+    const [x, y, , , word] = r.split("\t");
+    if (!word?.trim()) continue;
+    if (!now) lines.push((now = { x: Number(x) || 0, y: Number(y) || 0, t: word.trim() }));
+    else now.t += ` ${word.trim()}`;
+  }
+  const out = lines.filter((l) => /[\p{L}\p{N}]{2}/u.test(l.t)).sort((a, b) => (Math.abs(a.y - b.y) < 8 ? a.x - b.x : a.y - b.y)).map((l) => l.t);
+  let text = "";
+  for (const l of [...new Set(out)]) {
+    if (text.length + l.length > limit) break;
+    text += `${l}\n`;
+  }
+  return text.trim();
+}
+
 /** The words on the main screen ("x\ty\tw\th\tword" rows, "LINE" between lines), or null with no reader. */
 async function screenWords(): Promise<string[] | null> {
   let rows: string[] = [];
@@ -1803,6 +1906,64 @@ export async function setClipboard(text: string): Promise<void> {
   else if (OS === "darwin") await exec("pbcopy", [], { input: text });
   else if (await has("wl-copy")) await exec("wl-copy", [], { input: text });
   else await exec("xclip", ["-selection", "clipboard"], { input: text });
+}
+
+/** In a terminal, Ctrl+C stops what's running: never press it there. */
+const TERMINAL = /^(?:windowsterminal|cmd|powershell|pwsh|conhost|wt|terminal|iterm2|alacritty|kitty|wezterm(?:-gui)?|gnome-terminal.*|konsole|xterm|mintty|putty)\t/i;
+
+/** The words selected in the app in front. The clipboard is put back the way it was. "" when nothing is selected. */
+export async function selection(): Promise<string> {
+  await aside();
+  if (OS === "linux") return (await exec("xclip", ["-selection", "primary", "-o"]).catch(() => exec("wl-paste", ["-p", "-n"]).catch(() => ""))).trim();
+  const front = OS === "win32" ? await ps("[AdaU]::Front()").catch(() => "") : await osa(['tell application "System Events" to name of first application process whose frontmost is true']).then((n) => `${n}\t`).catch(() => "");
+  if (TERMINAL.test(front) || (await focusedIsPassword())) return "";
+  if (OS === "win32")
+    return (
+      await ps(`Add-Type -AssemblyName System.Windows.Forms
+$old = $null; try { $old = Get-Clipboard -Raw } catch {}
+$n = [AdaU]::GetClipboardSequenceNumber(); $t = ''
+[System.Windows.Forms.SendKeys]::SendWait('^c')
+for ($i = 0; $i -lt 12; $i++) {
+  Start-Sleep -Milliseconds 50
+  if ([AdaU]::GetClipboardSequenceNumber() -ne $n) { Start-Sleep -Milliseconds 40; try { $t = Get-Clipboard -Raw } catch {}; if ($old) { Set-Clipboard -Value $old }; break }
+}
+$t`)
+    ).trim();
+  const old = await exec("pbpaste", []).catch(() => "");
+  const mark = `ada-${Date.now()}`;
+  await exec("pbcopy", [], { input: mark });
+  await osa(['tell application "System Events" to keystroke "c" using command down']);
+  await new Promise((r) => setTimeout(r, 250));
+  const got = await exec("pbpaste", []).catch(() => "");
+  await exec("pbcopy", [], { input: old });
+  return got === mark ? "" : got.trim();
+}
+
+/** Put words where the cursor (or the selection) is, by pasting: line breaks stay line breaks. */
+export async function pasteText(text: string): Promise<string> {
+  if (state.pilot.dryRun) return dry(`paste ${text.length} characters`);
+  guard();
+  if (await focusedIsPassword()) throw new Error("the box in front is a password field");
+  if (OS === "win32")
+    await ps(
+      `Add-Type -AssemblyName System.Windows.Forms
+$old = $null; try { $old = Get-Clipboard -Raw } catch {}
+Set-Clipboard -Value $env:ADA_TEXT
+Start-Sleep -Milliseconds 80
+[System.Windows.Forms.SendKeys]::SendWait('^v')
+Start-Sleep -Milliseconds 300
+if ($old) { Set-Clipboard -Value $old }`,
+      { ADA_TEXT: text.replace(/\r?\n/g, "\r\n") },
+    );
+  else {
+    const old = await getClipboard().catch(() => "");
+    await setClipboard(text);
+    if (OS === "darwin") await osa(['tell application "System Events" to keystroke "v" using command down']);
+    else await exec("xdotool", ["key", "ctrl+v"]);
+    await new Promise((r) => setTimeout(r, 300));
+    if (old) await setClipboard(old).catch(() => {});
+  }
+  return "Pasted.";
 }
 
 export async function media(action: string): Promise<string> {

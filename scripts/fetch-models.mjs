@@ -3,6 +3,7 @@
  * Download the speech models the desktop app ships with, into .cache/models, so listening
  * (Moonshine base for English, Whisper base for other languages), telling voices apart (WeSpeaker) and ADA's natural voice (Kokoro) work offline from the first
  * launch. The desktop bundler copies them in; the npm package never includes them.
+ * The small language model behind her mind (BGE) comes along too.
  * Files already there at the right size are skipped.
  *
  *   node scripts/fetch-models.mjs [destination]
@@ -36,6 +37,21 @@ const MODELS = [
   {
     repo: "onnx-community/Kokoro-82M-v1.0-ONNX",
     want: (p) => /^[^/]+\.json$/.test(p) || p === "onnx/model_quantized.onnx" || /^voices\/[ab][fm]_[a-z]+\.bin$/.test(p),
+  },
+  {
+    // what is in a picture and where: RF-DETR Small, Apache-2.0
+    repo: "onnx-community/rfdetr_small-ONNX",
+    want: (p) => /^[^/]+\.json$/.test(p) || p === "onnx/model_quantized.onnx",
+  },
+  {
+    // what a thing is called: the half of SigLIP 2 that sees, Apache-2.0 (the words are in web/public/eyes)
+    repo: "onnx-community/siglip2-base-patch16-224-ONNX",
+    want: (p) => p === "config.json" || p === "preprocessor_config.json" || p === "onnx/vision_model_q4.onnx",
+  },
+  {
+    // what words mean, for her mind: BGE small, MIT
+    repo: "Xenova/bge-small-en-v1.5",
+    want: (p) => p === "config.json" || p === "tokenizer.json" || p === "onnx/model_quantized.onnx",
   },
 ];
 
@@ -81,6 +97,8 @@ const SIGHT = [
   ["gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task", "97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482"],
   ["face_landmarker/face_landmarker/float16/1/face_landmarker.task", "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"],
   ["pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"],
+  // people, cars and animals in the cameras at home
+  ["object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite", "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"],
 ];
 const sum = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 for (const [path, want] of SIGHT) {

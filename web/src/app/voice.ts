@@ -1,8 +1,11 @@
 import { localModels, preferLocalModels, setupRuntime } from "./localmodels";
+import { byClock, byEar, sounds, type Track } from "../ada/speech";
 import { store } from "./dom";
 import { kokoro } from "./kokoro";
 import { alike, anyonesWord, needed, type Strictness } from "../../../src/voice/whose";
 import { fixWords, type Word } from "../../../src/voice/words";
+import { delivery, sayItRight, type Manner } from "../../../src/voice/delivery";
+import { noSounds, performed } from "../../../src/voice/sounds";
 
 /**
  * Voice in and out.
@@ -15,21 +18,32 @@ import { fixWords, type Word } from "../../../src/voice/words";
  */
 
 export interface VoiceSpec {
-  engine: "kokoro" | "browser" | "openai" | "elevenlabs";
+  engine: "kokoro" | "lively" | "browser" | "openai" | "elevenlabs";
   voice: string;
   /** Browser voice used while the natural voice loads, or if it can't run here. */
   fallback?: string;
   rate: number;
   pitch: number;
+  /** how she paces what she says */
+  manner?: Manner;
 }
+
+/** The natural voice nearest to each of the living ones, for while that one isn't there. */
+const NEAREST: Record<string, string> = { grace: "af_heart", emma: "bf_emma", archer: "bm_george", miles: "am_michael" };
 
 type Level = (characterId: string, level: number) => void;
 
 interface Item {
   characterId: string;
   text: string;
+  /** the text as she says it aloud ("AED 250" as "250 dirhams") */
+  spoken: string;
+  /** quiet after it, in milliseconds */
+  pause: number;
   spec: VoiceSpec;
   audio?: Promise<AudioBuffer | null>;
+  /** the mouth shapes for it, once worked out */
+  mouth?: Promise<Track | null>;
 }
 
 export class Speaker {
@@ -45,9 +59,21 @@ export class Speaker {
   loudness = 1;
   /** ADA's language ("en", "de", "ar"). The natural voice speaks English only; other languages use a system voice. */
   lang = "en";
+  /** a hard moment (someone is opening up): she speaks slower and leaves more room */
+  gentle = false;
+  private breath = 0;
   onLevel: Level = () => {};
   onStart: (id: string) => void = () => {};
   onEnd: (id: string) => void = () => {};
+  /** The mouth shapes of what she is saying now, and the voice's own clock (seconds since it began). */
+  onMouth: (id: string, track: Track, text: string, clock: () => number) => void = () => {};
+  /** the natural voice says exactly when each sound falls */
+  private exact = new WeakMap<AudioBuffer, Track>();
+  /** the living voice, the one that laughs and sighs, is here and awake (src/voice/lively.ts) */
+  living = false;
+  private asked = new Set<AbortController>();
+  /** anyone watching her lips? otherwise nothing is worked out */
+  wantMouth: () => boolean = () => false;
   onIdle: () => void = () => {};
 
   unlock() {
@@ -63,20 +89,47 @@ export class Speaker {
   get busy() {
     return !!this.playing || this.q.length > 0;
   }
+  /** how long she has been quiet, in milliseconds (0 while she speaks) */
+  private quietAt = -1e9;
+  get quietFor() {
+    return this.busy ? 0 : performance.now() - this.quietAt;
+  }
+  /** what she is saying, and just said: to tell her own voice in the microphone from yours */
+  private said: string[] = [];
+  get saying(): string {
+    return this.said.join(" ");
+  }
 
   say(characterId: string, text: string, spec: VoiceSpec) {
-    const clean = text.replace(/\s+/g, " ").trim();
-    if (!clean || /^[.…\s]+$/.test(clean)) return;
-    const item: Item = { characterId, text: clean, spec };
+    const alive = spec.engine === "lively" && this.living && this.lang === "en";
+    // laughs and sighs are for the voice that can: the others leave them out
+    const heard = alive ? performed(text) : "", clean = noSounds(text);
+    if (alive ? !heard : !clean || /^[.…\s]+$/.test(clean)) return;
+    if (spec.engine === "lively" && !alive) spec = { ...spec, engine: "kokoro", voice: NEAREST[spec.voice] ?? "af_heart" };
+    // read the way a person would say it, at this character's own pace
+    const spoken = alive ? sayItRight(heard) || heard : this.lang === "en" ? sayItRight(clean) || clean : clean;
+    const d = delivery(spoken, spec.manner ?? "warm", { gentle: this.gentle });
+    spec = { ...spec, rate: Math.max(0.6, Math.min(1.6, spec.rate * d.rate)) };
+    const item: Item = { characterId, text: clean, spoken, pause: d.pause, spec };
     if (spec.engine === "kokoro" && this.lang !== "en") item.spec = { ...spec, engine: "browser" };
-    if (item.spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(clean, spec);
+    if (alive && !this.muted) item.audio = this.livingAudio(spoken, spec);
+    else if (item.spec.engine === "kokoro" && !this.muted) item.audio = this.naturalAudio(spoken, spec);
     else if (item.spec.engine !== "browser" && !this.muted) item.audio = this.fetchAudio(characterId, clean);
+    // every sound of the sentence is found in the audio while the one before it is still playing
+    if (this.wantMouth()) {
+      const words = sounds(spoken, this.lang);
+      item.mouth = item.audio ? item.audio.then(async (b) => this.exact.get(b!) ?? (b ? byEar(await words, b.getChannelData(0), b.sampleRate) : byClock(await words))).catch(() => null) : words.then((s) => byClock(s)).catch(() => null);
+    }
     this.q.push(item);
-    if (!this.playing) void this.next();
+    if (!this.playing && !this.breath) void this.next();
   }
 
   stop() {
     this.q = [];
+    for (const a of this.asked) a.abort();
+    this.asked.clear();
+    clearTimeout(this.breath);
+    this.breath = 0;
     if ("speechSynthesis" in window) speechSynthesis.cancel();
     try {
       this.source?.stop();
@@ -93,7 +146,29 @@ export class Speaker {
     this.ctx ??= new AudioContext();
     const buf = this.ctx.createBuffer(1, out.pcm.length, out.rate);
     buf.copyToChannel(out.pcm as Float32Array<ArrayBuffer>, 0);
+    if (out.track) this.exact.set(buf, out.track);
     return buf;
+  }
+
+  /** The living voice, spoken by ADA's own process beside the window. If it fails, the natural one says it. */
+  private async livingAudio(text: string, spec: VoiceSpec): Promise<AudioBuffer | null> {
+    const ctrl = new AbortController();
+    this.asked.add(ctrl);
+    try {
+      const res = await fetch("/api/lively/say", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, voice: spec.voice }), signal: ctrl.signal });
+      if (!res.ok) throw new Error(String(res.status));
+      const pcm = new Float32Array(await res.arrayBuffer());
+      if (!pcm.length) throw new Error("nothing");
+      this.ctx ??= new AudioContext();
+      const buf = this.ctx.createBuffer(1, pcm.length, 24000);
+      buf.copyToChannel(pcm, 0);
+      return buf;
+    } catch {
+      if (ctrl.signal.aborted) return null;
+      return this.naturalAudio(noSounds(text), { ...spec, voice: NEAREST[spec.voice] ?? "af_heart" });
+    } finally {
+      this.asked.delete(ctrl);
+    }
   }
 
   private async fetchAudio(characterId: string, text: string): Promise<AudioBuffer | null> {
@@ -113,14 +188,24 @@ export class Speaker {
     this.onLevel(item.characterId, 0);
     this.playing = null;
     this.onEnd(item.characterId);
-    if (this.q.length) void this.next();
-    else this.onIdle();
+    // a breath between sentences, as long as this one asks for
+    if (this.q.length) {
+      clearTimeout(this.breath);
+      this.breath = window.setTimeout(() => {
+        this.breath = 0;
+        if (!this.playing) void this.next();
+      }, this.muted ? 0 : item.pause);
+    } else {
+      this.quietAt = performance.now();
+      this.onIdle();
+    }
   }
 
   private async next() {
     const item = this.q.shift();
     if (!item) return;
     this.playing = item;
+    this.said = [...this.said.slice(-2), item.text];
     this.onStart(item.characterId);
     if (this.muted) {
       // still animate the lips so a muted ADA reads naturally
@@ -160,6 +245,8 @@ export class Speaker {
     tick();
     src.onended = () => this.finish(item);
     src.start();
+    const t0 = ctx.currentTime, late = Math.min(0.25, (ctx as any).outputLatency || ctx.baseLatency || 0);
+    this.mouthFor(item, () => ctx.currentTime - t0 - late);
   }
 
   private pickVoice(spec: VoiceSpec): SpeechSynthesisVoice | undefined {
@@ -169,7 +256,7 @@ export class Speaker {
       const inLang = voices.filter((v) => v.lang.toLowerCase().startsWith(this.lang));
       if (inLang.length) return inLang.find((v) => /natural|neural|online/i.test(v.name)) ?? inLang.find((v) => v.default) ?? inLang[0];
     }
-    const names = spec.engine === "kokoro" ? spec.fallback || (/^.m_/.test(spec.voice) ? "Guy|Daniel|Male" : "Aria|Jenny|Samantha|Female") : spec.voice;
+    const names = spec.engine === "kokoro" || spec.engine === "lively" ? spec.fallback || (/^.m_|^(?:archer|miles)$/.test(spec.voice) ? "Guy|Daniel|Male" : "Aria|Jenny|Samantha|Female") : spec.voice;
     const wants = names.split("|").map((s) => s.trim().toLowerCase()).filter(Boolean);
     for (const w of wants) {
       const v = voices.find((v) => v.name.toLowerCase().includes(w) && v.lang.startsWith("en")) ?? voices.find((v) => v.name.toLowerCase().includes(w));
@@ -180,13 +267,23 @@ export class Speaker {
 
   private speakBrowser(item: Item) {
     if (!("speechSynthesis" in window)) return this.simulate(item, item.text.length * 60);
-    const u = new SpeechSynthesisUtterance(item.text);
+    const u = new SpeechSynthesisUtterance(noSounds(item.spoken));
     const v = this.pickVoice(item.spec);
     if (v) u.voice = v;
     u.rate = item.spec.rate;
     u.pitch = item.spec.pitch;
     u.volume = Math.min(1, this.loudness);
-    u.onboundary = () => (this.boundaryAt = performance.now());
+    // a system voice can't be listened to, but it says when each word begins: the mouth keeps step with that
+    let began = performance.now(), ahead = 0, track: Track | null = null;
+    const clock = () => (performance.now() - began) / 1000 + ahead;
+    this.mouthFor(item, clock, (t) => (track = t));
+    u.onstart = () => (began = performance.now());
+    u.onboundary = (e) => {
+      this.boundaryAt = performance.now();
+      if (!track || (e.name && e.name !== "word")) return;
+      const word = (item.spoken.slice(0, e.charIndex).match(/\S+/g) ?? []).length, i = track.word.findIndex((w) => w >= word);
+      if (i >= 0) ahead += track.at[i] - clock();
+    };
     u.onend = () => this.finish(item);
     u.onerror = () => this.finish(item);
     const start = performance.now();
@@ -203,8 +300,17 @@ export class Speaker {
     setTimeout(() => this.finish(item), Math.max(4000, (item.text.length * 90) / item.spec.rate));
   }
 
+  private mouthFor(item: Item, clock: () => number, got?: (t: Track) => void) {
+    void item.mouth?.then((t) => {
+      if (!t || this.playing !== item) return;
+      got?.(t);
+      this.onMouth(item.characterId, t, item.text, clock);
+    });
+  }
+
   private simulate(item: Item, ms: number) {
     const start = performance.now();
+    this.mouthFor(item, () => (performance.now() - start) / 1000);
     const tick = () => {
       const t = (performance.now() - start) / 1000;
       this.onLevel(item.characterId, 0.3 + 0.5 * Math.abs(Math.sin(t * 15)));
@@ -242,6 +348,20 @@ export class SentenceBuffer {
 
 export type SttEngine = "auto" | "browser" | "server" | "local";
 
+/** Her better ears: a recogniser running beside ADA on this computer (src/voice/ears.ts), reached over the live link. */
+export interface EarsLink {
+  ready: () => boolean;
+  /** installed and waking up: no need to load the smaller ones meanwhile */
+  coming: () => boolean;
+  open: (slow: boolean) => void;
+  close: () => void;
+  sound: (pcm: Float32Array) => boolean;
+  reset: (clock: number) => void;
+  tune: (slow: boolean) => void;
+  hear: (pcm: Float32Array) => Promise<{ text: string; ms: number }>;
+}
+export interface HeardEvent { what: "start" | "interim" | "final"; text?: string; from?: number; to?: number; seconds?: number; voiced?: number; rtf?: number }
+
 export interface ListenerEvents {
   onInterim: (text: string) => void;
   onFinal: (text: string) => void;
@@ -250,6 +370,8 @@ export interface ListenerEvents {
   onError: (msg: string) => void;
   /** Someone else spoke while she only answers to you. */
   onOther?: (text: string) => void;
+  /** You spoke over her. Return true when it was for her: the rest is dropped, and she may be hearing herself. */
+  onOver?: (text: string) => boolean;
 }
 
 const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -302,8 +424,19 @@ export class Listener {
 
   constructor(private ev: ListenerEvents) {}
 
+  /** her better ears, when this computer has them */
+  ears: EarsLink | null = null;
+  /** people take longer pauses while they talk about themselves, or dictate */
+  private slow = false;
+  /** the last half minute of sound, to look back at who was speaking */
+  private ring: { data: Float32Array; at: number }[] = [];
+  /** samples sent to her ears since the microphone opened */
+  private clock = 0;
+
   /** The engine actually used once "auto" is resolved. */
-  resolved(serverStt: boolean): Exclude<SttEngine, "auto"> {
+  resolved(serverStt: boolean): Exclude<SttEngine, "auto"> | "ears" {
+    // on this computer and better than the rest: used whenever it's there, unless another one was picked by hand
+    if ((this.engine === "auto" || this.engine === "local") && this.ears?.ready()) return "ears";
     if (this.engine !== "auto") return this.engine;
     if (SR && !inElectron) return "browser";
     return serverStt ? "server" : "local";
@@ -323,8 +456,83 @@ export class Listener {
 
   /** Pause while ADA talks so she doesn't hear herself. */
   setPaused(p: boolean) {
+    const was = this.paused;
     this.paused = p;
     this.pausedAt = p ? performance.now() : 0;
+    // what was half heard while she started or stopped talking is a mix of both of you
+    if (was !== p && this.captureEngine === "ears" && this.live) this.ears?.reset(this.clock);
+  }
+
+  /** Longer pauses allowed (a talk, dictation), or not. */
+  setSlow(s: boolean) {
+    if (s === this.slow) return;
+    this.slow = s;
+    if (this.live && this.captureEngine === "ears") this.ears?.tune(s);
+  }
+
+  /** Her better ears arrived or went away while she was listening: carry on with the right ones. */
+  async earsChanged(serverStt: boolean) {
+    if (this.ears?.ready() && this.hearing && !this.hearWaits.size && !this.me) {
+      // the smaller recogniser isn't needed any more: give its memory back
+      this.hearing.terminate();
+      this.hearing = null;
+    }
+    if (!this.live || !this.handsFree) return;
+    if ((this.captureEngine === "ears") === (this.resolved(serverStt) === "ears")) {
+      // the helper restarted: open the microphone's stream again
+      if (this.captureEngine === "ears" && this.ears?.ready()) this.ears.open(this.slow), this.ears.reset(this.clock);
+      return;
+    }
+    this.quietly = true;
+    this.stop();
+    await this.start(serverStt);
+    this.quietly = false;
+  }
+  /** no start and stop tones while the ears are swapped */
+  quietly = false;
+
+  /** What her ears made of the microphone. */
+  heard(m: HeardEvent) {
+    if (!this.live || this.captureEngine !== "ears" || !this.handsFree) return;
+    if (m.what === "start") {
+      this.heardAt = Date.now();
+      if (this.paused) return;
+      this.speaking = true;
+      this.ev.onSpeechStart();
+      this.ev.onInterim("…");
+    } else if (m.what === "interim") {
+      if (!this.paused && m.text) this.ev.onInterim(fixWords(m.text, this.words));
+    } else void this.final(m);
+  }
+
+  private async final(m: HeardEvent) {
+    this.speaking = false;
+    const text = fixWords((m.text ?? "").trim(), this.words);
+    this.lastHear = { model: "parakeet", ms: Math.round((m.rtf ?? 0) * (m.seconds ?? 0) * 1000), seconds: m.seconds ?? 0 };
+    if (!text || (m.voiced ?? 1) < 0.12 || (nonsense(text) && !(this.slow && /^(?:m+-?h+m+|uh[- ]?huh)\b/i.test(text)))) return void (this.paused || this.ev.onInterim(""));
+    if (this.paused) {
+      // over her voice, only what is clearly for her counts
+      this.ev.onOver?.(text);
+      return;
+    }
+    if (this.me && !anyonesWord(text)) {
+      const pcm = this.lookBack(m.from ?? 0, m.to ?? this.clock);
+      if (pcm.length > 8000 && !(await this.isMe(pcm, m.voiced ?? 1))) {
+        this.ev.onInterim("");
+        this.ev.onOther?.(text);
+        return;
+      }
+    }
+    this.ev.onFinal(text);
+  }
+
+  /** The sound between two moments of the stream. */
+  private lookBack(from: number, to: number): Float32Array {
+    const parts = this.ring.filter((r) => r.at + r.data.length > from && r.at < to);
+    const out = new Float32Array(parts.reduce((n, r) => n + r.data.length, 0));
+    let o = 0;
+    for (const r of parts) out.set(r.data, o), (o += r.data.length);
+    return out;
   }
 
   /** Speech starts above this level: well over the room's quiet, never so high that a quiet headset can't reach it. */
@@ -361,6 +569,9 @@ export class Listener {
       /* not running */
     }
     this.rec = null;
+    if (this.captureEngine === "ears" && this.handsFreeSession) this.ears?.close();
+    this.handsFreeSession = false;
+    this.ring = [];
     if (this.speaking && this.chunks.length) void this.endSegment();
     this.release?.();
     this.release = undefined;
@@ -409,7 +620,10 @@ export class Listener {
     this.rec = rec;
   }
 
-  private async startCapture(eng: "server" | "local", session: number) {
+  /** the running session streams to her ears */
+  private handsFreeSession = false;
+
+  private async startCapture(eng: "server" | "local" | "ears", session: number) {
     if (eng === "local") this.warm();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     if (session !== this.session) return stream.getTracks().forEach((t) => t.stop());
@@ -422,16 +636,23 @@ export class Listener {
     };
     // a page that wasn't clicked yet starts its audio suspended: nothing would ever be heard
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-    const frameSec = 4096 / 16000;
     const pushToTalk = !this.handsFree;
+    // her ears take small pieces, so a request is known to be over sooner
+    const size = eng === "ears" ? 1024 : 4096;
+    const frameSec = size / 16000;
     if (pushToTalk) this.speaking = true;
+    else if (eng === "ears") {
+      this.clock = 0;
+      this.handsFreeSession = true;
+      this.ears!.open(this.slow);
+    }
     const onFrame = (data: Float32Array) => {
       if (!this.live || session !== this.session) return;
       let sum = 0;
       for (const v of data) sum += v * v;
       const rms = Math.sqrt(sum / data.length);
       this.lastLevel = rms;
-      this.fine = Array.from({ length: 16 }, (_, k) => {
+      this.fine = Array.from({ length: size / 256 }, (_, k) => {
         let e = 0;
         for (let q = k * 256; q < (k + 1) * 256; q++) e += (data[q] ?? 0) ** 2;
         return Math.sqrt(e / 256);
@@ -439,6 +660,16 @@ export class Listener {
       this.fineAt = performance.now();
       // never stay deaf: if ADA's speech didn't report that it finished, listen again after 30 s
       if (this.paused && this.pausedAt && performance.now() - this.pausedAt > 30_000) this.setPaused(false);
+      if (eng === "ears" && !pushToTalk) {
+        // the room's quiet level is still learned here, for the bars that move with your voice
+        this.floor = rms < this.floor ? this.floor * 0.9 + rms * 0.1 : this.floor * 0.995 + Math.min(rms, this.floor * 3) * 0.005;
+        // what couldn't be sent isn't counted: both ends keep the same clock
+        if (!this.ears!.sound(data)) return;
+        this.ring.push({ data, at: this.clock });
+        this.clock += data.length;
+        if (this.ring.length > 32 * 16) this.ring.shift();
+        return;
+      }
       if (this.paused) return;
       if (pushToTalk) {
         this.chunks.push(data);
@@ -476,9 +707,9 @@ export class Listener {
       if (this.speaking && (this.silentFor > 0.65 || this.speechFor > 15)) void this.endSegment();
     };
     this.captureEngine = eng;
-    await micCapture(ctx, stream, onFrame);
+    await micCapture(ctx, stream, onFrame, size);
   }
-  private captureEngine: "server" | "local" = "server";
+  private captureEngine: "server" | "local" | "ears" = "server";
 
   private async endSegment() {
     // how long the voice itself lasted (without the pause that ended it): a cough or a click is not a request
@@ -498,7 +729,7 @@ export class Listener {
     this.ev.onState(this.live, true);
     try {
       const whose = handsFree && this.me ? this.isMe(pcm, voiced) : Promise.resolve(true);
-      const text = fixWords(this.captureEngine === "local" ? await this.transcribeLocal(pcm) : await this.transcribeServer(pcm), this.words);
+      const text = fixWords(this.captureEngine === "server" ? await this.transcribeServer(pcm) : await this.transcribeLocal(pcm), this.words);
       // someone else, or the TV: not for them to give orders (anyone may say "stop")
       if (text && !(await whose) && !anyonesWord(text)) {
         this.ev.onInterim("");
@@ -506,7 +737,7 @@ export class Listener {
         return;
       }
       // the recogniser sometimes invents things from noise: "[music]", or one word over and over
-      if (text && !/^\[.*\]$|^\(.*\)$/.test(text) && !/\b((?:[\p{L}']+[\s,]+){0,2}[\p{L}']+)\b(?:[\s,.!?-]+\1\b){3,}/iu.test(text)) this.ev.onFinal(text);
+      if (text && !nonsense(text)) this.ev.onFinal(text);
       else this.ev.onInterim("");
     } catch (e) {
       this.ev.onError((e as Error).message);
@@ -553,7 +784,7 @@ export class Listener {
 
   /** Start loading the recogniser now, so the first request isn't slow. */
   warm() {
-    if (this.resolved(false) !== "local") return;
+    if (this.resolved(false) !== "local" || this.ears?.coming()) return;
     const w = this.hearingWorker();
     if (w) w.postMessage({ type: "warm", language: this.language });
     else void this.loadWhisper().catch(() => {});
@@ -619,6 +850,15 @@ export class Listener {
   }
 
   private async transcribeLocal(pcm: Float32Array): Promise<string> {
+    if (this.ears?.ready() && (this.engine === "auto" || this.engine === "local")) {
+      try {
+        const r = await this.ears.hear(pcm);
+        this.lastHear = { model: "parakeet", ms: r.ms, seconds: pcm.length / 16000 };
+        return r.text;
+      } catch {
+        /* they stopped: the ones that come with ADA take over */
+      }
+    }
     const w = this.hearingWorker();
     if (w) {
       try {
@@ -648,7 +888,7 @@ export class Listener {
  * the older way runs on the page's own thread, and when that's busy drawing ADA or transcribing,
  * the browser drops pieces of audio and the recogniser hears nonsense.
  */
-export async function micCapture(ctx: AudioContext, stream: MediaStream, onFrame: (data: Float32Array) => void): Promise<AudioNode> {
+export async function micCapture(ctx: AudioContext, stream: MediaStream, onFrame: (data: Float32Array) => void, size = 4096): Promise<AudioNode> {
   const src = ctx.createMediaStreamSource(stream);
   // a silent output keeps the graph running without playing the microphone back
   const mute = ctx.createGain();
@@ -656,18 +896,30 @@ export async function micCapture(ctx: AudioContext, stream: MediaStream, onFrame
   mute.connect(ctx.destination);
   try {
     await ctx.audioWorklet.addModule("/capture-worklet.js");
-    const node = new AudioWorkletNode(ctx, "ada-capture", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+    const node = new AudioWorkletNode(ctx, "ada-capture", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit", processorOptions: { size } });
     node.port.onmessage = (e) => onFrame(e.data as Float32Array);
     src.connect(node);
     node.connect(mute);
     return node;
   } catch {
-    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const proc = ctx.createScriptProcessor(size, 1, 1);
     proc.onaudioprocess = (e) => onFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
     src.connect(proc);
     proc.connect(mute);
     return proc;
   }
+}
+
+/** Recognisers sometimes invent things from noise: "[music]", or one word over and over. */
+function nonsense(text: string): boolean {
+  return /^\[.*\]$|^\(.*\)$/.test(text) || /\b((?:[\p{L}']+[\s,]+){0,2}[\p{L}']+)\b(?:[\s,.!?-]+\1\b){3,}/iu.test(text) || /^(?:m+-?h*m*|uh[- ]?huh|h+m+|u+h+m*|u+m+|e+r+m*|a+h+|o+h+)[.,!?\s]*$/i.test(text);
+}
+
+/** Sound as 16-bit numbers, the form it travels in. */
+export function int16(pcm: Float32Array): ArrayBuffer {
+  const out = new Int16Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) out[i] = Math.max(-1, Math.min(1, pcm[i])) * 0x7fff;
+  return out.buffer;
 }
 
 /** A microphone failure in words the user can act on. */

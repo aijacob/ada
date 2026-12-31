@@ -38,7 +38,7 @@ Later versions only need a new package (with a higher version number) and anythi
 Your own assistant made of light. She listens for her name, opens your apps, files and sites, types and clicks for you, reads your email, and remembers what matters, all on your PC.
 
 **Description**
-ADA is a desktop assistant you talk to. Say "Ada" and ask: open my PC, open Chrome, go to YouTube, find my CV, type a message, press Ctrl+S, what's on my screen, read my latest emails, remind me at five. She answers in a natural voice and shows up as a figure of light on your screen, or as a small buddy in the corner while you work.
+ADA is a desktop assistant you talk to. Say "Ada" and ask: open my PC, open Chrome, go to YouTube, find my CV, type a message, press Ctrl+S, what's on my screen, read my latest emails, remind me at five. She answers in a natural voice and shows up as a figure of light on your screen, or lives above your taskbar with her cat while you work.
 
 Private by default. Her hearing and her voice run on your computer, with no account and no cloud. She can set up a free local brain (Ollama) that works offline, or use a cloud brain if you add your own key.
 

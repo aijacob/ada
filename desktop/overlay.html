@@ -215,6 +215,68 @@
         opacity: 1;
         transform: translate(-50%, 0);
       }
+      /* your hand is the mouse: a ring round the pointer that closes as thumb and finger do */
+      .hand {
+        --k: 0;
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 46px;
+        height: 46px;
+        margin: -23px 0 0 -23px;
+        opacity: 0;
+        transition: opacity 0.2s;
+        will-change: transform;
+      }
+      .hand.on {
+        opacity: 1;
+      }
+      .hand i {
+        position: absolute;
+        inset: calc(var(--k) * 13px);
+        border-radius: 50%;
+        border: 2px solid #6fe3ff;
+        box-shadow: 0 0 0 1px rgba(8, 4, 18, 0.55), 0 0 14px rgba(111, 227, 255, 0.55);
+      }
+      .hand[data-m="hold"] i {
+        background: rgba(111, 227, 255, 0.4);
+        border-color: #fff;
+      }
+      .hand[data-m="scroll"] i {
+        inset: 6px 13px;
+        border-radius: 14px;
+        border-color: #ffb35c;
+      }
+      .hand[data-m="palm"] i {
+        border-style: dashed;
+      }
+      /* the sign that the camera is on, for when ADA's own window (with the mirror in it) is away */
+      .eye {
+        position: absolute;
+        top: 14px;
+        right: 16px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        font-size: 13px;
+        color: #f4ecff;
+        background: rgba(18, 8, 34, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+      .eye.on {
+        opacity: 1;
+      }
+      .eye::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #ff4d5e;
+      }
       @media (prefers-reduced-motion: reduce) {
         .orb {
           transition: opacity 0.2s;
@@ -230,6 +292,8 @@
     <svg class="marks"></svg>
     <div class="notes"></div>
     <div class="caption"></div>
+    <div class="eye"></div>
+    <div class="hand"><i></i></div>
     <div class="orb" data-s="idle"><div class="ring"></div><div class="core"></div><div class="label"></div></div>
     <script>
       const orb = document.querySelector(".orb");
@@ -264,6 +328,19 @@
         // done and error fade by themselves
         if (o.state === "done" || o.state === "error") fade = setTimeout(() => window.setOrb({ state: "idle" }), o.state === "done" ? 1400 : 3500);
         if (o.state === "guide") fade = setTimeout(() => window.setOrb({ state: "idle" }), 10000);
+      };
+      const ring = document.querySelector(".hand");
+      window.setHand = (o) => {
+        ring.classList.toggle("on", !!o);
+        if (!o) return;
+        ring.style.transform = `translate(${o.x}px, ${o.y}px)`;
+        ring.style.setProperty("--k", o.closing);
+        ring.dataset.m = o.mode;
+      };
+      const eye = document.querySelector(".eye");
+      window.setEye = (text) => {
+        if (text) eye.textContent = text;
+        eye.classList.toggle("on", !!text);
       };
       // drawings
       const svg = document.querySelector("svg.marks");

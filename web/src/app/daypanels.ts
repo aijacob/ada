@@ -1,3 +1,4 @@
+import { homeSettings } from "../home/settings";
 import { app } from "../main";
 import { api } from "./api";
 import { h, icon, toast } from "./dom";
@@ -243,9 +244,37 @@ async function meetingsTab(body: HTMLElement) {
   await load();
 }
 
+/* ---------------- looking after yourself ---------------- */
+
+const EVERY: Record<string, number[]> = { water: [30, 45, 60, 90, 120], rest: [25, 40, 50, 60, 90, 120], eyes: [20, 30, 40, 60], posture: [20, 30, 45, 60] };
+const ROUNDS: [string, string][] = [["water", "Drink some water"], ["rest", "Take a break"], ["eyes", "Rest my eyes"], ["posture", "Sit up straight"]];
+/** Water, breaks, eyes, meals, bed: she counts the time you're at the computer. */
+function breaksSection(d: any) {
+  const b = d.breaks, now = h("p", { class: "muted", "aria-live": "polite" });
+  const every = (k: string) => { const all = [...new Set([...EVERY[k], b[k].every])].sort((x, y) => x - y); return select(String(b[k].every), all.map((n): [string, string] => [String(n), n < 60 ? `every ${n} minutes` : n === 60 ? "every hour" : n % 60 ? `every ${n} minutes` : `every ${n / 60} hours`]), (v) => (b[k].every = Number(v))); };
+  const times = (k: string, label: string) => text(b[k].at.join(", "), (v) => (b[k].at = v.split(/[\s,]+/).filter((t) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(t))), { placeholder: "13:00, 19:30", class: "in", "aria-label": `${label}: at what times` });
+  const row = (on: HTMLElement, more: HTMLElement) => h("div", { class: "break-row" }, on, more);
+  void api.get("breaks").then((s: any) => {
+    const w = s.done.water ?? 0, n = s.next[0];
+    now.textContent = [w ? `${w === 1 ? "One glass" : `${w} glasses`} of water today.` : "", s.paused ? `Paused until ${new Date(s.paused.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : n ? `Next: ${({ water: "water", rest: "a break", eyes: "your eyes", posture: "sitting up" } as Record<string, string>)[n.kind]} in about ${n.minutes} minutes.` : ""].filter(Boolean).join(" ");
+  }, () => {});
+  return sec(
+    "Water, breaks and rest",
+    "She counts the time you're really at the computer. Five minutes away is a break. She waits while you're in a call or have something full screen, and never gives two of these close together.",
+    toggle("Remind me to look after myself", b.on, (v) => (b.on = v)),
+    ...ROUNDS.map(([k, label]) => row(toggle(label, b[k].on, (v) => (b[k].on = v)), every(k))),
+    row(toggle("Eat something", b.meal.on, (v) => (b.meal.on = v)), times("meal", "Meals")),
+    row(toggle("Go to bed", b.sleep.on, (v) => (b.sleep.on = v)), times("sleep", "Bedtime")),
+    toggle("Say it out loud too", b.voice, (v) => (b.voice = v)),
+    h("div", { class: "break-row" }, h("span", null, "Out loud only between"), h("span", { class: "rowx" }, h("input", { type: "time", class: "in", value: b.from, "aria-label": "From", oninput: (e: Event) => (b.from = (e.target as HTMLInputElement).value || b.from) }), h("input", { type: "time", class: "in", value: b.to, "aria-label": "Until", oninput: (e: Event) => (b.to = (e.target as HTMLInputElement).value || b.to) }))),
+    h("div", { class: "rowx" }, small("Show me one now", () => attempt(async () => void (await api.post("breaks", { action: "now", kinds: ["water"] })))), small("Pause for an hour", () => attempt(async () => toast((await api.post("breaks", { action: "pause", minutes: 60 })).said))), small("I'm fasting today", () => attempt(async () => toast((await api.post("breaks", { action: "pause", kinds: ["water", "meal"], today: true, fasting: true })).said)))),
+    now,
+  );
+}
+
 /* ---------------- settings: day ---------------- */
 
-const PARTS: [string, string][] = [["weather", "Weather"], ["calendar", "Calendar"], ["birthdays", "Birthdays"], ["reminders", "Reminders"], ["todos", "To-do list"], ["mail", "Unread mail"], ["news", "Headlines"]];
+const PARTS: [string, string][] = [["weather", "Weather"], ["world", "Anything serious on Earth, near you or very big"], ["calendar", "Calendar"], ["birthdays", "Birthdays"], ["reminders", "Reminders"], ["todos", "To-do list"], ["mail", "Unread mail"], ["news", "Headlines"]];
 
 export function daySettings(body: HTMLElement) {
   const d = clone(app.config.day);
@@ -260,6 +289,7 @@ export function daySettings(body: HTMLElement) {
       ...PARTS.map(([id, label]) => toggle(label, d.parts.includes(id), (v) => (d.parts = v ? [...d.parts, id] : d.parts.filter((x: string) => x !== id)))),
       toggle("Say it by herself, the first time I'm at the computer in the morning", d.autoBrief, (v) => (d.autoBrief = v)),
     ),
+    breaksSection(d),
     sec("News", "One feed address a line (RSS or Atom). Most news sites have one.", feeds),
     sec(
       "Day timeline",
@@ -306,8 +336,9 @@ export function homePhoneSettings(body: HTMLElement) {
       now,
       h("p", { class: "muted" }, "From the phone she never pays, or deletes for good: that needs you at the computer."),
     ),
+    ...homeSettings((app as any).homeCams),
     sec(
-      "Smart home",
+      "Home Assistant",
       "Connects to Home Assistant on your own network. Then: “turn off the bedroom lights”, “set the living room to 22 degrees”, “is the front door locked?”. Unlocking, opening doors and switching alarms off always asks first.",
       field("Address", text(home.url, (v) => (home.url = v.trim()), { placeholder: "http://homeassistant.local:8123", inputMode: "url" })),
       field("Long-lived access token", h("input", { type: "password", value: home.token, autocomplete: "off", oninput: (e: Event) => (home.token = (e.target as HTMLInputElement).value.trim()) }), "In Home Assistant: your profile, Security, Long-lived access tokens, Create token."),

@@ -1,3 +1,5 @@
+import { closest } from "../voice/names.js";
+import { bringFront, machine, MACHINE_ASKS, matchWindows, windows, type MachineArgs } from "./machine.js";
 import { sayWeather, weatherFor } from "./weather.js";
 import { arch, cpus, freemem, hostname, platform, release, totalmem, uptime } from "node:os";
 import type { AdaConfig } from "../config.js";
@@ -10,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import { transcribe } from "../voice/index.js";
 import { approvalLevel, type Level } from "../cortex/confirm.js";
 import { composeLink, looksLikeCompose, sendKeys } from "./mailsetup.js";
+import { browserProfiles, called, inBrowser, listProfiles, openProfile, shortName, usualProfile, whichProfile, type BrowserProfile } from "./profiles.js";
 import { placeFor } from "./places.js";
 import * as desk from "./desktop.js";
 import { accessRoots, allowed, findFiles, human, listFolder, makeFolder, moveItem, readText, searchRoots, trashItem, writable, writeDocument } from "./files.js";
@@ -43,12 +46,17 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
   },
   open_place: {
     name: "open_place",
-    description: "Open a place on the computer by name: 'my PC' (This PC), File Explorer or Finder, Downloads, Documents, Desktop, Pictures, the Recycle Bin, Settings (or Wi-Fi, Bluetooth, Display, Sound settings), Task Manager, a drive like 'D drive'.",
+    description: "Open a place on the computer by name: 'my PC' (This PC), File Explorer or Finder, Downloads, Documents, Desktop, Pictures, the Recycle Bin, the computer's own Settings (or Wi-Fi, Bluetooth, Display, Sound settings), Task Manager, a drive like 'D drive'.",
     parameters: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
+  },
+  open_browser_profile: {
+    name: "open_browser_profile",
+    description: "Open one of the user's browser profiles (Chrome, Edge, Brave), e.g. their work or personal profile, optionally at a web address. Leave `profile` out to get the list of profiles. Use this, not open_app, whenever a profile or an account of the browser is named.",
+    parameters: { type: "object", properties: { profile: { type: "string", description: "Its name, the account's email, a number, or 'guest'" }, browser: { type: "string", description: "chrome, edge or brave; optional" }, url: { type: "string", description: "Optional: a page to open in it" }, always: { type: "boolean", description: "Use this profile from now on whenever the browser is opened" } } },
   },
   describe_screen: {
     name: "describe_screen",
-    description: "Read what's on the screen as text: the window in front, the other open windows, and the buttons, links and fields visible. Fast, and works with any model; use look_at_screen when you need to see the picture.",
+    description: "Read what's on the screen as text: the window in front, the other open windows, the buttons, links and fields visible, and the words written there. Fast, and works with any model; use look_at_screen when you need to see the picture.",
     parameters: { type: "object", properties: {} },
   },
   open_app: {
@@ -212,6 +220,22 @@ export const HAND_TOOLS: Record<string, ToolDef> = {
     description: "Control music and volume: play_pause, next, previous, volume_up, volume_down, mute.",
     parameters: { type: "object", properties: { action: { type: "string", enum: ["play_pause", "next", "previous", "volume_up", "volume_down", "mute"] } }, required: ["action"] },
   },
+  pc_control: {
+    name: "pc_control",
+    description:
+      "Control the computer itself: volume or brightness to a level, mute, put a window left, right or on the other screen, maximise, minimise or close it, close an app, dark or light mode, Wi-Fi and Bluetooth, lock, sleep, screen off, restart, shut down, empty the bin; or read the battery, free space, network, volume.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["volume", "mute", "unmute", "brightness", "window", "close_app", "dark_mode", "light_mode", "wifi_on", "wifi_off", "bluetooth_on", "bluetooth_off", "lock", "sleep", "screen_off", "shut_down", "restart", "sign_out", "cancel_shutdown", "empty_bin", "battery", "storage", "network", "volume_level", "brightness_level"] },
+        level: { type: "number", description: "volume or brightness: 0 to 100" },
+        change: { type: "number", description: "volume or brightness: a change instead, like 10 or -10" },
+        how: { type: "string", enum: ["left", "right", "top", "bottom", "center", "maximize", "minimize", "restore", "close", "other_screen"], description: "window: what to do with it" },
+        name: { type: "string", description: "the app or window; leave out for the one in front" },
+      },
+      required: ["action"],
+    },
+  },
   point_at: {
     name: "point_at",
     description:
@@ -287,7 +311,7 @@ export const DESKTOP_TOOLS = new Set(["take_screenshot", "look_at_screen", "insp
 const RISKY_LABEL = /\b(send|post|publish|submit|reply|forward|delete|remove|discard|erase|empty|unsubscribe|share|confirm|sign out|log ?out|uninstall|pay|buy|purchase|check ?out|order|subscribe|donate|transfer|format|wipe|reset)\b/i;
 
 /** What guide mode never does: anything that clicks, types or changes things. */
-export const GUIDE_BLOCKED = new Set(["click", "click_on", "type_text", "press_keys", "scroll", "drag", "create_file", "create_folder", "move_file", "delete_file", "send_email", "send_whatsapp", "draft_email", "open_app", "open_url", "run_command", "media_control"]);
+export const GUIDE_BLOCKED = new Set(["click", "click_on", "type_text", "press_keys", "scroll", "drag", "create_file", "create_folder", "move_file", "delete_file", "send_email", "send_whatsapp", "draft_email", "open_app", "open_url", "run_command", "media_control", "pc_control"]);
 
 export const HAND_NAMES = Object.keys(HAND_TOOLS);
 
@@ -302,6 +326,8 @@ function account(cfg: AdaConfig, id?: string) {
   if (!list.length) throw new Error("no email account is connected yet (Settings → Hands → Email)");
   return list.find((m) => m.id === id || m.label.toLowerCase() === String(id ?? "").toLowerCase()) ?? list[0];
 }
+
+const num = (x: unknown) => (x === undefined || x === null || x === "" || !Number.isFinite(Number(x)) ? undefined : Number(x));
 
 export async function runHand(name: string, args: Record<string, any>, ctx: HandContext): Promise<string> {
   const cfg = ctx.config;
@@ -352,14 +378,34 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         else await launchApp(place.target);
         return `Opened ${place.label}.`;
       }
+      case "open_browser_profile": {
+        const all = browserProfiles();
+        if (!all.length) return "I couldn't find any Chrome, Edge or Brave profiles on this computer.";
+        const here = inBrowser(all, args.browser ? String(args.browser) : undefined);
+        if (!here.length) return `I couldn't find any profiles in ${args.browser}. ${listProfiles(all)}.`;
+        const want = String(args.profile ?? "").trim();
+        if (!want) return here.length === 1 ? `There is one profile: ${listProfiles(here)}.` : `You have ${here.length} profiles. ${listProfiles(here)}. Which one shall I open?`;
+        const url = args.url ? looksLikeUrl(String(args.url)) ?? "" : "";
+        const p = /^guest\b/i.test(want) ? { browser: here[0].browser, dir: "guest" as const, name: "a guest window" } : whichProfile(want, here) ?? whichProfile(want, all);
+        if (!p) return `I couldn't find a profile called "${want}". ${listProfiles(here)}.`;
+        const name = p.dir === "guest" ? p.name : called(p as BrowserProfile, here);
+        const short = shortName(p.browser);
+        if (args.always && p.dir !== "guest") return `From now on I open ${short} with your ${name} profile.`;
+        await gate(ask.open, "Open a browser profile", `${p.browser}: ${name}`);
+        await desk.stepAside();
+        await openProfile(p as BrowserProfile, url);
+        return p.dir === "guest" ? `Opened a guest window in ${p.browser}.` : `Opened ${short} with the ${name} profile.`;
+      }
       case "describe_screen": {
-        const t = await desk.screenContext(0, true);
-        return t || "I can't read the screen right now.";
+        // the windows and buttons, and the words that are written there
+        const [t, words] = await Promise.all([desk.screenContext(0, true), desk.screenText()]);
+        return [t, words && `Written on the screen, from the top:\n${words}`].filter(Boolean).join("\n") || "I can't read the screen right now.";
       }
       case "open_app": {
         const want = String(args.name ?? "").toLowerCase().trim();
         const apps = cfg.hands.apps;
-        const key = apps[want] ? want : Object.keys(apps).find((k) => k.includes(want) || want.includes(k));
+        // by name, then by how it sounds: "Spotty fly" and "Whats up" are heard now and then
+        const key = apps[want] ? want : Object.keys(apps).find((k) => k.includes(want) || (k.length > 2 && want.includes(k))) ?? (want.length > 3 ? closest(want, Object.keys(apps), (k) => k, 0.8) : null);
         if (!key) {
           // not in the list: look it up among the installed apps, and always ask before launching it
           const found = access === "folders" ? null : await findInstalledApp(want);
@@ -372,6 +418,9 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         }
         await gate(ask.open, "Open an app", key);
         await desk.stepAside();
+        // a browser with several profiles stops at "Who's using it?": go straight into the usual one
+        const usual = usualProfile(key, cfg.hands.browserProfile);
+        if (usual && (await openProfile(usual).then(() => true, () => false))) return `Opened ${shortName(usual.browser)} with your ${usual.name} profile. For another one, just say its name.`;
         await launchApp(apps[key]);
         return `Opened ${key}.`;
       }
@@ -518,8 +567,17 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         return await desk.click(args.x, args.y, args.button === "right" ? "right" : "left", !!args.double);
       case "click_on":
         return await desk.clickOn(String(args.name ?? ""));
-      case "show_numbers":
-        return await desk.showNumbers();
+      case "show_numbers": {
+        const r = await desk.showNumbers();
+        return args.ask && !/^(couldn|no )/i.test(r) ? "Which number?" : r;
+      }
+      case "pc_control": {
+        const a = args as MachineArgs;
+        const asks = MACHINE_ASKS[a.action];
+        const pilot = cfg.hands.pilot;
+        if (asks && !pilot?.dryRun && !(await ctx.approve(asks[0], asks[1], a.action === "empty_bin" ? "risky" : "normal"))) return "Okay, I left it.";
+        return await machine({ action: a.action, how: a.how, name: a.name ? String(a.name).slice(0, 80) : undefined, level: num(a.level), change: num(a.change) }, !!pilot?.dryRun);
+      }
       case "hide_numbers":
         return desk.hideNumbers();
       case "click_number": {
@@ -537,8 +595,21 @@ export async function runHand(name: string, args: Record<string, any>, ctx: Hand
         const list = await desk.listWindows();
         return list.length ? `Open now:\n${list.map((w) => `- ${w}`).join("\n")}` : "No windows are open.";
       }
-      case "switch_to_window":
-        return await desk.focusWindow(String(args.title ?? ""));
+      case "switch_to_window": {
+        const want = String(args.title ?? "").trim();
+        if (!want) return "Which window?";
+        const list = await windows().catch(() => []);
+        const [hit] = matchWindows(want, list);
+        if (hit) {
+          await desk.stepAside();
+          await bringFront(hit);
+          return `Switched to ${want}.`;
+        }
+        // not open yet: open it, if it's an app you have
+        const app = Object.keys(cfg.hands.apps).find((k) => k === want.toLowerCase());
+        if (app) return await runHand("open_app", { name: app }, ctx);
+        return await desk.focusWindow(want);
+      }
       case "clipboard": {
         if (args.action === "set") {
           await desk.setClipboard(String(args.text ?? ""));

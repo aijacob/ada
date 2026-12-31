@@ -1,0 +1,1678 @@
+spray can
+air conditioner
+airplane
+alarm clock
+alcohol
+alligator
+almond
+ambulance
+amplifier
+anklet
+antenna
+apple
+applesauce
+apricot
+apron
+aquarium
+armband
+armchair
+armoire
+artichoke
+trash can
+ashtray
+asparagus
+spray bottle
+avocado
+awning
+ax
+baboon
+baby buggy
+backpack
+handbag
+suitcase
+bagel
+bagpipe
+baguet
+ball
+ballet skirt
+balloon
+bamboo
+banana
+plaster=sticking plaster bandage
+bandage
+bandanna
+banjo
+barbell
+barrel
+barrette
+barrow
+baseball base
+baseball
+baseball bat
+baseball cap
+baseball glove
+basket
+basketball
+bat=bat animal
+bath mat
+bath towel
+bathrobe
+bathtub
+battery
+beachball
+bead
+tofu
+beanbag
+beanie
+bear
+bed
+bedpan
+bedspread
+cow
+beef=beef, food
+beer bottle
+beer can
+beetle
+bell
+bell pepper
+belt
+belt buckle
+bench
+beret
+bib
+Bible
+bicycle
+visor
+billboard
+binder
+binoculars
+bird
+birdfeeder
+birdcage
+birdhouse
+birthday cake
+birthday card
+pirate flag
+black sheep
+blackberry
+blackboard
+blanket
+blazer
+blender
+blouse
+blueberry
+board game
+boat
+bobby pin
+boiled egg
+deadbolt
+bolt
+bonnet
+book
+bookcase
+booklet
+bookmark
+boot
+bottle
+bottle opener
+bouquet
+bow=archery bow
+ribbon bow=decorative ribbon bow
+bow-tie
+bowl
+bowler hat
+bowling ball
+box
+boxing glove
+suspenders
+bracelet
+bra
+bread-bin
+bread
+bridal gown
+briefcase
+broccoli
+broom
+brownie
+brussels sprouts
+bubble gum
+bucket
+horse buggy
+bulldog
+bulldozer
+bullet train
+bulletin board
+bullhorn
+bun
+bunk bed
+buoy
+burrito
+bus=bus, vehicle
+business card
+butter
+butterfly
+button
+cab=cab, taxi
+cabinet
+locker
+cake
+calculator
+calendar
+calf
+camcorder
+camel
+camera
+camera lens
+camper=camper, vehicle
+can
+can opener
+candle
+candle holder
+candy bar
+candy cane
+walking cane
+canoe
+canteen
+cap=baseball cap
+bottle cap
+cape
+cappuccino
+car=car, automobile
+car battery
+ID card=identity card
+card=plastic card
+cardigan
+cargo ship
+carnation
+horse carriage
+carrot
+tote bag
+cart
+carton
+cash register
+casserole
+cassette
+cat
+cauliflower
+cayenne=cayenne, spice
+CD player
+celery
+phone=smartphone
+chair
+chaise longue
+chalice
+chandelier
+checkbook
+checkerboard
+cherry
+chessboard
+chicken=chicken, animal
+chickpea
+chili=chili, vegetable
+chime
+packet of crisps=potato chips
+poker chip
+chocolate bar
+chocolate cake
+chocolate milk
+chocolate mousse
+choker
+chopping board
+chopstick
+Christmas tree
+slide
+cider
+cigar box
+cigarette
+cigarette case
+clarinet
+clementine
+clip
+clipboard
+clippers=clippers, for plants
+cloak
+clock
+clock tower
+clothes hamper
+clothespin
+clutch bag
+coaster
+coat
+coat hanger
+coatrack
+rooster
+cockroach
+cocoa=cocoa, beverage
+coconut
+coffee maker
+coffee table
+coffeepot
+coin
+colander
+coleslaw
+combination lock
+pacifier
+comic book
+compass
+computer keyboard
+cone
+convertible=convertible, automobile
+sofa bed
+cooker
+cookie
+cooking utensil
+cooler=cooler, for food
+cork=cork, bottle plug
+corkboard
+corkscrew
+corn on the cob
+cornbread
+corset
+costume
+cougar
+coverall
+cowbell
+cowboy hat
+crab=crab, animal
+crabmeat
+cracker
+crate
+crayon
+cream pitcher
+crescent roll
+crib
+crock pot
+crouton
+crow
+crowbar
+crown
+crucifix
+cruise ship
+police cruiser
+crutch
+cucumber
+cufflink
+cup
+trophy cup
+cupboard
+cupcake
+hair curler
+curling iron
+curtain
+cushion
+cylinder
+cymbal
+dagger
+dalmatian
+dartboard
+date=date fruit
+deck chair
+deer
+dental floss
+desk
+detergent
+diaper
+diary
+die
+dinghy
+dining table
+tuxedo
+dish antenna
+dishrag
+dishtowel
+dishwasher
+dishwasher detergent
+dispenser
+diving board
+paper cup
+dog
+dog collar
+doll
+dollar
+dollhouse
+dolphin
+doorknob
+doormat
+doughnut
+dove
+dragonfly
+drawer
+pair of boxers=boxer shorts
+dress
+dress hat
+dress suit
+dresser
+drill
+drone
+dropper
+drum=drum, musical instrument
+duck
+duckling
+duct tape
+duffel bag
+dumbbell
+dumpster
+dustpan
+eagle
+earphone
+earring
+easel
+eclair
+eel
+egg
+egg roll
+egg yolk
+eggbeater
+eggplant
+fridge=refrigerator
+elephant
+elk
+envelope
+eraser=rubber eraser
+eyepatch
+falcon
+fan=electric fan
+faucet
+fedora
+ferret
+Ferris wheel
+ferry
+fig=fig, fruit
+fighter jet
+figurine
+file cabinet
+file=file, tool
+fire alarm
+fire engine
+fire extinguisher
+fire hose
+fireplace
+fire hydrant
+first-aid kit
+fish
+fishbowl
+fishing rod
+flag
+flagpole
+flamingo
+camera flash
+flashlight
+flip-flop=flip-flop, sandal
+flipper=flipper, footwear
+flower arrangement
+flute glass
+foal
+folding chair
+food processor
+football=football, American
+football helmet
+footstool
+fork
+forklift
+freight car
+French toast
+freshener
+frisbee
+frog
+fruit juice
+frying pan
+fudge
+funnel
+futon
+garbage
+garbage truck
+garden hose
+garlic
+gasmask
+gazelle
+gemstone
+giant panda
+gift wrap
+ginger
+giraffe
+glass=glass, drink container
+globe
+glove
+goat
+goggles
+goldfish
+golf club
+golfcart
+gondola=gondola, boat
+goose
+gorilla
+gourd
+grape
+grater
+gravy boat
+green bean
+green onion
+griddle
+grill
+grizzly
+grocery bag
+guitar
+gull
+gun
+hairbrush
+hairnet
+hairpin
+halter top
+ham
+hamburger
+hammer
+hammock
+hamper
+hamster
+hair dryer
+hand towel
+handcart
+handcuff
+handkerchief
+handsaw
+hardback book
+harmonium
+hat
+hatbox
+headband
+headboard
+headlight
+headscarf
+headset
+heater
+helicopter
+helmet
+heron
+highchair
+hippopotamus
+hockey stick
+pig
+home plate=home plate, baseball
+honey
+hook
+hookah
+hornet
+horse
+hose
+hot-air balloon
+hotplate
+hot sauce
+hourglass
+houseboat
+hummingbird
+hummus
+polar bear
+ice cream
+popsicle
+ice maker
+ice pack
+ice skate
+inhaler
+iPod
+iron=clothes iron
+ironing board
+jacket
+jam
+jar
+pair of jeans
+jeep
+jelly bean
+T-shirt
+jet plane
+jewel
+jewelry
+joystick
+jumpsuit
+kayak
+keg
+kettle
+key
+keycard
+kilt
+kimono
+kitchen sink
+kitchen table
+kite
+kitten
+kiwi fruit
+knee pad
+knife
+knitting needle
+koala
+lab coat
+ladder
+ladle
+ladybug
+lamb=lamb, animal
+lamp
+lamppost
+lampshade
+lantern
+lanyard
+laptop computer
+lasagna
+latch
+lawn mower
+legging=legging, clothing
+Lego
+lemon
+lemonade
+lettuce
+license plate
+life buoy
+life jacket
+lightbulb
+lightning rod
+lime
+limousine
+lion
+lip balm
+lizard
+log
+lollipop
+speaker=stereo speaker
+loveseat
+magazine
+magnet
+mail slot
+mailbox=mailbox, at home
+mallet
+manatee
+mandarin orange
+manhole
+map
+marker
+martini
+mashed potato
+mask
+yoga mat
+matchbox
+mattress
+measuring cup
+measuring stick
+meatball
+medicine
+melon
+microphone
+microscope
+microwave oven
+milk
+milk can
+milkshake
+minivan
+mint candy
+mirror
+mitten
+mixer=mixer, kitchen tool
+money
+computer monitor
+monkey
+motor
+motor scooter
+motorcycle
+computer mouse
+mousepad
+muffin
+mug
+mushroom
+music stool
+nailfile
+napkin
+neckerchief
+necklace
+tie=necktie
+needle
+nest
+newspaper
+newsstand
+nightshirt
+notebook
+notepad
+nutcracker
+oar
+octopus=octopus, food
+oil lamp
+olive oil
+omelet
+onion
+orange=orange, fruit
+orange juice
+ostrich
+ottoman
+oven
+overalls=overalls, clothing
+owl
+packet=packet of food
+inkpad
+paddle
+padlock
+paintbrush
+painting
+pajamas
+palette
+pan=cooking pan
+baking tray=metal baking tray
+pancake
+pantyhose
+papaya
+paper plate
+paper towel
+paperback book
+paperweight
+parachute
+parakeet
+parasail=parasail, sports
+parasol
+parchment
+parka
+parking meter
+parrot
+passenger car=passenger car, part of a train
+passenger ship
+passport
+pastry
+pea=pea, food
+peach
+peanut butter
+pear
+peeler=peeler, tool for fruit and vegetables
+pelican
+pen
+pencil
+pencil box
+pencil sharpener
+penguin
+penny=penny, coin
+pepper
+pepper mill
+perfume
+persimmon
+phonebook
+phonograph record
+piano
+pickle
+pickup truck
+pie
+pigeon
+piggy bank
+pillow
+pineapple
+pinecone
+ping-pong ball
+pinwheel
+pita=pita, bread
+pitcher=pitcher, vessel for liquid
+pitchfork
+pizza
+place mat
+plate
+platter
+playpen
+pliers
+plow=plow, farm equipment
+pocket watch
+pocketknife
+poker=poker, fire stirring tool
+polo shirt
+poncho
+pony
+pool table
+can of soda
+postbox=postbox, public
+postcard
+poster
+pot
+flowerpot
+potato
+potholder
+pottery
+pouch
+prawn
+pretzel
+printer
+projector
+propeller
+pudding
+puffer=puffer, fish
+puffin
+pug-dog
+pumpkin
+puppet
+puppy
+quesadilla
+quiche
+quilt
+rabbit
+race car
+racket
+radiator
+radio receiver
+radish
+raft
+rag doll
+raincoat
+raspberry
+rat
+razorblade
+rearview mirror
+receipt
+recliner
+record player
+remote control
+rhinoceros
+rib=rib, food
+rifle
+ring
+river boat
+road map
+robe
+rocking chair
+roller skate
+Rollerblade
+rolling pin
+router=wifi router
+rubber band
+runner=runner, carpet
+plastic bag
+saddle=saddle, on an animal
+safety pin
+sail
+salad
+salad plate
+salami
+salmon=salmon, fish
+salsa
+saltshaker
+sandal=sandal, type of shoe
+sandwich
+satchel
+saucepan
+saucer
+sausage
+sawhorse
+saxophone
+scale=scale, measuring instrument
+scarecrow
+scarf
+school bus
+scissors
+scoreboard
+scraper
+screwdriver
+scrubbing brush
+sculpture
+seabird
+seahorse
+seaplane
+seashell
+sewing machine
+shampoo
+shark
+Sharpie
+shaver=shaver, electric
+shaving cream
+shawl
+sheep
+shield
+shirt
+shoe
+shopping bag
+shopping cart
+short pants
+shot glass
+shoulder bag
+shovel
+shower head
+shower cap
+shower curtain
+shredder=shredder, for paper
+signboard
+silo
+sink
+skateboard
+skewer
+ski
+ski boot
+ski parka
+ski pole
+skirt
+sled
+sleeping bag
+sling=sling, bandage
+slipper=slipper, footwear
+smoothie
+snake
+snowboard
+snowman
+snowmobile
+soap
+soccer ball
+sock
+sofa
+softball
+solar array
+sombrero
+soup
+soup bowl
+soupspoon
+sour cream
+soya milk
+space shuttle
+sparkler=sparkler, fireworks
+spatula
+spectacles
+spider
+crawfish
+sponge
+spoon
+sportswear
+spotlight
+squid=squid, food
+squirrel
+stagecoach
+stapler=stapler, stapling machine
+starfish
+statue=statue, sculpture
+steak=steak, food
+steak knife
+steering wheel
+stepladder
+step stool
+stereo=stereo, sound system
+stew
+stool
+stop sign
+brake light
+stove
+strainer
+straw=straw, for drinking
+strawberry
+street sign
+streetlight
+stylus
+sugar bowl
+suit=suit, clothing
+sunflower
+sunglasses
+sunhat
+surfboard
+sushi
+mop
+sweat pants
+sweatband
+sweater
+sweatshirt
+sweet potato
+swimsuit
+sword
+syringe
+Tabasco sauce
+table-tennis table
+table
+table lamp
+tablecloth
+taco
+tag
+taillight
+tambourine
+army tank
+tank top=tank top, clothing
+tape=tape, sticky cloth or paper
+tape measure
+tapestry
+tarp
+tassel
+tea bag
+teacup
+teakettle
+teapot
+teddy bear
+telephone
+telephone booth
+telephone pole
+telephoto lens
+television camera
+television set
+tennis ball
+tennis racket
+tequila
+thermometer
+thermos bottle
+thermostat
+thimble
+thread
+thumbtack
+tiara
+tiger
+tights=tights, clothing
+timer
+tinfoil
+tissue paper
+toast=toast, food
+toaster
+toaster oven
+toilet
+toilet tissue
+tomato
+tongs
+toolbox
+toothbrush
+toothpaste
+toothpick
+cover
+tortilla
+tow truck
+towel
+towel rack
+toy
+tractor=tractor, farm equipment
+traffic light
+dirt bike
+trailer truck
+train=train, railroad vehicle
+trampoline
+tray
+trench coat
+triangle=triangle, musical instrument
+tricycle
+tripod
+trousers
+truck
+truffle=truffle, chocolate
+turban
+turkey=turkey, food
+turnip
+turtle
+turtleneck=turtleneck, clothing
+typewriter
+umbrella
+underwear
+unicycle
+urinal
+vacuum cleaner
+vase
+vending machine
+vest
+videotape
+vinegar
+violin
+vodka
+volleyball
+vulture
+waffle
+waffle iron
+wagon
+walking stick
+wall clock
+wall socket
+wallet
+walrus
+wardrobe
+washbasin
+automatic washer
+watch
+water bottle
+water cooler
+water faucet
+water jug
+water gun
+water tower
+watering can
+watermelon
+weathervane
+webcam
+wedding cake
+wedding ring
+wheel
+wheelchair
+whistle
+wig
+wind chime
+windmill
+window box=window box, for plants
+windshield wiper
+wine bottle
+wineglass
+blinder=blinder, for horses
+wok
+wolf
+wooden spoon
+wreath
+wrench
+wristband
+wristlet
+yacht
+yogurt
+zebra
+zucchini
+power bank
+phone charger
+USB cable
+charging cable
+USB stick=USB flash drive
+earbuds=wireless earbuds
+earbuds case=wireless earbuds charging case
+smartwatch
+tablet=tablet computer
+e-reader
+gaming controller=game controller
+gaming mouse
+mechanical keyboard
+laptop charger
+laptop stand
+docking station
+external hard drive
+memory card=SD memory card
+SIM card
+computer case=desktop computer tower
+graphics card
+circuit board=electronic circuit board
+Raspberry Pi=small single-board computer
+robot
+robot arm
+3D printer
+VR headset
+smart speaker
+ring light
+phone case
+phone stand
+stylus pen
+drawing tablet
+desk organiser
+sticky notes
+highlighter
+ballpoint pen
+fountain pen
+marker pen
+whiteboard
+glue stick
+sticky tape=roll of adhesive tape
+tape dispenser
+paper clip
+binder clip
+push pin
+rubber stamp
+letter
+parcel=cardboard parcel
+cardboard box
+folder=paper folder
+bank card=credit card
+passport photo
+ID badge
+banknote=paper money
+coins
+purse
+key fob=car key fob
+bunch of keys
+office chair
+gaming chair
+monitor arm
+projector screen
+extension lead=power strip
+light switch
+light bulb
+LED strip
+battery pack
+AA battery=AA batteries
+air conditioner remote
+TV box=television set-top box
+game console
+handheld game console
+action camera
+security camera
+studio microphone
+headphones=over-ear headphones
+guitar pedal
+MIDI keyboard
+vinyl record
+CD=compact disc
+cassette tape
+coffee mug
+cup of coffee
+cup of tea
+espresso
+iced coffee
+teabag
+tea cup
+glass of water
+plastic bottle=plastic water bottle
+thermos flask
+sports bottle
+baby bottle
+wine glass
+glass of wine
+glass of beer
+soft drink can
+juice box
+carton of milk
+carton of juice
+protein shaker
+air fryer
+rice cooker
+pressure cooker
+electric kettle
+coffee machine
+French press
+coffee grinder
+moka pot
+microwave
+hob=stove top
+washing-up liquid=bottle of dish soap
+oven glove
+chef's knife
+bread knife
+butter knife
+whisk
+measuring spoons
+kitchen scales
+mixing bowl
+lunch box
+food container=plastic food container
+cling film
+foil=roll of aluminium foil
+kitchen roll=roll of paper towel
+tin can=can of food
+jar of jam
+jar of honey
+bottle of ketchup
+bottle of olive oil
+bottle of hot sauce
+salt shaker
+pepper grinder
+spice jar
+bag of rice
+bag of flour
+bag of sugar
+box of cereal
+packet of biscuits=packet of cookies
+packet of sweets=bag of candy
+chewing gum
+ice cube tray
+garlic press
+cake tin
+tea towel
+bin bag=trash bag
+recycling bin
+burger
+cheeseburger
+pizza slice=slice of pizza
+fried chicken
+roast chicken
+kebab
+shawarma
+falafel
+biryani
+curry
+dal=lentil dal
+naan bread
+chapati
+samosa
+dosa
+idli
+noodles=bowl of noodles
+ramen
+dumplings
+spring rolls
+fried rice
+pasta=plate of pasta
+spaghetti
+lasagne
+omelette
+fried egg
+scrambled eggs
+pancakes
+waffles
+croissant
+baguette
+loaf of bread
+slice of bread=slice of toast
+cheese=block of cheese
+yoghurt=pot of yoghurt
+apple pie
+chocolate
+crisps=potato chips
+popcorn
+peanuts
+cashew nuts
+almonds
+walnuts
+pistachios
+raisins
+dates=dates fruit
+green apple
+grapefruit
+plum
+cherries
+strawberries
+blueberries
+raspberries
+blackberries
+grapes
+mango
+kiwi=kiwi fruit
+pomegranate
+chilli=chilli pepper
+cabbage
+spinach
+mushrooms
+corn
+peas
+green beans
+aubergine=eggplant
+courgette=zucchini
+beetroot
+okra
+lemon slice
+mint leaves
+basil
+coriander=coriander leaves
+raw meat
+minced meat
+bacon
+sausages
+prawns
+lobster
+chickpeas
+lentils
+rice=bowl of rice
+oats=bowl of oats
+electric toothbrush
+mouthwash
+bar of soap
+liquid soap=liquid soap dispenser
+hand sanitiser=bottle of hand sanitizer
+conditioner=bottle of hair conditioner
+shower gel
+deodorant
+razor
+electric shaver
+shaving foam
+comb
+hair straightener
+hair clip
+hair tie
+scrunchie
+nail clippers
+nail polish
+tweezers
+cotton buds
+cotton pads
+make-up brush
+lipstick
+mascara
+foundation=make-up foundation
+eyeshadow palette
+face cream=jar of face cream
+sun cream=bottle of sunscreen
+moisturiser
+face mask
+tissue box
+toilet roll
+tap
+bathroom scales
+pill
+pill bottle
+blister pack=blister pack of pills
+pill organiser
+bottle of medicine
+blood pressure monitor
+glucose meter=blood glucose meter
+first aid kit
+crutches
+hearing aid
+contact lens case
+reading glasses
+glasses case
+stethoscope
+jumper=knitted sweater
+hoodie
+leather jacket
+denim jacket
+puffer jacket
+waistcoat
+jeans
+shorts
+leggings
+tracksuit
+pyjamas
+dressing gown
+bikini
+swimming trunks
+socks
+pair of socks
+trainers=sneakers
+running shoes
+football boots
+high heels
+sandals
+flip-flops
+slippers
+boots
+leather shoes
+sun hat
+bicycle helmet
+motorcycle helmet
+hard hat
+gloves
+mittens
+bow tie
+glasses=pair of eyeglasses
+swimming goggles
+wristwatch
+earrings
+pendant
+brooch
+rucksack
+gym bag
+paper bag
+abaya
+hijab
+kandura=white thobe robe
+keffiyeh
+sari
+kurta
+bean bag=bean bag chair
+bar stool
+bedside table
+bookshelf
+chest of drawers
+duvet
+picture frame
+floor lamp
+scented candle
+incense=incense sticks
+vase of flowers
+house plant
+potted plant
+cactus
+succulent
+bonsai tree
+rug
+carpet
+blinds=window blinds
+door
+window
+door handle
+staircase
+robot vacuum
+washing machine
+tumble dryer
+laundry basket
+clothes hanger
+clothes peg
+washing powder
+bleach=bottle of bleach
+air freshener
+smoke alarm
+fuse box
+doorbell
+letterbox
+house number
+chess board
+chess piece
+playing cards
+dice
+jigsaw puzzle
+Rubik's cube
+soft toy
+action figure
+toy car
+toy train
+building blocks
+Lego brick
+gift box=wrapped gift
+gift bag
+bauble=Christmas bauble
+prayer mat
+prayer beads
+Quran
+lighter
+box of matches
+pack of cigarettes
+vape=electronic cigarette vape
+shisha=hookah
+spanner
+adjustable spanner
+Allen key=hex key
+wire cutters
+saw
+hacksaw
+power drill
+drill bit
+spirit level
+utility knife
+wire stripper
+soldering iron
+multimeter
+screw
+nail
+nut and bolt
+washer=metal washer
+cable tie
+electrical tape
+super glue
+paint tin
+paint roller
+sandpaper
+work gloves
+torch=flashlight
+head torch
+rope
+chain
+padlock and key
+spade
+garden fork
+rake
+lawnmower
+wheelbarrow
+secateurs=garden pruning shears
+plant pot
+seeds=packet of seeds
+barbecue
+tent
+camping stove
+penknife=pocket knife
+axe
+bicycle pump
+bicycle lock
+scooter
+electric scooter
+roller skates
+sports car
+van
+lorry
+taxi
+police car
+tram
+metro train
+aeroplane
+sailing boat
+ship
+jet ski
+tyre
+car seat
+baby car seat
+number plate
+road sign
+traffic cone
+petrol pump
+electric car charger
+lamp post
+bin
+fountain
+bridge
+tower
+skyscraper
+mosque
+church
+temple
+castle
+house
+block of flats
+shop front
+market stall
+beach
+sea
+desert
+sand dune
+mountain
+forest
+waterfall
+river
+lake
+field
+garden
+park
+swimming pool
+sunset
+night sky
+clouds
+rainbow
+snow
+moon
+rugby ball
+badminton racket
+shuttlecock
+table tennis bat
+golf ball
+cricket bat
+cricket ball
+boxing gloves
+kettlebell
+resistance band
+skipping rope
+exercise ball
+treadmill
+exercise bike
+medal
+trophy
+acoustic guitar
+electric guitar
+bass guitar
+ukulele
+cello
+keyboard=electronic piano keyboard
+drum kit
+drumsticks
+flute
+trumpet
+harmonica
+tabla
+oud
+sitar
+guitar pick
+golden retriever
+Labrador
+German shepherd
+husky
+poodle
+pug
+beagle
+chihuahua
+corgi
+dachshund
+Shih Tzu
+Persian cat
+Siamese cat
+ginger cat
+black cat
+tabby cat
+guinea pig
+mouse=mouse animal
+hedgehog
+fox
+leopard
+cheetah
+hippo
+rhino
+chimpanzee
+kangaroo
+panda
+donkey
+swan
+sparrow
+budgie=budgerigar
+peacock
+seagull
+gecko
+tortoise
+crocodile
+tropical fish
+whale
+jellyfish
+moth
+bee
+wasp
+ant
+fly=housefly
+mosquito
+ladybird
+grasshopper
+snail
+worm=earthworm
+rose
+tulip
+daisy
+lily
+orchid
+lavender
+daffodil
+hibiscus
+jasmine flowers
+bougainvillea
+lotus flower
+dandelion
+bouquet of flowers
+aloe vera
+snake plant
+monstera
+fern
+ivy
+palm tree
+olive tree
+oak tree
+pine tree
+leaf
+autumn leaf
+grass
+moss
+mushroom growing wild
+person
+hand
+hand holding nothing=empty hand
+face
+group of people
+baby
+child
+crowd of people
+tattoo
+beard
+comic
+menu=restaurant menu
+invoice
+ticket=paper ticket
+boarding pass
+driving licence
+handwritten note
+printed document
+QR code
+barcode
+graph=chart or graph
+spreadsheet=spreadsheet on a screen
+web page=web page on a screen
+computer code=source code on a screen
+chat=chat messages on a phone screen
+video call
+video game=video game on a screen
+photograph=printed photograph
+drawing
+child's drawing
+cartoon
+logo
+sign=sign with text
+price tag
+label
+stamp
+bank statement
+cheque
+certificate

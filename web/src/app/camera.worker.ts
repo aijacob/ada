@@ -66,6 +66,9 @@ async function openBody() {
   }
 }
 
+/** her hand is the mouse: every picture is looked at for the hand first, and its points go back too */
+let points = false;
+
 let tick = 0,
   handSeen = -1e9,
   faceSeen = -1e9;
@@ -78,7 +81,7 @@ function look(img: ImageBitmap, at: number): SeenFrame {
   const ratio = img.width / img.height;
   // hands need the most pictures when one is up, faces otherwise: never everything every time
   const handUp = at - handSeen < 1200;
-  if (handUp || tick % 2 === 0) {
+  if (points || handUp || tick % 2 === 0) {
     const r = hands!.recognizeForVideo(img, at);
     lastHands = r.landmarks.map((pts, i) => {
       const xs = pts.map((p) => p.x),
@@ -91,11 +94,12 @@ function look(img: ImageBitmap, at: number): SeenFrame {
         size: Math.max((Math.max(...xs) - Math.min(...xs)) * ratio, Math.max(...ys) - Math.min(...ys)),
         gesture: g?.categoryName,
         score: g?.score,
+        ...(points ? { pts: pts.flatMap((p) => [1 - p.x, p.y, p.z]), world: (r.worldLandmarks[i] ?? []).flatMap((p) => [-p.x, p.y, p.z]) } : {}),
       };
     });
     if (lastHands.length) handSeen = at;
   }
-  if (!handUp || tick % 3 === 0) {
+  if (points && handUp ? tick % 8 === 0 : !handUp || tick % 3 === 0) {
     const r = face!.detectForVideo(img, at);
     const pts = r.faceLandmarks[0];
     if (pts) {
@@ -135,6 +139,8 @@ self.onmessage = async (e: MessageEvent) => {
     } catch (err) {
       postMessage({ type: "failed", error: String((err as Error)?.message ?? err) });
     }
+  } else if (m.type === "points") {
+    points = !!m.on;
   } else if (m.type === "picture") {
     const img = m.img as ImageBitmap;
     const t0 = performance.now();

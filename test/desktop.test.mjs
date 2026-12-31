@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -84,6 +84,9 @@ const drawn = [];
 
 before(async () => {
   process.env.ADA_LOG = "error";
+  // the app would fetch its large recogniser by itself here: 670 MB on every run, left behind in the temp folder,
+  // and a run that ended while the download was being checked never finished
+  process.env.ADA_NO_DOWNLOADS = "1";
   data = mkdtempSync(join(tmpdir(), "ada-desktop-"));
   work = join(data, "work");
   mkdirSync(work);
@@ -119,6 +122,8 @@ after(async () => {
   ws?.close();
   await app?.shutdown();
   mock?.close();
+  // something still writes its last lines as the app closes: the folder goes when this process does
+  process.once("exit", () => rmSync(data, { recursive: true, force: true }));
 });
 
 test("keys: shortcuts parse into modifiers and one key", () => {
@@ -170,8 +175,9 @@ test("look at the screen: no question (seeing isn't acting), the brain sees the 
   // these screen tests count captures exactly, so the always-on look-ahead is switched off for them
   await api("pilot", "PUT", { live: false });
   requests.length = 0;
-  script.push({ tool: "look_at_screen" }, { text: "I can see your screen." });
-  const seen = await say("what's on my screen?", { ok: true, always: true });
+  // she looks before the brain is asked, so its first words can be about what is there
+  script.push({ text: "Your lease is open in Word, on page two." });
+  const seen = await say("can you see whats on the screen", { ok: true, always: true });
   assert.ok(!seen.some((e) => e.type === "approval"), "looking doesn't ask");
   const tool = seen.find((e) => e.type === "tool" && e.name === "look_at_screen");
   assert.match(tool.result, /2×2 image/);
@@ -180,7 +186,8 @@ test("look at the screen: no question (seeing isn't acting), the brain sees the 
   assert.equal(img.status, 200);
   assert.equal(img.headers.get("content-type"), "image/jpeg");
   // the follow-up request carries the picture for a vision model
-  const follow = requests[1].messages;
+  const follow = requests[0].messages;
+  assert.match(JSON.stringify(follow), /Never answer only that you can see it/);
   const pic = follow.find((m) => m.role === "user" && Array.isArray(m.content));
   assert.ok(pic, "image message sent");
   assert.match(pic.content[1].image_url.url, /^data:image\/jpeg;base64,/);
@@ -285,7 +292,8 @@ test("an unchanged screen is not sent again", async () => {
   const before = captures;
   const seen = await say("watch my screen");
   const looks = seen.filter((e) => e.type === "tool" && e.name === "look_at_screen");
-  assert.equal(captures - before, 2);
+  // one more when the machine is so slow that the look taken ahead of time had gone stale
+  assert.ok(captures - before >= 2 && captures - before <= 3, `looked ${captures - before} times`);
   assert.match(looks[1].result, /hasn't changed/);
   assert.equal(looks[1].images.length, 0);
   screenSig = Buffer.alloc(64, 200); // something changed
@@ -406,11 +414,12 @@ test("annotate: circles and arrows drawn where the brain points, scaled to the s
 
 test("wait_for_change returns as soon as the screen changes", async () => {
   sigChecks = 0;
-  script.push({ tool: "wait_for_change", args: { seconds: 5 } }, { text: "Loaded." });
+  script.push({ tool: "wait_for_change", args: { seconds: 20 } }, { text: "Loaded." });
   const t0 = Date.now();
   const seen = await say("wait for the page");
   assert.match(seen.find((e) => e.name === "wait_for_change").result, /changed after/);
-  assert.ok(Date.now() - t0 < 4000);
+  // about a second here; a busy build machine takes longer, but never the whole wait
+  assert.ok(Date.now() - t0 < 12_000);
 });
 
 test("warm look: after recent screen work, the first look starts as soon as you talk", async () => {

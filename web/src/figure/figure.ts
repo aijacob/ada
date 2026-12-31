@@ -398,11 +398,15 @@ export class LightFigure extends THREE.Group {
     return this.summoned && this.born < 4.5;
   }
 
+  /** whoever else wants to know what she is told to do (the painted ADA) */
+  tell?: (what: "state" | "mood" | "gesture" | "look" | "talk", value: string | number) => void;
   setState(s: FigureState) {
+    this.tell?.("state", s);
     this.state = s;
   }
 
   setMood(m: string, holdSeconds = 12) {
+    this.tell?.("mood", m);
     if (m in MOODS) {
       this.mood = m as Mood;
       this.moodUntil = performance.now() / 1000 + holdSeconds;
@@ -410,11 +414,13 @@ export class LightFigure extends THREE.Group {
   }
 
   doGesture(kind: string) {
+    this.tell?.("gesture", kind);
     this.gesture = { kind, t: 0 };
   }
 
   /** Look somewhere. yaw/pitch in radians; positive yaw = the figure's left (screen right). */
   look(where: string | { yaw: number; pitch: number }, holdSeconds = 4) {
+    if (typeof where === "string") this.tell?.("look", where);
     const map: Record<string, { yaw: number; pitch: number }> = {
       left: { yaw: -0.26, pitch: 0 },
       right: { yaw: 0.26, pitch: 0 },
@@ -445,6 +451,7 @@ export class LightFigure extends THREE.Group {
   }
 
   setTalk(level: number) {
+    this.tell?.("talk", level);
     this.talkTarget = Math.max(0, Math.min(1, level));
   }
 

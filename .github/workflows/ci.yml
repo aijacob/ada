@@ -22,6 +22,8 @@ jobs:
           - os: macos-latest
             node: 20
     runs-on: ${{ matrix.os }}
+    # a run takes two minutes; one that hangs must not sit there for six hours
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

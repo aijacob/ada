@@ -32,7 +32,8 @@
     "voice": "bm_george",
     "rate": 1.0,
     "pitch": 0.9,
-    "fallback": "Daniel|Guy|Google UK English Male|Male"
+    "fallback": "Daniel|Guy|Google UK English Male|Male",
+    "manner": "steady"
   },
   "appearance": {
     "build": "masculine",

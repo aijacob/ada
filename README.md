@@ -7,12 +7,12 @@
 
 <p align="center"><b>Adaptive Digital Ally</b><br>
 Companions made of light that think, remember and get things done on your computer.<br>
-Many characters, one cortex, long-term memory, a knowledge base, work that runs on its own, open models with automatic backups, and a desktop app that opens full screen.</p>
+Someone to talk to, a mind that learns from you, a team of specialists, your whole computer by voice, your home, the news of the world, and a desktop app where she lives above your taskbar with her cat, next to Mint and a corgi.</p>
 
 <p align="center">
 <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-9B5CFF?style=flat-square&labelColor=140A24"></a>
 <img alt="Node 20+" src="https://img.shields.io/badge/node-20%2B-9B5CFF?style=flat-square&labelColor=140A24">
-<img alt="Tests" src="https://img.shields.io/badge/tests-194%20passing-9B5CFF?style=flat-square&labelColor=140A24">
+<img alt="Tests" src="https://img.shields.io/badge/tests-249%20passing-9B5CFF?style=flat-square&labelColor=140A24">
 <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline%20too-FFB347?style=flat-square&labelColor=140A24">
 <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-FFB347?style=flat-square&labelColor=140A24">
 </p>
@@ -41,7 +41,7 @@ npm start            # opens http://localhost:4317
 ADA works straight away with her built-in offline brain. For real conversation, do any one of these:
 
 - install [Ollama](https://ollama.com) and run `ollama pull qwen2.5:7b` (free, private, on your PC)
-- paste a free [Groq](https://console.groq.com) or [OpenRouter](https://openrouter.ai) key in **Settings → Brains**
+- paste a free [Google Gemini](https://aistudio.google.com/apikey) key in **Settings → Brains** (no card; Google may use free-plan text to improve its products), or one from [OpenRouter](https://openrouter.ai)
 - load an open model into the window itself in **Settings → Brains → Model in this window** (no install, no key)
 
 ### Desktop app for Windows and Mac
@@ -69,7 +69,7 @@ Every `v*` tag builds both on GitHub Actions and attaches them to the release, a
 
 Each step saves as you go and can be skipped. You can run it again from Settings › About.
 
-**Works out of the box.** The installer carries ADA's speech recognisers (Moonshine base for English, which reads only as much audio as you spoke and understands a short command in a fraction of a second; Whisper base for other languages) and her natural voice (Kokoro), so she listens and talks offline from the first launch, with nothing to download and no key. On first launch she also sets up her local brain by herself: she installs [Ollama](https://ollama.com) for your user only (the installer's signature is checked first; no admin prompt) and gets a model that suits your computer (Qwen3 30B-A3B with a 16 GB graphics card, Qwen3 4B on a CPU, a 1.5B model on a PC with under 7 GB of memory). A small card shows the progress. Switch it off with `brain.autoSetup` in Settings. On Linux she starts Ollama if it's installed and otherwise shows the one command to install it. Until a brain is ready, clear requests like "open Chrome", "take a screenshot" or "next song" still work, because they run without a model.
+**Works out of the box.** The installer carries ADA's speech recognisers (Moonshine base for English, which reads only as much audio as you spoke and understands a short command in a fraction of a second; Whisper base for other languages) and her natural voice (Kokoro), so she listens and talks offline from the first launch, with nothing to download and no key. On first launch she also sets up her local brain by herself: she installs [Ollama](https://ollama.com) for your user only (the installer's signature is checked first; no admin prompt) and gets a model that suits your computer (Qwen3 30B-A3B with a 16 GB graphics card, Qwen3 4B on a CPU, a 1.5B model on a PC with under 7 GB of memory). With 24 GB of memory or more she also gets a second, stronger model (Qwen3.5 9B) that takes over for jobs with several steps, while the quick one goes on answering talk. A small card shows the progress. Switch it off with `brain.autoSetup` in Settings. On Linux she starts Ollama if it's installed and otherwise shows the one command to install it. Until a brain is ready, clear requests like "open Chrome", "take a screenshot" or "next song" still work, because they run without a model.
 
 The desktop app opens full screen, lives in the system tray and starts with your computer (switch that off in the tray menu). After sign-in it waits quietly in the tray, listening; say her name and she appears as a small figure in the corner of the screen.
 
@@ -91,6 +91,79 @@ The desktop app opens full screen, lives in the system tray and starts with your
 | <img src="docs/screenshots/brains.webp" alt="Settings listing the brain chain: Ollama, LM Studio, Groq, OpenRouter and more, each with a key, model and test button"> | <img src="docs/screenshots/approval.webp" alt="An approval card: WhatsApp Gautham Krishna, I am running 10 minutes late, with Yes and No buttons"> |
 | **Work that runs on its own** | **The console** |
 | <img src="docs/screenshots/automations.webp" alt="Automations panel with scheduled tasks and long-running loops"> | <img src="docs/screenshots/console.webp" alt="Console panel with brain health, tools, MCP servers and the audit trail"> |
+
+## They live on your desktop
+
+<p align="center"><img src="docs/screenshots/desktop.webp" width="900" alt="ADA, a young woman with long dark curls and a black leather jacket, stands on the taskbar beside her violet beanbag and her orange cat, waves, and says in a speech bubble: Your lease summary looks done. Shall I send it?"></p>
+
+While her full window is away, ADA and her cat live just above your taskbar, or Mint and Waffle the corgi do: one of them at a time, whichever you like. She walks about, plays and rests; clicks go through everywhere except on her.
+
+- **Mint** is the second one: a black hoodie, gold-rimmed glasses, a short cut, a dry sense of humour and a whole dance of her own, fourteen seconds long, measured from a film of a dancer in space and seen from the front, the side and the back as she turns. "Mint, dance." She has a voice and a character too, so you can talk to her.
+- **A place of their own.** A beanbag each, for when nobody needs them. They play on a games console, read, draw, work on a laptop, play the ukulele, listen to music, have a coffee, or stroke the cat. Change its colour, or give them something to do.
+- **Pick anything up.** ADA, Mint, the cat, the corgi and the beanbag can all be dragged anywhere, also to another screen. Let go while moving and they fly a little. Drop her over the beanbag and she sits down in it, drop the pet there and it curls up, carry the beanbag and whoever is in it comes along. Run the mouse back and forth over her and it tickles; shake her and she gets dizzy; Ctrl and the wheel change her size.
+- **A real face.** Fifteen painted expressions each, on one net of 468 points, so one melts into the next instead of replacing it: brows, lids and mouth each go their own way. How a face arrives is taken from real people: footage of people smiling, laughing, being startled, frowning, thinking and talking was measured frame by frame, and her smile builds, wavers and holds as theirs did, the eyes narrow after the mouth, the head goes along, and blinks fall where theirs fell. Lids come down over real eyes with their lashes on, and the eyes jump and rest the way eyes do. Her voice model tells her how long it holds each sound, so lips close on *m*, *b* and *p* when you hear them, and sad words don't come out of a grin.
+- **Two characters, one at a time.** ADA is straight business: few words, the answer first, her laptop, phone and books when nothing is asked of her. Mint is the fun one: jokes, games, music, a dance out of the blue. Only one of them is on the desktop at a time, and whoever is there is who answers, in her own manner and voice. "Bring Mint", "switch to Mint", "bring ADA back" or "back to work" swap them, as do the right-click menu and Look.
+- **They are bodies in space.** ADA and Mint are 3D models with skeletons, built from their own character sheets. They turn through every angle, an arm that comes toward you comes toward you, a knee goes forward when it bends, and every finger has its own joints. The face is the model's own and moves as a face does: lids slide down over real eyes, lips part over teeth and a tongue, brows, cheeks and jaw each pull by themselves, from any side, with fifteen expressions, blinks and speech. Nothing is painted on top. They are lit as in an animated film, with a warm lamp, a cool sky, light that glows through skin, and a thin rim along hair and jacket. On a computer without a working graphics chip, or where a model can't be loaded, they are drawn from their paintings instead.
+- **They move as real people did.** Standing about, shifting their weight, talking with their hands, waving, shrugging, laughing, clapping, stretching, dancing: each of these is somebody who was recorded doing it, by motion capture or on film, measured joint by joint and put on each figure's own build. Every bone keeps its length, a foot that stands stays where it is and the body moves over it, and one recording fades into the next so that nobody ever starts over. Every recording is kept at a full 30 frames a second, an arm picks one way round and keeps to it, a turn from one view of her to the next goes through edge-on, and nothing, body or face, starts or stops in a single frame. Where only the upper body was filmed, the face that went with it comes along. The walk keeps to the hip, knee and ankle angles measured in people. Shoulders are one piece of cloth from the chest into the sleeve.
+- **Hands with fingers.** Sixteen joints in each, bent and lit fresh for every picture. A resting hand gives at the wrist and curls with its own weight. She points, counts, makes a peace sign, gives you a thumbs up, taps her phone, types, presses the buttons of her games console and strums the ukulele, and her fingers trail a little when her arm swings. Give the camera a thumbs up or a peace sign and she makes it back.
+- **She looks after you.** A glass of water, a proper break, eyes off the screen, bed. She counts the time you're really at the computer, waits while you're in a call or have something full screen, and shows it herself: "Stretch with me" and she does.
+- **They notice.** With the camera on they keep their eyes on you and come over to your side of the screen. Hold up a mug and ask what it is, and one of them takes out a mug as well; the same for a phone, a book, a laptop, headphones and more.
+- **Play with them.** Point at them and they look at you; pick them up and put them down anywhere, also on another screen; stroke the cat or the corgi; move the mouse quickly along the floor and they chase it. Double-click for ADA's window, right-click for the rest.
+- **Say it**: "wave", "dance", "Mint, dance", "tell Mint to wave", "play with the corgi", "go to your beanbag", "play your game", "read your book", "play the ukulele", "take a nap", "come here", "play with your cat", "make a scared face", "wink at me", "give me a thumbs up", "wiggle your fingers".
+- **Or use your own drawings**: a folder of PNG frames, Shimeji-style packs included.
+
+### Face to face
+
+<p align="center"><img src="docs/screenshots/face-to-face.webp" width="900" alt="Face to face: ADA in a wine red jacket at dusk, a large clock on the left, and on the right the Customise panel with clothes, places and voices. Below: Mint in a teal hoodie before a city at night, ADA close up at sunrise, and Mint whole, in a rust-coloured hoodie, before mountains"></p>
+
+"Ada, let's talk face to face", or the smile button at the top: ADA or Mint fills the window and you talk as if she sat across from you.
+
+- **Body, Portrait or Close**, by button, by the mouse wheel or by "come closer" and "step back". The camera sways a little, as if somebody held it.
+- **Her clothes** in eight colours ("wear the green one", "back to your usual clothes"); she keeps them on on the desktop, and knows what she has on.
+- **A place behind her** that follows the time of day, or a studio, a sunrise, dusk, mountains, a city at night. A clock with the day. Controls that fade when the mouse rests.
+- **"Take a selfie"** saves the picture in Downloads.
+- **Touch her** hair, cheek, shoulder or hand and she notices, and for a few minutes she knows about it when you talk. That is kept nowhere.
+
+<p align="center"><img src="docs/screenshots/figures.webp" width="900" alt="The two 3D figures, each from the front, turned a little, from the side and from the back: ADA above, Mint below"></p>
+<p align="center"><img src="docs/screenshots/desktop-mint.webp" width="900" alt="Mint, in a black hoodie and gold-rimmed glasses, stands beside her teal beanbag with Waffle the corgi, waves, and says: Hey hey! Weekend list looks good. Up for a dance?"></p>
+<p align="center"><img src="docs/screenshots/expressions.webp" width="900" alt="ADA's fifteen expressions: smiling, grinning, content with her eyes closed, winking, surprised, laughing, sad, angry, skeptical, sleepy, confused, excited, disgusted, scared and smug"></p>
+<p align="center"><img src="docs/screenshots/expressions-mint.webp" width="900" alt="Mint's fifteen expressions, with her glasses on: smiling, grinning, content with her eyes closed, winking, surprised, laughing, sad, angry, skeptical, sleepy, confused, excited, disgusted, scared and smug"></p>
+
+## A mind that learns
+
+<p align="center"><img src="docs/screenshots/mind.webp" width="900" alt="The Mind panel: searching every chat by meaning, the skill library with 57 skills, and a team job split between a researcher, an analyst and a critic"></p>
+
+- **She remembers everything, and finds it by meaning.** Every conversation with her, and every chat you bring in. Ask for your data in ChatGPT, Claude, Gemini, WhatsApp, Telegram or Discord, drop the file into **Mind**, and ask "what did I say about the boiler?". A small language model on your computer ([BGE](https://huggingface.co/BAAI/bge-small-en-v1.5), 34 MB) understands what words mean, so the exact ones don't matter.
+- **She learns from you.** A transformer network of 1.5 million numbers, written for ADA with no machine-learning library behind it, studies what you ask for, what helped and what you liked, while the computer is idle. A new version is kept only if it does better on things it was never shown; you see the score before and after. It decides which ability and which memories to put in front of the brain. The brain still writes the answers.
+- **A skill library.** Fifty-seven tested ways of doing things: a hard message, a contract, a trip, a slow computer, a weekly review. She picks the right one herself. "Make a skill out of what we just did" adds yours, and a GitHub link brings in others in the common `SKILL.md` form.
+- **A team of specialists.** "Put the team on finding us a flat": the job is split between a few of twenty-seven specialists, done side by side, questioned, and comes back as one answer. Add more from an open collection of roles on Hugging Face or from GitHub; those can look things up and touch nothing.
+- **She checks her own work.** Every answer is looked over on your computer: did she do what she said, do the numbers come from what she read, how quick was she. A mistake that keeps coming back becomes a reminder to herself, dropped again if it doesn't help. Pages and mails that try to give her orders lose their teeth before a brain reads them. **Practice** puts any brain through eighteen made-up conversations and shows what it gets right.
+
+Everything here stays on your computer. Moments that were hard for you are never learned from.
+
+## Someone to talk to
+
+<p align="center"><img src="docs/screenshots/companion.webp" width="900" alt="Left: ADA answers somebody whose boss presented their idea as his own: That's not okay. You earned better than that. Right: slow breathing with a circle of light that says Out"></p>
+
+Say it however it comes: "work was awful", "I just need to vent", "tell me honestly, is this a bad idea?". She listens first, asks one thing at a time, and says it when she thinks you're wrong. Ask her to agree that Sydney is the capital of Australia and she won't.
+
+- **Things she can do with you**: slow breathing, grounding, a worry that won't let go, a hard conversation, a bad night, a mood log, a journal, and the questionnaires doctors use for low mood and anxiety (screening, not a diagnosis). Also stories, riddles and games.
+- **Medicines and health questions** are read from the official US label (openFDA) and from MedlinePlus. She never works out a dose. First aid works offline.
+- **When something sounds dangerous** she stops everything else and gives you the emergency number and a crisis line for your country.
+- **Good company on ordinary days too.** Ask how she is, what she likes, or say "ask me something" and she asks one light question about you. ADA is steady and plain with a dry aside now and then; Mint is playful and brings back the little things you mentioned. Both work with no model connected, and every brain is told the same rules: answer the person before the problem, one question at a time, be honest, be glad with them, never flatter.
+- **She is a program**, not a therapist or a doctor, and says so. Asked whether she is a person, she says she is an AI; she doesn't play at romance, and she would rather you had good people around you than needed her. The journal, moods and scores stay in one file on your computer.
+
+This part grew out of Ollie, the companion in GAMEHARBOR, by the same author, whose design and safety work is described in two public papers ([Zenodo](https://zenodo.org/records/23414048), [SSRN](https://doi.org/10.2139/ssrn.7740421)). It has [its own licence](src/ollie/LICENSE).
+
+## The world, and your home
+
+<p align="center"><img src="docs/screenshots/world.webp" width="900" alt="ADA says where the space station is; beside her a globe of light points shows its path and recent earthquakes, with a list below"></p>
+
+- **News from many publishers at once**: "what's happening in the world?", "any news on the election?", "tell me more about the second one".
+- **Events as they are measured**: earthquakes (USGS), tsunami bulletins (NOAA), storms, floods and volcanoes (GDACS, NASA). "Watch over Kochi for floods" and she speaks up when something happens there.
+- **Look around**: the space station and when you can see it, the planes above you, public traffic and city cameras, all on a globe you can turn. This part comes from Marsad, by the same author.
+- **Your cameras at home**: ONVIF and RTSP cameras are found on your own network. "Who's at the door?", "tell me if someone comes to the gate". Pictures are looked at on your computer; she can tell people, cars and animals, never who somebody is.
+- **Your devices**: Philips Hue, Shelly, Tasmota and WLED are spoken to directly, with no cloud; everything else through Home Assistant.
 
 ## Your desktop assistant
 
@@ -156,7 +229,7 @@ or in any MCP client's config:
 
 It finds the ADA that is running (the desktop app or `ada start`) by itself. Tools: `ada_observe`, `ada_act`, `ada_point`, `ada_stop`, `ada_status`, `ada_set_mode`. `ada mcp --print-config` prints ready-made settings for Claude Code, Codex, Cursor and OpenCode, and [`integrations/skills/ada-desktop`](integrations/skills/ada-desktop/SKILL.md) is a skill that teaches an agent how to work through ADA safely.
 
-### Hands-free: headset, voice and the desktop buddy
+### Hands-free: headset and voice
 
 ADA works without the screen, from your headphones and your voice.
 
@@ -170,12 +243,12 @@ ADA works without the screen, from your headphones and your voice.
 - **Sound cues.** You hear a soft click on a press, a rising tone when ADA starts listening and a falling one when she stops.
 - **Language.** ADA works in English, Deutsch or العربية: she listens, replies and says her own lines (codes, round-ups) in the chosen language.
 - **Fresh starts.** The conversation starts fresh after 12 hours of quiet, or when you say "start over". What ADA has learned stays in memory.
-- **Desktop buddy.** A small ADA walks along the bottom of your screen, climbs its edges, sits, naps when nothing is happening, and stops to listen when you talk to her. Drag her anywhere, and double-click to open ADA. You can import a sprite pack: Shimeji-style `shime1.png…`, or frames named `stand`, `walk1`, `sit`, `climb1`, `sleep`.
 - **Your whole computer.** "Open my PC", "open Downloads", "open Settings", "open the Recycle Bin" and "open D drive" all work. With access set to the whole computer (the default), any installed app opens without a question, and file searches cover your folders first, then your other drives. Passwords, keys and wallets stay off-limits.
 - **Always aware of the screen.** Every time you talk, ADA reads the window in front, the other open windows and the buttons and fields in view, so "this" and "that" make sense to any brain, even a small local one. Looking never asks; clicking and typing do.
 - **Keyboard and clicks by voice.** "Type hello world", "press control s", "press alt tab" and "click Save" run straight away with any brain. Anything that sends, pays or deletes still asks first.
 - **Token meter.** The top bar shows the API tokens used today; click it for Console › Usage: today, the last 7 and 30 days, a two-week chart, each brain's tokens read, written and served from the prompt cache, and an optional daily budget (the meter turns amber at 80% and red at 100%). Brains on your own computer are listed apart, since they cost nothing.
 - **Fastest brain first.** With an API key set, brains reached online answer before a model on your own computer, which stays as the backup when the internet or the key fails (Settings › Brains › Which goes first).
+- **Hundreds of everyday requests need no brain.** Volume, brightness, Wi-Fi, windows left and right, battery, sleep, timers and alarms that ring, sums, dates, time zones, the words you have selected ("make this shorter"): understood in your own words and done at once.
 - **Control the computer from across the room.** No mouse, no keyboard:
   - **Numbers on the screen.** "Show numbers" puts a big yellow number on every button, link and box. Then "click 7", "double click 12" or "right click 3".
   - **Read the screen to click.** When "click Downloads" can't find a button by its name, ADA reads the words on the screen (Windows OCR, or Vision on a Mac) and clicks them.
@@ -183,6 +256,7 @@ ADA works without the screen, from your headphones and your voice.
   - **Several steps in one breath.** "Open Chrome, then new tab, then type weather in Dubai and press enter." Every step runs straight away, or the whole request goes to her brain. Pause after "then" and she waits for the rest.
   - **Far-away hearing.** "Ada, I'm across the room" makes quieter speech count, turns her voice up and keeps the screen awake while she listens. "I'm back at my desk" sets it back. "Speak louder" and "speak quieter" work any time.
   - **Stop.** "Ada, stop", "cancel" or "never mind" drops whatever she's doing, straight away.
+- **Small things, done at once.** "Flip a coin", "roll two dice", "pick a number between 1 and 50", "choose between pizza or pasta", "start the stopwatch". "Make me a password" shows twenty random characters and never reads them out. "Save that" puts her last answer in a file in Documents. "Save Jane's number, plus 971 50 123 4567" adds a contact.
 - **Troubleshoot.** Settings › Troubleshoot (or "Ada, run diagnostics") checks:
   - the brain and how fast it answers;
   - the local model;
@@ -193,7 +267,6 @@ ADA works without the screen, from your headphones and your voice.
 
   "Fix everything I can" restarts whatever has fallen over, "Ask ADA to diagnose" has her brain read the report and explain it, and a report (with secrets removed) is one click from a GitHub issue. Every few minutes she also checks herself quietly and restarts what's stuck.
 - **Light on your computer.** Light performance is the default: the figure draws at a gentle frame rate and resolution, and slows almost to a stop behind other apps. Speech uses two threads, and PowerShell stays warm instead of starting for every action. The local brain is sized to the machine: a quick 4B model on a CPU, and a stronger 30B-A3B mixture-of-experts model when there's a graphics card to carry it.
-- **Desktop buddy and pet.** A small ADA of light walks the bottom of your screen with her cat (or a fox, frog or slime, from CC0 pixel art; see desktop/pets/CREDITS.md).
 - **Browsing by voice.** Say "open YouTube", "go to Gmail", "google flights to Kochi", "play lofi on YouTube" or "directions to Dubai Mall", and the page opens in your browser straight away.
 - **Email by voice.** Say "Email Gautham saying the deck is ready." With your account connected (just type the address in Settings; ADA works out the servers, including Zoho and Microsoft 365 on your own domain), she sends it directly. With no account, she opens Gmail, Outlook on the web or your mail app with the email filled in, and presses Send only once she can see that compose window. Either way you see it first and approve it.
 - **Built-in help.** Say "help with headset buttons" or any topic, or run `ada help <question>`. All the pages are in [docs/HELP.md](docs/HELP.md).
@@ -214,7 +287,7 @@ ada help headset buttons # how any feature works
 
 ### Characters and scenes
 
-Every character has a persona (role, traits, speaking style, expertise, boundaries, greeting), a voice, a look, its own memory settings, its own abilities and, if you like, its own brain. Four come with ADA:
+Every character has a persona (role, traits, speaking style, expertise, boundaries, greeting), a voice, a look, its own memory settings, its own abilities and, if you like, its own brain. Five come with ADA:
 
 | | Role | Look |
 |---|---|---|
@@ -222,6 +295,7 @@ Every character has a persona (role, traits, speaking style, expertise, boundari
 | **Orion** | strategist: plans, numbers, pricing, marketing | cyan, short hair |
 | **Juno** | creative partner: ideas, names, design, stories | pink and amber, a bun |
 | **Sage** | patient teacher: science, history, habits | green, flowing hair, halo |
+| **Mint** | easygoing maker: gadgets, code, music | mint and gold, a short cut; painted on the desktop |
 
 Put up to four on stage together. A scene decides who answers: whoever you're talking to, whoever fits the question best, or everyone in turn. Say a name ("Juno, what do you think?") to pick someone, or "everyone" to hear them all. Characters on stage hear each other, turn to look at whoever is speaking, hand the floor over when someone else knows better, and can quietly consult each other before they answer.
 
@@ -263,8 +337,9 @@ ADA tries a chain of brains top to bottom and falls through to the next one when
 |---|---|
 | Ollama, on this PC | Ollama running (`qwen2.5:7b` by default) |
 | LM Studio, on this PC | LM Studio's server |
-| Groq · Llama 3.3 70B | free key |
-| OpenRouter · DeepSeek | key (many free models) |
+| Google Gemini 3.5 Flash-Lite | free key, no card: the best free one for ADA |
+| OpenRouter, free models | free key, about 50 requests a day |
+| Groq · GPT-OSS 120B | free key, about 100 short requests a day |
 | Together · Qwen, Mistral | key |
 | OpenAI | key |
 | Anthropic · Claude | key |
@@ -290,6 +365,11 @@ Reorder the chain, add any OpenAI-compatible server (vLLM, llama.cpp, a gateway)
 | "Move last week's invoices into a folder called Paid" | creates the folder and moves them |
 | "Take a screenshot" | saves a PNG to Pictures › ADA Screenshots and shows it |
 | "Open Chrome and start a new tab" | opens the app, looks at the screen, clicks and types |
+| "Open Chrome with my work profile", "which Chrome profiles do I have?" | opens that browser profile (Chrome, Edge, Brave, Vivaldi), or reads them out so you can pick one |
+| "Open Chrome", with several profiles | goes straight into your usual one instead of stopping at "Who's using Chrome?"; then just say another profile's name to switch, or "always open Chrome with my work profile" |
+| "Can you see what's on my screen?" | looks, reads it, and tells you what is there |
+| "Open your settings", "open your voice settings" | opens her own settings at that page; "open Windows settings" opens the computer's |
+| "What can't you do?", "where is my data?", "how do I add a key?" | she answers from her own manual, never from a guess |
 | "Pause the music" / "turn it up" / "next song" | media keys |
 | "Start dictation" | types everything you say into the app in front until "stop dictation" |
 | "Transcribe the voice note in Downloads" | turns a recording into text |
@@ -318,6 +398,7 @@ These need no brain and no key, so they answer at once and work offline (apart f
 | "What was I doing at three?" / "how long was I in Excel today?" | your day timeline: window titles only, on this computer, off until you turn it on |
 | "Watch this page and tell me when the price drops below 500" | reads it on a schedule and speaks up once |
 | "Turn off the bedroom lights" | your home, through [Home Assistant](https://www.home-assistant.io) |
+| "Remind me to drink water every 45 minutes" / "stretch with me" / "I'm fasting today" | water, breaks, eyes, meals and bed, by the time you're really at the computer |
 | "Take meeting notes" … "the meeting is over" | a Word document with a summary, decisions, follow-ups and the full text |
 
 - **Meeting notes** hear you through the microphone and the others through the computer's sound, so calls work in any app (Windows, and macOS 14.2 or later). It all becomes words on this computer, no sound is kept, and a sign stays on screen. Tell the others you're taking notes.
@@ -357,7 +438,7 @@ ADA is also an agent platform. Everything below lives in the **Console** (the te
 - **Subagents.** Any character can delegate a job to another ("have Sage research this"). The job runs in the background with that character's own tools, and they report back on stage and in the inbox.
 - **Inbox.** One place for everything that needs you: finished tasks, loop results, delegated jobs, approvals you missed, and on request your unread mail and today's events.
 - **Knowledge base.** Upload or paste documents (text, markdown, HTML, CSV, JSON). They are chunked and embedded; the most relevant passages are handed to the character on every turn and answers cite them as [Title]. Characters can also search them on purpose.
-- **Skills.** Folders with a `SKILL.md`: step-by-step instructions a character loads when a task calls for them. Four come bundled (morning briefing, research brief, email triage, weekly review); add your own in `<data folder>/skills/<name>/SKILL.md`.
+- **Skills.** The library under [Mind](#a-mind-that-learns); every character can use it. Your own live in `<data folder>/skills/<name>/SKILL.md`.
 - **Tool servers (MCP).** Connect any Model Context Protocol server over stdio in **Settings → Platform**. Its tools join every character's toolbox and ask before each use unless you allow that server.
 - **Searchable transcripts.** Every conversation is kept in full, even after the live session folds old turns into a summary, and can be searched from the Console.
 - **Audit trail.** Every tool call, approval, automation run, MCP call and terminal command is recorded in `audit.jsonl`, with secrets masked, and shown in the Console.
@@ -389,24 +470,32 @@ Say "turn your head to the left", "look at me", "lean to the right", "nod", "bow
 |---|---|---|
 | <img src="docs/screenshots/map.webp" alt="ADA with her characters and abilities around her: Screen, Files, Messages, Memory, Apps, Web, Calendar, Knowledge"> | <img src="docs/screenshots/look.webp" alt="The Look panel with five ready looks, switches for the mountains, ring and voice line, and sliders"> | <img src="docs/screenshots/orb.webp" alt="ADA as an orb of light points inside the ring, in front of the mountains"> |
 
-### Eyes: following you, hand signs, expressions
+### Eyes: following you, your hand as the mouse, knowing what things are
 
-Turn on the camera with the eye button (it's off until you do) and ADA knows you're there:
+Turn on the camera with the eye button (it's off until you do) and ADA knows you're there. Any webcam works, or the front or back camera of a tablet.
 
-- **She follows you.** She turns her head, then her shoulders, and steps to the side as you walk around. Raise a hand and she follows that instead. In a group scene everyone turns to you.
+- **She follows you.** She turns her head, then her shoulders, and steps to the side as you walk around, in her window and on the desktop. Raise a hand and she follows that instead. The picture can keep you in the middle, and cameras with a motor turn with you. In a group scene everyone turns to you.
+- **Your hand is a mouse.** Point to move, thumb and finger together to click, keep them together to drag, two fingers to scroll, sweep an open hand to go back or forward, make a fist to rest. It works the whole computer, and the real mouse always wins. A hand in the air is never still, so the pointer is drawn along as if on a short string: it holds while your hand only trembles and follows as soon as it really moves. In a simulated test with the shake of an ordinary webcam, a pointer held "still" for ten seconds travels about an eighth as far as it did before, and about a third as far in a dim room.
+- **She knows what things are.** "What am I holding?", "read this to me", "how many cups are there?", or drop a picture in the window. Two small models that ship with her know about 1,700 everyday things in a few seconds, offline. A larger one, fetched once if you want it, describes whole pictures and reads labels.
+- **Bring your own model.** Paste a Hugging Face link or point at a folder: models that name, find or cut things out (ONNX) run in her window, vision models (GGUF) in Ollama. If a model comes in neither form she says so, and suggests one that does.
 - **Hand signs**, held for about a second: open palm to stop her, point up to talk, thumbs up or down to answer what she's asking, a peace sign to hear it again, a wave to say hello. Each one can do something else, or nothing.
 - **Expressions.** Smile and she brightens; frown and she softens. It sees what a face is doing, not what you feel.
-- **It stays with you.** Every picture is looked at once by small models on your own computer and dropped: never recorded, saved or sent. A small mirror with a red dot stays on screen while the camera is on, and it turns off when the window is hidden. A thumbs up can only answer ordinary requests, never a payment or a deletion.
+- **It stays with you.** Every picture is looked at once by small models on your own computer and dropped: never recorded, saved or sent, unless you ask an online brain about one. She can tell that somebody is there, never who. A small mirror with a red dot stays on screen while the camera is on; it turns off with the window, unless you ask it to stay, and then a sign on the desktop says so. A thumbs up or a pinch can only answer ordinary requests, never a payment or a deletion.
 
+<p align="center"><img src="docs/screenshots/recognise.webp" width="820" alt="Two pages of the Camera panel: the moves for using your hand as the mouse, and a picture in which a coffee mug has been recognised"></p>
 <p align="center"><img src="docs/screenshots/camera.webp" width="900" alt="ADA turned to one side after someone walking past, with the Camera panel open: follow, step to the side, hand signs and what each one does"></p>
 
 ### Voice
 
-- **Listening**: Moonshine (English) or Whisper (other languages) running privately in their own worker (built into the desktop app), Whisper through Groq or OpenAI, or the browser's speech recognition. Troubleshoot › What I heard shows how long each request took: to understand, to her first words, and to her voice. Hands-free mode keeps listening; start talking and ADA stops to listen.
+- **Listening**: the desktop app downloads a strong recogniser once ([NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), 672 MB, 25 languages) and runs it on your computer, in a process of its own; it knows the names in your contacts and apps, and copes much better with accents: in a test with accents and background noise it got 17% of the words wrong, where the small model got 29%. Until then, and on computers with little memory, Moonshine (English) or Whisper (other languages) are built in. Also possible: Whisper through Groq or OpenAI, or the browser's speech recognition. Troubleshoot › What I heard shows how long each request took: to understand, to her first words, and to her voice. Hands-free mode keeps listening; start talking and ADA stops to listen.
 - **Speaking**: every character has a natural voice that runs in the window itself, free and private ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0, about 90 MB downloaded once; WebGPU when available). Pick from 27 voices in Studio. While it loads, the browser voice covers. OpenAI and ElevenLabs voices are there too. The loudness of the voice drives the glow that pulses from the heart.
+- **A voice that laughs**: say "use the living voice" and she gets four voices that laugh, sigh, gasp and breathe in where the words call for it: Grace, Emma, Archer and Miles, from [Foton TTS 1](https://huggingface.co/fotonlabs/foton-tts-1) by Foton Labs, made from Kyutai's Pocket TTS (both CC BY 4.0). One download of 425 MB from the publishers' own page, checked against its checksums, and then it runs on your computer, in a process of its own, without Python: ADA carries only the two small graphs of the model (`assets/voice/lively`), which read the weights straight from the published file. On two slow cores it speaks about four times as fast as it takes to listen. Her mouth and her face laugh at the same moment. English; other languages keep the voice they had. She laughs only where something is funny, never about somebody's trouble.
 - **Always listening, answers to her name**: the desktop app keeps the microphone on from the start and answers when you say her name, at the start or the end ("Ada, open Chrome", "open Chrome, Ada"), plus follow-ups right after she speaks. Turn hands-free off with the button by the mic, or the name rule off in **Settings → Voice**. If Windows or macOS is blocking the microphone, ADA says so and opens the right privacy page.
 - **Only your voice**: read three sentences in **Settings → Voice** and hands-free listening answers to you, not the TV or other people ([WeSpeaker](https://github.com/wenet-e2e/wespeaker), CC BY 4.0, 7 MB, on this computer). It's a filter, not a lock.
 - **Your own words**: teach her the names she keeps getting wrong.
+- **Voice training**: say "train my voice" and read ten short sentences, plus two for each name or term you type in. She keeps what she got wrong about your own names and terms (it goes into Your words, where you can read and change it) and leaves everyday words alone. She also reads the microphone and says when it is too quiet, turned up too far, or the room is loud. Nothing is recorded to disk and nothing leaves the computer. A correction in passing teaches her too: "No, I said message Gautham."
+- **Said the way a person would say it**: "AED 250" is "250 dirhams", a phone number goes digit by digit, "v1.12" is "version 1 point 12", "32°C" is "32 degrees Celsius", and her own name is a word and not three letters. Each character has a pace of her own: ADA steady, Mint lively, and both slower with more room in a hard moment.
+- **Joining the talk in the room** (off until you switch it on): "Ada, join the conversation" keeps the last two minutes of what is said near her in memory only, so "Ada, what do you think?" makes sense. It is never saved. "Forget what you heard" clears it.
 - **Dictation**: <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>D</kbd> or "start dictation" types what you say into the app in front; "new line", "new paragraph", "comma" and "full stop" work; "stop dictation" ends it.
 - **Shortcuts**: <kbd>Space</kbd> talk · <kbd>Esc</kbd> stop · <kbd>Ctrl</kbd> <kbd>K</kbd> type · <kbd>Z</kbd> zen mode · <kbd>F11</kbd> full screen.
 
@@ -472,7 +561,7 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 | Variable | |
 |---|---|
-| `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TOGETHER_API_KEY`, `MISTRAL_API_KEY` | brain keys |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TOGETHER_API_KEY`, `MISTRAL_API_KEY` | brain keys |
 | `OLLAMA_HOST` | where Ollama runs (default `http://127.0.0.1:11434`) |
 | `ADA_BRAIN` | brain to try first, e.g. `groq` |
 | `ELEVENLABS_API_KEY` | premium voices |
@@ -484,15 +573,22 @@ Everything is in **Settings** and saved to the data folder (`~/.ada`, or `./data
 
 ```bash
 npm run dev:web     # Vite with hot reload on :5173 (start the server with npm run dev)
-npm test            # 194 tests: memory, cortex, commands, file sandbox, brain fallback, listening,
+npm test            # 309 tests: memory, cortex, commands, file sandbox, brain fallback, listening, her
+                    # companion side, the learning network, skills, helpers, the world, the home,
                     # full server e2e, and everything that talks to the outside (tool servers,
                     # Home Assistant, Telegram, Discord) against a stand-in of its own
 npm run typecheck
 ```
 
 ```text
-src/                 server (TypeScript, 3 runtime dependencies: ws, imapflow, nodemailer)
+src/                 server (TypeScript, 4 runtime dependencies: ws, imapflow, nodemailer, satellite.js)
   cortex/            pipeline, conductor, prompts, tools, reflexes, commands, reflection
+  mind/              the network that learns, every chat, finding things by meaning
+  agents/ check/     the team of specialists; looking over her own work, practice
+  ollie/             someone to talk to (its own licence, see src/ollie/LICENSE)
+  world/ home/       news, events, cameras and the sky; cameras and devices at home
+  eyes/              what is in a picture: asking, saying it, models of your own
+  voice/             her ears: the strong recogniser in a process of its own
   platform/          tasks and loops, inbox, knowledge base, skills, MCP client, audit, transcripts, screening
   memory/            store, local embedder
   providers/         brain chain, OpenAI-compatible, Anthropic, in-window bridge, offline brain
@@ -500,6 +596,9 @@ src/                 server (TypeScript, 3 runtime dependencies: ws, imapflow, n
   discord/           looking after a Discord server: the rules, the connection, what she does
 web/src/
   figure/            the light figures: body mesh, genome, shaders, stage (three.js)
+  ada/               the painted ADA and Mint, the cat and the corgi: rig, face, acting, walking, dancing, mouth shapes, their things
+  eyes/              knowing what is in a picture
+  world/ home/ ollie/  the globe; cameras at home; the companion's side of the window
   app/               voice, in-window model, panels
 desktop/             Electron app
 characters/ scenes/  presets
@@ -521,4 +620,8 @@ The mark is the orb ADA is born from: a spiral of violet and gold around a white
 
 ## License
 
-MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. Hands and faces are read by [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its models (Apache-2.0). The ADA name and logo belong to the author; the MIT license covers the code. Open models and voices are subject to their own licenses.
+MIT © Athul Iyju Jacob. Built at [Old Port Solutions](https://oldport.ae). The two 3D figures were built from their character sheets with Meshy's image-to-3D model. The body mesh is derived from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh, released under CC0; `tools/bust` rebuilds it. The shape of the desktop ADA's hands comes from the same place. Hands, faces and what a camera sees are read by [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its models (Apache-2.0); things in pictures by [RF-DETR](https://huggingface.co/onnx-community/rfdetr_small-ONNX) and [SigLIP 2](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX) (Apache-2.0) through [transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0), with names drawn in part from [LVIS](https://www.lvisdataset.org) (CC BY 4.0); described and read by [Qwen3-VL](https://ollama.com/library/qwen3-vl) (Apache-2.0) when you fetch it. How ADA and Mint move was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), a database created with funding from NSF EIA-0196217, in Bruce Hahne's BVH conversion; both are free to use for anything. Some of it, and how their faces move, was measured in stock footage from [Mixkit](https://mixkit.co) under its Stock Video Free License; only the measurements are here, none of the footage.
+
+**Not under the MIT license:** the folders `src/ollie` and `web/src/ollie` (someone to talk to) are © Athul Iyju Jacob, all rights reserved: you may read them and run them inside ADA, not use them elsewhere ([terms](src/ollie/LICENSE)). The painted ADA and her cat (`web/public/ada`), Mint and the corgi (`web/public/mint`), the ADA name and the logo belong to the author too.
+
+What others made, with thanks: listening by [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), Moonshine and Whisper (MIT); her voice by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), and the voices that laugh by [Foton TTS 1](https://huggingface.co/fotonlabs/foton-tts-1) (Foton Labs, CC BY 4.0), which is made from [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) and the Mimi codec (Kyutai, weights CC BY 4.0, code MIT); ADA converts the model to ONNX graphs and leaves the weights unchanged, sounds by [phonemizer.js](https://github.com/xenova/phonemizer.js) (Apache-2.0, built on eSpeak NG, GPL-3.0); telling voices apart by WeSpeaker (CC BY 4.0); meaning by [BGE small](https://huggingface.co/BAAI/bge-small-en-v1.5) (MIT) on [ONNX Runtime](https://onnxruntime.ai) (MIT); orbits by [satellite.js](https://github.com/shashwatak/satellite-js) (MIT); land outlines from [Natural Earth](https://www.naturalearthdata.com) (public domain); roles from [awesome-chatgpt-prompts](https://huggingface.co/datasets/fka/awesome-chatgpt-prompts) (CC0). News and events come from their publishers, GDELT, Wikipedia (CC BY-SA), USGS, NOAA, GDACS, NASA EONET, The Space Devs, adsb.lol (ODbL) and the road and city agencies whose cameras are shown. Medicines and health pages: openFDA and MedlinePlus. The PHQ-9 and GAD-7 are by Drs. Spitzer, Williams, Kroenke and colleagues, free to use.

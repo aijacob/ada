@@ -1,12 +1,17 @@
 import { homeAsk } from "../hands/home.js";
 import { birthdayAsk } from "../platform/birthdays.js";
+import { breaksAsk } from "../platform/breaks.js";
 import { cheerAsk } from "./cheer.js";
-import { newsAsk } from "../hands/news.js";
+import { newsAsk } from "../world/news.js";
 import { undoAsk } from "../hands/undo.js";
 import { doneAsk, listAsk, type Lists } from "../platform/lists.js";
 import { dayAsk } from "../platform/timeline.js";
 import { watchAsk } from "../platform/watch.js";
 import { briefAsk } from "./briefing.js";
+import { healthAsk } from "../ollie/health.js";
+import { worldAsk } from "../world/ask.js";
+import { camAsk } from "../home/index.js";
+import { eyesAsk } from "../eyes/ask.js";
 
 /**
  * Everyday requests that need no brain: lists, the briefing, the news, your day, page watching, the
@@ -26,6 +31,12 @@ export interface DayContext {
   fromPhone: boolean;
   /** a phone is paired */
   phone: boolean;
+  /** what the cameras at home are called */
+  cams?: string[];
+  /** her own camera: off, on, or on with a hand up in front of it */
+  camera?: "off" | "on" | "hand";
+  /** she has just reminded you of water or a break */
+  nudged?: boolean;
   /** she looks after a Discord server */
   discord: boolean;
 }
@@ -42,6 +53,9 @@ export function dayReflex(text: string, c: DayContext): Step | null {
   if (u === "file" || (u === "maybe" && c.freshFile)) return { name: "undo_last", args: {} };
   if (briefAsk(text)) return { name: "briefing", args: {} };
 
+  const rest = breaksAsk(text, c.nudged);
+  if (rest) return { name: "breaks", args: { ...rest } };
+
   const l = listAsk(text);
   if (l) return { name: "lists", args: { ...l } };
   const done = doneAsk(text);
@@ -49,6 +63,8 @@ export function dayReflex(text: string, c: DayContext): Step | null {
 
   const b = birthdayAsk(text);
   if (b) return { name: "birthdays", args: { ...b } };
+  const health = healthAsk(text);
+  if (health) return health;
   const cheer = cheerAsk(text);
   if (cheer) return { name: "tell_joke", args: { kind: cheer === "joke" ? "joke" : "motivation" } };
 
@@ -59,11 +75,18 @@ export function dayReflex(text: string, c: DayContext): Step | null {
     if (p) return { name: "post_to_server", args: { channel: p[1] ?? "", text: p[2].charAt(0).toUpperCase() + p[2].slice(1) } };
   }
 
+  const outside = /\b(?:door|gate|garden|yard|driveway|porch|garage|balcony|doorbell)\b/i.test(text) || (c.cams ?? []).some((n) => text.toLowerCase().includes(n.toLowerCase()));
+  const eyes = outside ? null : eyesAsk(text, c.camera ?? "off");
+  if (eyes) return { name: "look_at_picture", args: { ...eyes } };
+  const cam = camAsk(text, c.cams ?? []);
+  if (cam) return { name: "home_cameras", args: { ...cam } };
   const news = newsAsk(text);
   if (news) return { name: "get_news", args: { ...news } };
 
   const w = watchAsk(text);
   if (w) return { name: "watch_page", args: { ...w } };
+  const world = worldAsk(text);
+  if (world) return { name: "world", args: { ...world } };
 
   if (c.timeline) {
     const t = strip(text).toLowerCase();

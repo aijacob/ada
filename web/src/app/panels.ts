@@ -5,10 +5,14 @@ import { IN_WINDOW_MODELS } from "./webllm";
 import { KOKORO_VOICES, kokoro } from "./kokoro";
 import { teachNameControl } from "./wakename";
 import { lookBody } from "./lookpanel";
-import { cameraBody } from "./camerapanel";
+import { mindPanel } from "./mindpanel";
+import { CAMERA_TABS } from "./camerapanel";
 import { dayPanel, daySettings, follow, homePhoneSettings } from "./daypanels";
 import { voiceIdControl } from "./voiceid";
+import { voiceTrainControl } from "./voicetrain";
+import { normWords } from "../../../src/voice/words";
 import { discordSettings } from "./discordpanel";
+import { carePanel } from "../ollie/carepanel";
 
 /* ---------------- drawer shell ---------------- */
 
@@ -24,6 +28,7 @@ export function closePanel() {
   document.body.classList.remove("panel-open");
   app.stage.setInset(0);
   window.dispatchEvent(new Event("ada-layout"));
+  window.dispatchEvent(new Event("ada-panel-closed"));
   current = null;
   onClose?.();
   onClose = null;
@@ -53,18 +58,23 @@ export function shell(title: string, tabs: [string, string][], active: string, r
   window.dispatchEvent(new Event("ada-layout"));
 }
 
-export function openPanel(name: string, tab?: string) {
-  if (current === name && panelOpen() && !tab) return closePanel();
+/** `stay`: asked for by voice, so a panel that is open already stays open. */
+export function openPanel(name: string, tab?: string, stay = false) {
+  if (current === name && panelOpen() && !tab) return stay ? undefined : closePanel();
   onClose?.();
   onClose = null;
   current = name;
+  // skills had a tab in the console once
+  if (name === "console" && tab === "skills") return mindPanel("skills");
   if (name === "studio") studio(tab);
   else if (name === "memory") memory();
   else if (name === "commands") commands();
   else if (name === "console") consolePanel(tab);
   else if (name === "day") dayPanel(tab);
+  else if (name === "care") carePanel(tab);
+  else if (name === "mind") mindPanel(tab);
   else if (name === "look") drawnPanel("Look", "look", lookBody);
-  else if (name === "camera") drawnPanel("Camera", "camera", cameraBody);
+  else if (name === "camera") cameraPanel(tab);
   else settings(tab);
 }
 
@@ -75,6 +85,20 @@ export function refreshPanel(name: string) {
 let redraw: (() => void) | null = null;
 
 /** A panel that draws itself again after each choice. */
+/** Camera: following and hand signs, your hand as the mouse, and recognising things. */
+function cameraPanel(tab?: string) {
+  shell("Camera", CAMERA_TABS.map(([id, title]): [string, string] => [id, title]), CAMERA_TABS.some(([id]) => id === tab) ? tab! : "camera", (at, body) => {
+    const fill = CAMERA_TABS.find(([id]) => id === at)![2];
+    const draw = () => {
+      const top = body.scrollTop;
+      body.replaceChildren();
+      fill(body, draw);
+      body.scrollTop = top;
+    };
+    redraw = draw;
+    draw();
+  });
+}
 function drawnPanel(title: string, id: string, fill: (body: HTMLElement, again: () => void) => void) {
   shell(title, [[id, title]], id, (_t, body) => {
     const draw = () => {
@@ -128,7 +152,7 @@ const TOOL_LABELS: Record<string, string> = {
   remember: "Remember", recall: "Recall", forget: "Forget", handoff: "Hand off", consult: "Consult others", get_time: "Time",
   find_files: "Find files", list_folder: "List folders", read_file: "Read files", open_file: "Open files", open_app: "Open apps",
   open_url: "Open websites", web_search: "Web search", read_webpage: "Read web pages", calendar: "Calendar", check_email: "Check email",
-  read_email: "Read email", send_email: "Send email", send_whatsapp: "WhatsApp", find_contact: "Contacts", system_info: "System info", get_weather: "Weather",
+  read_email: "Read email", send_email: "Send email", send_whatsapp: "WhatsApp", find_contact: "Contacts", add_contact: "Save a contact", system_info: "System info", get_weather: "Weather",
 };
 
 function studio(tab = "characters") {
@@ -222,7 +246,7 @@ function studio(tab = "characters") {
         sec(
           "Voice",
           null,
-          h("div", { class: "two" }, field("Engine", select(c.voice.engine, [["kokoro", "Natural voice (free, runs here)"], ["browser", "Browser voice (free)"], ["openai", "OpenAI voice"], ["elevenlabs", "ElevenLabs"]], (v) => ((c.voice.engine = v as any), v === "kokoro" && !/^[ab][fm]_/.test(c.voice.voice) && (c.voice.voice = "af_heart")))), field("Voice", voiceInput(c))),
+          h("div", { class: "two" }, field("Engine", select(c.voice.engine, [["kokoro", "Natural voice (free, runs here)"], ["lively", "Living voice: laughs and sighs (free, runs here)"], ["browser", "Browser voice (free)"], ["openai", "OpenAI voice"], ["elevenlabs", "ElevenLabs"]], (v) => ((c.voice.engine = v as any), v === "kokoro" && !/^[ab][fm]_/.test(c.voice.voice) && (c.voice.voice = "af_heart"), v === "lively" && !LIVING.some(([x]) => x === c.voice.voice) && (c.voice.voice = c.id === "mint" ? "emma" : "grace"), (voiceBox.replaceChildren(voiceInput(c)))))), field("Voice", (voiceBox.replaceChildren(voiceInput(c)), voiceBox))),
           range("Rate", c.voice.rate, (v) => (c.voice.rate = v), 0.5, 2),
           range("Pitch", c.voice.pitch, (v) => (c.voice.pitch = v), 0, 2),
           h("button", { class: "b small", onclick: () => (app.speaker.unlock(), app.speaker.say(c.id, c.persona.greeting, c.voice)) }, icon("play"), " Test voice"),
@@ -288,7 +312,10 @@ function studio(tab = "characters") {
     if (start) pick(start);
   }
 
+  /** the field for the voice changes with the engine */
+  const voiceBox = h("div");
   function voiceInput(c: Character) {
+    if (c.voice.engine === "lively") return h("div", null, select(c.voice.voice, LIVING, (v) => (c.voice.voice = v)), app.living.installed ? null : h("p", { class: "hint" }, `Saving gets it once, ${Math.round((app.living.size ?? 425e6) / 1e6)} MB. English. It has a pace of its own, so rate and pitch don't change it.`));
     const id = `voices-${c.id}`;
     const natural = KOKORO_VOICES.map(([v, label]) => h("option", { value: v }, label));
     const list = h("datalist", { id }, ...natural, ...("speechSynthesis" in window ? speechSynthesis.getVoices() : []).map((v) => h("option", { value: v.name })));
@@ -574,6 +601,8 @@ function brainsTab(body: HTMLElement) {
       }),
       "A model running on a laptop's processor takes a few seconds to start each reply; one reached with an API key starts in about a second.",
     ),
+    toggle("A stronger model on this computer for tasks", app.config.brain?.tasks !== false, (v) => void saveConfig({ brain: { ...app.config.brain, tasks: v } }, v ? "She'll fetch it if this computer has room for it." : "The quick model does everything.")),
+    h("p", { class: "muted" }, "For jobs with several steps, on computers with 24 GB of memory or more (a 7 GB download, once). Slower than the quick one, and better at finishing."),
     toggle("Keep card numbers, codes, passwords and keys from online brains", app.config.hideSecrets !== false, (v) => void saveConfig({ hideSecrets: v }, v ? "Secrets stay on this computer." : "Online brains see everything you send now.")),
     h("p", { class: "muted" }, "They're swapped for a stand-in before anything is sent, and put back in the answer. A brain on this computer sees the real thing. Pictures of your screen can't be checked this way."),
     listEl,
@@ -587,7 +616,7 @@ function brainsTab(body: HTMLElement) {
   );
   render();
 }
-const DEFAULT_IDS = new Set(["ollama", "lmstudio", "groq", "openrouter", "together", "mistral", "openai", "anthropic", "browser", "offline"]);
+const DEFAULT_IDS = new Set(["ollama", "lmstudio", "groq", "openrouter", "together", "mistral", "gemini", "deepseek", "vllm", "openai", "anthropic", "browser", "offline"]);
 
 function inWindowSection() {
   const m = app.webllm;
@@ -639,10 +668,86 @@ function voiceTab(body: HTMLElement) {
       field("ElevenLabs key", h("input", { type: "password", value: el.apiKey, placeholder: "optional", oninput: (e: Event) => (el.apiKey = (e.target as HTMLInputElement).value) })),
       h("button", { class: "b primary", onclick: () => saveConfig({ elevenlabs: el }) }, "Save"),
     ),
+    livingSection(),
     sec("Whose voice", "Hands-free, she can answer to you alone. This filters out the TV and other people; it's not a lock, because a very similar voice or a recording can pass. How you sound is kept on this computer only.", voiceIdControl(app.listener)),
+    sec(
+      "Voice training",
+      "Read a few sentences aloud and she learns how you say your own names and terms, and tells you how well the microphone hears you. What she learns goes into Your words below, where you can read and change it. The recordings are thrown away at once and nothing leaves this computer. She also learns when you correct her: “No, I said Gautham.”",
+      voiceTrainControl({
+        listener: app.listener,
+        words: () => normWords(app.config.voice?.words),
+        save: async (words) => {
+          const r = await api.put("config", { voice: { ...app.config.voice, words } });
+          app.config = r.config;
+          app.listener.words = normWords(app.config.voice?.words);
+          window.dispatchEvent(new Event("ada-words"));
+        },
+        say: (line) => {
+          const c = app.char("ada") ?? app.cast()[0];
+          if (c) app.speaker.say(c.id, line, c.voice);
+        },
+        // the checks read recordings to her in place of a microphone
+        record: (window as any).__adaTrainRecord,
+      }),
+    ),
+    earsSection(),
     wordsSection(),
     handsFreeSection(),
   );
+}
+
+/** The four living voices, as the Studio names them. */
+const LIVING: [string, string][] = [["grace", "Grace"], ["emma", "Emma"], ["archer", "Archer (male)"], ["miles", "Miles (male)"]];
+
+/** The voice that laughs: what it is, who has it, get it or take it away. */
+function livingSection() {
+  const box = h("div"), give = (window as any).__giveVoice as (who: string, pick: string) => Promise<void>;
+  const draw = () => {
+    if (box.parentElement && !box.isConnected) return;
+    const s = app.living, mb = Math.round((s.size ?? 425e6) / 1e6), who = app.characters.filter((c) => c.id === "ada" || c.id === "mint");
+    const pick = (c: Character) => field(`${c.name}'s voice`, select(c.voice.engine === "lively" ? c.voice.voice : "natural", [["natural", "Her natural voice"], ...LIVING], (v) => void give(c.id, v).then(draw)));
+    box.replaceChildren(
+      ...([
+        s.state === "downloading" ? h("div", null, h("p", null, s.text), h("div", { class: "setup-meter" }, h("i", { class: "setup-meter-fill", style: `width:${s.pct ?? 0}%` })), h("div", { class: "row" }, h("button", { class: "b", onclick: () => void api.post("lively/cancel") }, "Pause the download"))) : null,
+        s.state === "failed" || s.state === "unsupported" ? h("p", null, s.text) : null,
+        s.state === "unsupported" ? null : h("div", { class: "two" }, who.map(pick)),
+        s.installed ? h("div", { class: "row" }, h("button", { class: "b", onclick: () => void Promise.all(who.filter((c) => c.voice.engine === "lively").map((c) => give(c.id, "natural"))).then(() => api.del("lively")).then(() => toast("Removed. They speak with their natural voices."), (e) => toast((e as Error).message)) }, "Remove it")) : s.state === "downloading" || s.state === "unsupported" ? null : h("p", { class: "muted" }, `One download, ${mb} MB, free. About 1 GB of memory while she speaks with it.`),
+      ].filter(Boolean) as HTMLElement[]),
+    );
+  };
+  draw();
+  const off = app.link.on("lively", () => (box.isConnected ? setTimeout(draw) : off()));
+  return sec("A living voice", "Voices that laugh, sigh and gasp where it fits, made by Foton Labs (Foton TTS 1). They speak English and run on this computer; nothing she says is sent anywhere.", box);
+}
+
+/** The better recogniser: what it is, where it stands, get it or take it away. */
+function earsSection() {
+  const box = h("div");
+  const lang = app.config.voice?.language ?? "en";
+  const draw = () => {
+    if (box.parentElement && !box.isConnected) return;
+    const s = app.ears;
+    const mb = Math.round((s.size ?? 672e6) / 1e6);
+    const parts = (): (HTMLElement | null)[] => {
+    const get = (label: string) => h("button", { class: "b primary", onclick: () => void api.post("ears/get").catch((e) => toast((e as Error).message)) }, label);
+    const remove = h("button", { class: "b", onclick: () => void api.del("ears").then(() => toast("Removed. She listens with the one that comes with ADA.")).catch((e) => toast((e as Error).message)) }, "Remove it");
+    return s.state === "ready"
+        ? [h("p", null, h("b", null, "In use. "), "Nothing you say leaves this computer."), h("div", { class: "row" }, remove)]
+        : s.state === "downloading"
+          ? [h("p", null, s.text), h("div", { class: "setup-meter" }, h("i", { class: "setup-meter-fill", style: `width:${s.pct ?? 0}%` })), h("div", { class: "row" }, h("button", { class: "b", onclick: () => void api.post("ears/cancel") }, "Pause the download"))]
+          : s.state === "starting"
+            ? [h("p", null, "Waking up…")]
+            : s.state === "unsupported"
+              ? [h("p", null, s.text)]
+              : lang === "ar"
+                ? [h("p", null, "It doesn't know Arabic yet, so Whisper does the listening.")]
+                : [s.state === "failed" ? h("p", null, s.text) : null, h("p", { class: "muted" }, `One download, ${mb} MB, free. It uses about 1.2 GB of memory while she listens.`), h("div", { class: "row" }, get(s.state === "failed" ? "Try again" : "Get it"))];
+    };
+    box.replaceChildren(...parts().filter((x): x is HTMLElement => !!x));
+  };
+  draw();
+  const off = app.link.on("ears", () => (box.isConnected ? draw() : off()));
+  return sec("Better hearing", "A larger recogniser that runs on this computer (NVIDIA Parakeet). In our tests it got half as many words wrong as the one that comes with ADA, most of all with accents, and it knows a pause from the end of a sentence.", box);
 }
 
 /** Names and terms the recogniser gets wrong, and tidying for dictation. */
@@ -656,6 +761,13 @@ function wordsSection() {
       h("button", { class: "b small", type: "button", onclick: () => (words.push({ hear: "", write: "" }), draw()) }, icon("plus"), " Add a word"),
     );
   draw();
+  // what she learned in voice training, or from a correction, shows here at once (and Save can't write over it)
+  const fresh = () => {
+    if (!listEl.isConnected) return window.removeEventListener("ada-words", fresh);
+    words.splice(0, words.length, ...clone(app.config.voice?.words ?? []));
+    draw();
+  };
+  window.addEventListener("ada-words", fresh);
   return sec(
     "Your words",
     "Names and terms she mishears. Settings › Troubleshoot shows what she heard. Several spellings can go in one box, separated by commas.",
@@ -700,8 +812,10 @@ function handsFreeSection() {
     h("h4", null, "From across the room"),
     field("Hearing distance", select(v.range === "room" ? "room" : "near", [["near", "At the desk"], ["room", "Across the room (quieter speech counts)"]], (x) => (v.range = x)), "Or just say “Ada, I'm across the room” and “Ada, I'm back at my desk”."),
     h("div", { class: "range" }, h("span", null, "Her voice"), h("input", { type: "range", min: 50, max: 200, step: 25, value: v.loudness, oninput: (e: Event) => { v.loudness = Number((e.target as HTMLInputElement).value); loud.textContent = `${v.loudness}%`; } }), loud),
+    toggle("Join the conversation in the room (hands-free: she keeps the last two minutes of nearby talk in memory only, so “Ada, what do you think?” makes sense)", !!v.room, (x) => (v.room = x)),
+    h("p", { class: "muted" }, "Off unless you switch it on. Nothing overheard is saved or shown; it goes to her brain only together with a request you make to her, and with an online brain that means it is sent there too. Say “Ada, forget what you heard” to clear it, or “stop listening to the room”."),
     toggle("Keep the computer awake while she's listening hands-free (the screen stays on too when she's listening from across the room)", v.keepAwake !== false, (x) => (v.keepAwake = x)),
-    toggle("Desktop buddy (a small ADA who sits in the corner of the screen)", !!v.buddy.enabled, (x) => (v.buddy.enabled = x)),
+    toggle("ADA on the desktop (she and her cat live above the taskbar while this window is away)", !!v.buddy.enabled, (x) => (v.buddy.enabled = x)),
     h("h4", null, "Her name, the way you say it"),
     teachNameControl(app.listener),
     h("button", { class: "b primary", onclick: () => saveConfig({ voice: { ...v, words: app.config.voice?.words, tidy: app.config.voice?.tidy } }, "Hands-free settings saved.") }, "Save"),
@@ -859,6 +973,27 @@ function process_hint() {
   return app.platform === "win32" ? "C:\\Users\\you\\Projects" : "~/Projects";
 }
 
+/** Which profile Chrome (or Edge, Brave...) opens with, for browsers that have several. */
+function profilesSection() {
+  const box = h("div");
+  void api.get("hands/profiles").then((r: any) => {
+    const by = new Map<string, any[]>();
+    for (const p of r.profiles ?? []) by.set(p.browser, [...(by.get(p.browser) ?? []), p]);
+    const many = [...by].filter(([, l]) => l.length > 1);
+    if (!many.length) return;
+    box.replaceChildren(
+      sec(
+        "Browser profiles",
+        "“Open Chrome” goes straight into this profile. For another one say “open Chrome with my work profile”, or just its name right after.",
+        ...many.map(([b, l]) =>
+          field(b, select(app.config.hands.browserProfile?.[b] ?? "", [["", "The one I used last"], ...l.map((p: any) => [p.dir, p.email ? `${p.name} (${p.email})` : p.name] as [string, string])], (v) => void saveConfig({ hands: { browserProfile: { ...(app.config.hands.browserProfile ?? {}), [b]: v } } }, "Saved."))),
+        ),
+      ),
+    );
+  }, () => {});
+  return box;
+}
+
 function appsTab(body: HTMLElement) {
   const apps: Record<string, string> = clone(app.config.hands.apps);
   const listEl = h("div", { class: "list-scroll" });
@@ -903,6 +1038,7 @@ function appsTab(body: HTMLElement) {
       listEl,
       h("div", { class: "rowx", style: { marginTop: "10px" } }, h("button", { class: "b primary", onclick: () => saveConfig({ hands: { apps } }, "Apps saved.") }, "Save apps")),
     ),
+    profilesSection(),
     sec(
       "Installed on this computer",
       null,
@@ -960,9 +1096,9 @@ function aboutTab(body: HTMLElement) {
   body.append(sec("Setup", "Walk through the first-run setup again: name, microphone, voice, brain, access, email, hands-free.", h("button", { class: "b", onclick: () => (closePanel(), (window as any).__adaRunSetup?.()) }, "Run setup again")));
   body.append(
     h("img", { src: "/brand/ada-wordmark-dark.svg", alt: "ADA", style: { height: "36px", marginBottom: "10px" } }),
-    h("p", null, "ADA · Adaptive Digital Ally. Open source under the MIT license, by Athul Iyju Jacob at Old Port Solutions."),
+    h("p", null, "ADA · Adaptive Digital Ally. Open source under the MIT license, by Athul Iyju Jacob at Old Port Solutions. The companion (src/ollie), the painted ADA and her cat are his own and not under that license."),
     h("p", { class: "muted" }, "Everything (memory, settings, keys) stays on this computer, in ADA's data folder."),
-    h("p", { class: "muted" }, "On this computer: listening by Moonshine and Whisper (MIT), her voice by Kokoro (Apache-2.0), telling voices apart by WeSpeaker ResNet34-LM (CC BY 4.0), sight by MediaPipe (Apache-2.0)."),
+    h("p", { class: "muted" }, "On this computer: listening by NVIDIA Parakeet (CC BY 4.0), Moonshine and Whisper (MIT), what words mean by BGE small (MIT), her voice by Kokoro (Apache-2.0), telling voices apart by WeSpeaker ResNet34-LM (CC BY 4.0), sight by MediaPipe (Apache-2.0)."),
     h("p", null, h("a", { href: "https://github.com/aijacob/ada", target: "_blank", rel: "noopener", style: { color: "var(--accent)" } }, "github.com/aijacob/ada")),
   );
 }
@@ -978,9 +1114,9 @@ const castOptions = (): [string, string][] => app.characters.map((c) => [c.id, c
 function consolePanel(tab = "overview") {
   shell(
     "Console",
-    [["overview", "Overview"], ["usage", "Usage"], ["inbox", "Inbox"], ["automations", "Automations"], ["knowledge", "Knowledge"], ["sessions", "Sessions"], ["activity", "Activity"], ["skills", "Skills"], ["terminal", "Terminal"]],
+    [["overview", "Overview"], ["usage", "Usage"], ["inbox", "Inbox"], ["automations", "Automations"], ["knowledge", "Knowledge"], ["sessions", "Sessions"], ["activity", "Activity"], ["terminal", "Terminal"]],
     tab,
-    (t, body) => ({ overview: overviewTab, usage: usageTab, inbox: inboxTab, automations: automationsTab, knowledge: knowledgeTab, sessions: sessionsTab, activity: activityTab, skills: skillsTab, terminal: terminalTab } as any)[t](body),
+    (t, body) => ({ overview: overviewTab, usage: usageTab, inbox: inboxTab, automations: automationsTab, knowledge: knowledgeTab, sessions: sessionsTab, activity: activityTab, terminal: terminalTab } as any)[t](body),
   );
 }
 
@@ -1311,18 +1447,6 @@ async function activityTab(body: HTMLElement) {
     ),
   );
   await load();
-}
-
-async function skillsTab(body: HTMLElement) {
-  const skills: any[] = await api.get("skills");
-  body.append(
-    sec(
-      "Skills",
-      "Step-by-step instructions a character loads when a task calls for it. Add your own as <data folder>/skills/<name>/SKILL.md with a name and description at the top.",
-      h("button", { class: "b small", onclick: async () => { const r = await api.post("skills/reload", {}); toast(`${r.length} skills loaded`); body.replaceChildren(); void skillsTab(body); } }, "Reload"),
-      h("div", { class: "feed" }, ...skills.map((k) => h("details", { class: "it" }, h("summary", null, h("strong", null, k.name), h("span", { class: "muted" }, ` · ${k.origin} · ${k.description}`)), h("p", null, k.body)))),
-    ),
-  );
 }
 
 function terminalTab(body: HTMLElement) {

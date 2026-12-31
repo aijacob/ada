@@ -15,7 +15,8 @@ process.env.HOME = process.env.USERPROFILE = home;
 const root = resolve(import.meta.dirname, "..");
 const at = (p) => import(`../dist/server/${p}.js`);
 const { Lists, listAsk, doneAsk, runList } = await at("platform/lists");
-const { parseFeed, headlines, sayNews, newsAsk } = await at("hands/news");
+const { parseFeed, headlines, sayNews } = await at("hands/news");
+const { newsAsk } = await at("world/news");
 const { composeBrief, briefAsk } = await at("cortex/briefing");
 const { Timeline, dayAsk, partOfDay, answerDay, hidden } = await at("platform/timeline");
 const { Watcher, watchAsk, judgePage, pagePrice, priceNumber } = await at("platform/watch");
@@ -56,7 +57,7 @@ test("news: RSS and Atom, tidy titles, one story once", async () => {
   assert.equal(parseFeed(`<rss><channel><item><title>x</title><link>javascript:alert(1)</link></item></channel></rss>`)[0].link, "");
   assert.match(sayNews(items), /^The headlines: Newer: port opens\. Rain & wind on Friday\.\n\n- /);
   assert.match(sayNews([], { failed: 2 }), /couldn't reach/);
-  assert.deepEqual(newsAsk("any news about Dubai?"), { topic: "dubai" });
+  assert.deepEqual(newsAsk("any news about Dubai?"), { country: "dubai" });
   assert.deepEqual(newsAsk("what's the news today"), {});
   assert.equal(newsAsk("write a news article about dogs"), null);
   const r = await headlines(["http://127.0.0.1:1/none"], {});

@@ -134,9 +134,8 @@ test("the knowledge base grounds answers and is searchable", async () => {
   const evs = await say("How much is the retainer?");
   assert.ok(evs.some((e) => e.type === "tool" && e.name === "search_knowledge" && /4,500/.test(e.result)));
   assert.match(evs.filter((e) => e.type === "reply").map((e) => e.text).join(" "), /Retainer terms/);
-  // the passages were also offered up front, in the system prompt
-  const sys = requests.at(-2).messages[0].content;
-  assert.match(sys, /knowledge base/);
+  // the passages were also offered up front, beside the question
+  assert.match(requests.at(-2).messages.map((m) => String(m.content)).join("\n"), /From the user's knowledge base[\s\S]*AED 4,500/);
 });
 
 test("tools run through permissions, approvals and the audit trail", async () => {
@@ -238,10 +237,11 @@ test("every conversation is archived and searchable", async () => {
 });
 
 test("skills load and the console reports health", async () => {
-  const skills = await api("skills");
+  const { skills, categories } = await api("skills");
+  assert.ok(skills.length > 50 && categories.length > 6);
   assert.ok(skills.some((s) => s.name === "morning-briefing" && s.origin === "bundled"));
   const c = await api("console");
-  assert.equal(c.version, "1.10.0");
+  assert.equal(c.version, "1.12.0");
   assert.ok(c.knowledge >= 1 && c.mcp[0].status === "ready");
   const snap = await api("snapshot", "POST", {});
   assert.match(snap.path, /snapshots/);

@@ -12,6 +12,7 @@
  */
 import { spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { statfs } from "node:fs/promises";
 import { homedir, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -51,6 +52,16 @@ export function modelsFor(hw: { ramGB: number; vramGB: number; appleSilicon: boo
   return ["qwen2.5:1.5b"];
 }
 
+/**
+ * A stronger model for jobs with several steps, next to the quick one for talking, where the memory has
+ * room for both. (On published tool-calling scores the 9B model is close to ones three times its size and
+ * well ahead of the 4B ones.) Where the everyday model is strong already, or memory is short: none.
+ */
+export function taskModelsFor(hw: { ramGB: number; vramGB: number; appleSilicon: boolean }): string[] {
+  if (hw.vramGB >= 16 || (hw.appleSilicon && hw.ramGB >= 32)) return [];
+  return hw.vramGB >= 10 || hw.ramGB >= 23 ? ["qwen3.5:9b"] : [];
+}
+
 /** Models ADA picked by herself in earlier versions: she may replace these with a better fit. */
 const AUTO_PICKED = new Set(["qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "ada-brain", ""]);
 
@@ -64,6 +75,8 @@ export async function gpuMemoryGB(): Promise<number> {
 
 /** The name ADA's tuned copy of the model goes by (bigger context window, kept loaded). */
 export const ALIAS = "ada-brain";
+/** ...and the stronger one, for tasks. */
+export const TASKS = "ada-tasks";
 
 const DOWNLOADS = {
   win32: "https://ollama.com/download/OllamaSetup.exe",
@@ -298,7 +311,7 @@ async function doEnsure(o: EnsureOptions): Promise<SetupStatus> {
     }
     // a tuned copy: a context window big enough for ADA's tools, so nothing gets cut off
     let model = base;
-    if (await createAlias(root, base)) model = ALIAS;
+    if (await createAlias(root, base, ALIAS, totalmem() / 1024 ** 3 >= 15 ? 16384 : 8192)) model = ALIAS;
     // load it now and keep it loaded, so the first answer doesn't wait for it
     keepWarm(root, model);
     return say({ state: "ready", model, base, text: `The local brain is ready (${base}).` });
@@ -308,10 +321,10 @@ async function doEnsure(o: EnsureOptions): Promise<SetupStatus> {
 }
 
 
-/** ADA's tuned copy of a model: an 8K context window (Ollama's default can cut her instructions short). */
-async function createAlias(root: string, base: string): Promise<boolean> {
+/** ADA's tuned copy of a model: room for her instructions and the talk (Ollama's default cuts them short, and a model that lost the thread repeats itself). */
+async function createAlias(root: string, base: string, name: string, room: number): Promise<boolean> {
   try {
-    const r = await fetch(`${root}/api/create`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: ALIAS, from: base, parameters: { num_ctx: 8192 }, stream: false }), signal: AbortSignal.timeout(120_000) });
+    const r = await fetch(`${root}/api/create`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: name, from: base, parameters: { num_ctx: room, repeat_penalty: 1.06, repeat_last_n: 160 }, stream: false }), signal: AbortSignal.timeout(120_000) });
     return r.ok;
   } catch {
     return false;
@@ -326,4 +339,33 @@ export function keepWarm(root: string, model: string) {
   if (warmTimer) clearInterval(warmTimer);
   warmTimer = setInterval(touch, 20 * 60_000);
   warmTimer.unref?.();
+}
+
+let fetching: Promise<string | null> | null = null;
+/** The stronger brain for tasks, fetched in the background once the everyday one is ready. Its name, or null when there is none for this computer. */
+export function ensureTaskBrain(o: { baseUrl: string; onStatus: (s: SetupStatus) => void }): Promise<string | null> {
+  fetching ??= doTasks(o).catch(() => null).finally(() => (fetching = null));
+  return fetching;
+}
+async function doTasks(o: { baseUrl: string; onStatus: (s: SetupStatus) => void }): Promise<string | null> {
+  const root = apiRoot(o.baseUrl);
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(root) || !(await up(root))) return null;
+  const hw = { ramGB: totalmem() / 1024 ** 3, vramGB: await gpuMemoryGB(), appleSilicon: process.platform === "darwin" && process.arch === "arm64" };
+  const have = await models(root);
+  for (const m of taskModelsFor(hw)) {
+    if (!have.includes(m)) {
+      // never the last of the disk
+      const s = await statfs(homedir()).catch(() => null);
+      if (s && s.bavail * s.bsize < 20e9) return null;
+      const say = (p: number) => o.onStatus({ state: "pulling", pct: p < 0 ? undefined : p, model: m, text: p < 0 ? "Getting a stronger brain for tasks…" : `Getting a stronger brain for tasks… ${p}%` });
+      try {
+        await pull(root, m, say);
+      } catch {
+        continue;
+      }
+      o.onStatus({ state: "ready", model: m, base: m, text: "The stronger brain for tasks is ready." });
+    }
+    return (await createAlias(root, m, TASKS, 16384)) ? TASKS : m;
+  }
+  return null;
 }

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { JsonFile } from "../util/json-store.js";
 import { listAsk } from "../platform/lists.js";
-import { newsAsk } from "../hands/news.js";
+import { newsAsk } from "../world/news.js";
 import { weatherAsk } from "../hands/weather.js";
 import { briefAsk } from "./briefing.js";
 

@@ -145,7 +145,7 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
 
   // Keyboard and clicks by voice: "type hello world", "press control s", "click Save"
   const typed = text.trim().match(/^(?:(?:hey |ok )?ada[,\s]+)?(?:please\s+)?(?:type|type in|type out|dictate)[:,]?\s+(.{1,500})$/i);
-  if (typed && !/^(a|an|the) (message|email|note|document|letter)\b/i.test(typed[1])) return [{ name: "type_text", args: { text: typed[1].replace(/[.]$/, "") } }];
+  if (typed && !/^(?:(a|an|the) (message|email|note|document|letter)|of|[ab12i]|one|two|error)\b/i.test(typed[1])) return [{ name: "type_text", args: { text: typed[1].replace(/[.]$/, "") } }];
   const press = t.match(/^(?:press|hit|push)(?: the)? (.{1,40}?)(?: key| keys)?$/);
   if (press) {
     const keys = spokenKeys(press[1]);
@@ -182,7 +182,7 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   if (sw && (/\b(window|app)$/.test(t) || sw[1] in apps)) return [{ name: "switch_to_window", args: { title: sw[1] } }];
 
   // Calendar
-  if (/\b(calendar|schedule|agenda|meetings?|appointments?|events?)\b|\bwhat do i have\b|\bam i free\b|\bwhat's on\b/.test(t) && !/\b(email|mail)\b/.test(t)) {
+  if (/\b(calendar|schedule|agenda|meetings?|appointments?|events?)\b|\bwhat do i have\b|\bam i free\b|\bwhat's on\b(?!.*\b(?:screen|monitor|display)\b)/.test(t) && !/\b(email|mail)\b/.test(t)) {
     const range = /\btomorrow\b/.test(t) ? "tomorrow" : /\b(this|the) week\b|\bweek\b/.test(t) ? "week" : /\bnext\b|\bupcoming\b/.test(t) ? "next" : "today";
     out.push({ name: "calendar", args: { range } });
     return out;
@@ -202,7 +202,7 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
   // Web search
   const search = t.match(/^(?:search|google|look up|look for|find)(?: the web| online| on the internet| the internet)?(?: for)? (.{2,120})$/);
   if (search && (/\b(web|online|internet|google|look up)\b/.test(t) || !/\b(file|folder|document|pdf|photo)\b/.test(t))) {
-    if (!/^(my|the) (file|folder|document)/.test(search[1])) {
+    if (!/^(my|the) (file|folder|document)|^(?:me |us |myself )?(?:a |the )?(?:good |right |better )?(?:reason|way|time|place in|courage|strength|meaning|peace|balance|myself)\b/.test(search[1])) {
       out.push({ name: "web_search", args: { query: search[1].replace(/^(on|in) /, "") } });
       return out;
     }
@@ -210,7 +210,7 @@ export function reflexes(text: string, apps: Record<string, string>): Reflex[] {
 
   // Find files
   const find = t.match(/^(?:find|search for|where is|where's|locate)(?: my| the)? (?:file |files |document |folder |photo |pdf )?(?:called |named )?(.{2,80})$/);
-  if (find) {
+  if (find && !/^(?:me |us |myself )?(?:a |the )?(?:good |right |better )?(?:reason|way|time|courage|strength|meaning|peace|balance|myself)\b/.test(find[1])) {
     out.push({ name: "find_files", args: { query: find[1].replace(/\b(on my (computer|pc|laptop))\b/, "").trim() } });
     return out;
   }
@@ -417,7 +417,7 @@ function directControl(t: string): Reflex | null {
 }
 
 /** Steps that can follow one another in one breath. */
-const CHAINABLE = new Set(["press_keys", "type_text", "click_on", "click_number", "show_numbers", "hide_numbers", "scroll", "wait", "open_app", "open_url", "open_place", "switch_to_window", "media_control"]);
+const CHAINABLE = new Set(["press_keys", "type_text", "click_on", "click_number", "show_numbers", "hide_numbers", "scroll", "wait", "open_app", "open_url", "open_place", "open_browser_profile", "switch_to_window", "media_control"]);
 
 /**
  * Several steps in one breath: "press tab, then press enter, then select all",

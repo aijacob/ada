@@ -133,6 +133,14 @@ export class FaceRig {
     const [cols, rows, cell, full] = this.m.height, u = clamp(x / cell, 0, cols - 1.001), v = clamp(y / cell, 0, rows - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, h = this.high, k = j * cols + i;
     return ((h[k] * (1 - a) + h[k + 1] * a) * (1 - b) + (h[k + cols] * (1 - a) + h[k + cols + 1] * a) * b) * (full / 65535);
   }
+  /**
+   * How far back something lies that is `by` under her skin there. Where her face turns away toward the temple, straight
+   * back is mostly along the skin: it has to go further, or it comes through when she is seen from the side.
+   */
+  private under(x: number, y: number, by: number): number {
+    const e = 7, r = this.m.px[2] * e * 2, dx = (this.z(x + e, y) - this.z(x - e, y)) / r, dy = (this.z(x, y + e) - this.z(x, y - e)) / r;
+    return by * Math.min(5, Math.sqrt(1 + (dx * dx + dy * dy) * 1.6));
+  }
   private put(out: Float32Array | number[], i: number, x: number, y: number, z: number) {
     const [x0, top, r] = this.m.px;
     out[i * 3] = x0 + (x + 0.5) * r; out[i * 3 + 1] = top - (y + 0.5) * r; out[i * 3 + 2] = z;
@@ -161,9 +169,9 @@ export class FaceRig {
   /** The white of an eye, and the iris that glides over it: both lie just behind her lids, and the lids hide what they cover. */
   private eye(side: "R" | "L", n: number, art: Texture) {
     const e = this.m.eyes[side], [x0, y0, x1, y1] = e.box, [cx, cy, q] = e.iris, v0 = n * 0.5;
-    this.sheet(15, 13, (u, v) => { const x = mix(x0, x1, u), y = mix(y0, y1, v); return [x, y, this.z(x, y) - 0.0021]; }, new MeshBasicMaterial({ map: art }), (u, v) => [u * 0.496 + 0.002, v0 + v * 0.496 + 0.002]);
+    this.sheet(31, 23, (u, v) => { const x = mix(x0, x1, u), y = mix(y0, y1, v); return [x, y, this.z(x, y) - this.under(x, y, 0.0021)]; }, new MeshBasicMaterial({ map: art }), (u, v) => [u * 0.496 + 0.002, v0 + v * 0.496 + 0.002]);
     const m = new MeshBasicMaterial({ map: art, transparent: true, depthWrite: false });
-    const iris = this.sheet(11, 11, (u, v) => { const x = cx + (u * 2 - 1) * q, y = cy + (v * 2 - 1) * q; return [x, y, this.z(x, y) - 0.0012]; }, m, (u, v) => IRIS(u, v, n));
+    const iris = this.sheet(11, 11, (u, v) => { const x = cx + (u * 2 - 1) * q, y = cy + (v * 2 - 1) * q; return [x, y, this.z(x, y) - this.under(x, y, 0.0012)]; }, m, (u, v) => IRIS(u, v, n));
     this.irisArt.push(m);
     this.eyes.push({ side, iris, rest: new Float32Array([cx, cy, q]) });
   }
@@ -226,7 +234,7 @@ export class FaceRig {
     this.at.needsUpdate = true;
     for (const e of this.eyes) {
       const [cx, cy, q] = e.rest, a = e.iris.geometry.getAttribute("position") as BufferAttribute, big = l.eyes ? 1 : mix(1, l.pupil, 0.4), X = cx + clamp(l.gx, -1, 1) * q * 0.3, Y = cy + clamp(l.gy, -1, 1) * q * 0.2;
-      for (let j = 0; j < 11; j++) for (let i = 0; i < 11; i++) { const x = X + (i / 5 - 1) * q * big, y = Y + (j / 5 - 1) * q * big; this.put(a.array as Float32Array, j * 11 + i, x, y, this.z(x, y) - 0.0012); }
+      for (let j = 0; j < 11; j++) for (let i = 0; i < 11; i++) { const x = X + (i / 5 - 1) * q * big, y = Y + (j / 5 - 1) * q * big; this.put(a.array as Float32Array, j * 11 + i, x, y, this.z(x, y) - this.under(x, y, 0.0012)); }
       a.needsUpdate = true;
     }
     if (l.eyes !== this.shown) {
